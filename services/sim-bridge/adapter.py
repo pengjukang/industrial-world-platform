@@ -1,19 +1,27 @@
 """
-Pluggable industrial simulation adapter interface + TCM-5 Multi-Bay Plant Adapter.
+Pluggable simulation adapters: a TCM-5 cold mill plant and an electrical steel hot strip mill.
 
-To connect your own Python physics / control / PINN model from /home/pj/Projects,
-subclass SimulationAdapter and implement `step(dt)` returning a TelemetryFrame dict.
+Both built-in adapters are visual demos: smooth formulas tuned to plausible values,
+not a physics model. Do not use their numbers as engineering results.
+
+To connect your own Python physics / control / PINN model, subclass SimulationAdapter
+(or PlantAdapter, which handles controls, disturbances and faults) and list the
+worlds it drives in `world_ids`.
 """
 
 from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 
 class SimulationAdapter(ABC):
+    name = ""
+    world_ids: tuple[str, ...] = ()
+    last_frame: dict[str, Any]
+
     @abstractmethod
     def step(self, dt: float) -> dict[str, Any]:
         """Advance simulation by dt seconds and return a telemetry snapshot."""
@@ -25,6 +33,10 @@ class SimulationAdapter(ABC):
     @abstractmethod
     def inject_disturbance(self, delta_mm: float = 0.28, equipment_id: str | None = None) -> dict[str, Any]:
         """Inject a process disturbance or equipment fault."""
+
+    @abstractmethod
+    def clear_faults(self) -> None:
+        """Clear every injected equipment fault."""
 
     @abstractmethod
     def reset(self) -> dict[str, Any]:
@@ -40,53 +52,99 @@ class PlantControls:
     furnace_setpoint_c: float = 780.0
 
 
-STAND_FRACTIONS = [0.66, 0.42, 0.26, 0.165, 0.13125]
-BASE_TENSIONS = [118.0, 134.0, 148.0, 156.0, 62.0]
+class PlantAdapter(SimulationAdapter):
+    """Controls, disturbance decay and equipment faults shared by the built-in plants.
 
+    Subclasses implement `_simulate`, which returns a frame for the current time.
+    """
 
-class Tcm5PlantAdapter(SimulationAdapter):
-    """Real-time physics & telemetry model for worlds/tcm5_plant.world.json."""
+    default_controls = PlantControls()
 
     def __init__(self) -> None:
-        self.controls = PlantControls()
-        self.time_sec = 0.0
-        self.disturbance_pulse = 0.0
-        self.fault_equipment_id: str | None = None
-        self.last_frame = self.step(0.05)
+        self.reset()
 
     def reset(self) -> dict[str, Any]:
-        self.controls = PlantControls()
+        self.controls = replace(self.default_controls)
         self.time_sec = 0.0
         self.disturbance_pulse = 0.0
-        self.fault_equipment_id = None
-        self.last_frame = self.step(0.05)
-        return self.last_frame
+        self.faults: set[str] = set()
+        return self.step(0.05)
 
     def update_controls(self, patch: dict[str, Any]) -> dict[str, Any]:
-        for key in ("running", "speed_scale", "target_exit_gauge_mm", "agc_enabled", "furnace_setpoint_c"):
-            if key in patch and patch[key] is not None:
+        for key in asdict(self.controls):
+            if patch.get(key) is not None:
                 setattr(self.controls, key, patch[key])
         return asdict(self.controls)
 
     def inject_disturbance(self, delta_mm: float = 0.28, equipment_id: str | None = None) -> dict[str, Any]:
+        if equipment_id and equipment_id not in self.last_frame["equipment"]:
+            known = ", ".join(self.last_frame["equipment"])
+            raise ValueError(f"Unknown equipment '{equipment_id}'. Simulated equipment: {known}")
         self.disturbance_pulse = float(delta_mm)
         if equipment_id:
-            self.fault_equipment_id = equipment_id
-        return {
-            "disturbance_pulse": self.disturbance_pulse,
-            "fault_equipment_id": self.fault_equipment_id,
-        }
+            self.faults.add(equipment_id)
+        return {"disturbance_pulse": self.disturbance_pulse, "faults": sorted(self.faults)}
+
+    def clear_faults(self) -> None:
+        self.faults.clear()
 
     def step(self, dt: float) -> dict[str, Any]:
-        eff_dt = min(dt, 0.2) if self.controls.running else 0.0
-        self.time_sec += eff_dt
-        if abs(self.disturbance_pulse) > 0.002 and self.controls.running:
-            self.disturbance_pulse *= 0.94
-        elif not self.controls.running:
-            pass
-        else:
-            self.disturbance_pulse = 0.0
+        if self.controls.running:
+            self.time_sec += min(dt, 0.2)
+            decayed = self.disturbance_pulse * 0.94
+            self.disturbance_pulse = decayed if abs(decayed) > 0.002 else 0.0
 
+        frame = self._simulate()
+        for equipment_id in sorted(self.faults):
+            frame["equipment"][equipment_id]["status"] = "alarm"
+            frame["alarms"].append({
+                "equipmentId": equipment_id,
+                "severity": "alarm",
+                "message": f"Injected fault on {equipment_id}",
+            })
+        self.last_frame = {
+            "time_sec": round(self.time_sec, 2),
+            "adapter": self.name,
+            "world_ids": list(self.world_ids),
+            "controls": asdict(self.controls),
+            "faults": sorted(self.faults),
+            **frame,
+        }
+        return self.last_frame
+
+    @abstractmethod
+    def _simulate(self) -> dict[str, Any]:
+        """Return summary, tags, equipment and alarms for `self.time_sec`."""
+
+
+STAND_FRACTIONS = [0.66, 0.42, 0.26, 0.165, 0.13125]
+BASE_TENSIONS = [118.0, 134.0, 148.0, 156.0, 62.0]
+# Nominal force and limits per stand, from telemetryBindings in tcm5_plant.world.json.
+NOMINAL_FORCES_KN = [12400.0, 13100.0, 13800.0, 14300.0, 11900.0]
+TCM_FORCE_WARN_KN = 16200.0
+TCM_FORCE_ALARM_KN = 18500.0
+BASE_FORCE_KN = 7800.0
+
+
+def _nominal_reductions(fractions: list[float]) -> list[float]:
+    entries = [1.0, *fractions[:-1]]
+    return [(h0 - h1) / h0 * 100.0 for h0, h1 in zip(entries, fractions)]
+
+
+# Extra force per percent of reduction that puts each stand at its nominal force.
+FORCE_PER_REDUCTION_PCT = [
+    (nominal - BASE_FORCE_KN) / reduction
+    for nominal, reduction in zip(NOMINAL_FORCES_KN, _nominal_reductions(STAND_FRACTIONS))
+]
+
+
+class Tcm5PlantAdapter(PlantAdapter):
+    """Demo telemetry for worlds/tcm5_plant.world.json."""
+
+    name = "tcm5"
+    world_ids = ("tcm5_plant",)
+
+    def _simulate(self) -> dict[str, Any]:
         t = self.time_sec
         base_entry = 3.2
         skid = math.sin(t * 0.9) * 0.035 + math.sin(t * 2.3) * 0.015
@@ -118,7 +176,7 @@ class Tcm5PlantAdapter(SimulationAdapter):
             speed_ms = mass_flow / exit_gauge
             rpm = (speed_ms / (2.0 * math.pi * 0.225)) * 60.0
             force_kn = (
-                (7800.0 + reduction * 265.0 * (1.0 + i * 0.18)) * (0.85 + 0.15 * self.controls.speed_scale)
+                (BASE_FORCE_KN + reduction * FORCE_PER_REDUCTION_PCT[i]) * (0.85 + 0.15 * self.controls.speed_scale)
                 + math.sin(t * 4.2 + i * 1.7) * 180.0
                 + abs(self.disturbance_pulse) * 4200.0
             )
@@ -133,14 +191,14 @@ class Tcm5PlantAdapter(SimulationAdapter):
             total_power_kw += power_kw
 
             status = "nominal"
-            if self.fault_equipment_id == stand_id or force_kn > 18500 or tension_mpa > 185:
+            if force_kn > TCM_FORCE_ALARM_KN or tension_mpa > 185:
                 status = "alarm"
                 alarms.append({
                     "equipmentId": stand_id,
                     "severity": "alarm",
                     "message": f"Stand S{i+1} overload ({force_kn:.0f} kN, {tension_mpa:.0f} MPa)",
                 })
-            elif force_kn > 16200 or tension_mpa > 168:
+            elif force_kn > TCM_FORCE_WARN_KN or tension_mpa > 168:
                 status = "warning"
 
             tags[f"tcm5.s{i+1}.force"] = round(force_kn, 1)
@@ -161,7 +219,7 @@ class Tcm5PlantAdapter(SimulationAdapter):
             prev_gauge = exit_gauge
 
         # Bay 2: Annealing Furnace, Conveyor, Coolant Tank, SST Cabinets
-        furnace_temp = self.controls.furnace_setpoint_c + math.sin(t * 0.6) * 8.5 + (65.0 if self.fault_equipment_id == "furnace_1" else 0.0)
+        furnace_temp = self.controls.furnace_setpoint_c + math.sin(t * 0.6) * 8.5 + (65.0 if "furnace_1" in self.faults else 0.0)
         furnace_status = "alarm" if furnace_temp > 870 else ("warning" if furnace_temp > 835 else "nominal")
         if furnace_status == "alarm":
             alarms.append({
@@ -177,9 +235,7 @@ class Tcm5PlantAdapter(SimulationAdapter):
         equipment_state["sst_cabinet_2"] = {"status": "nominal", "power_kw": round(total_power_kw * 0.48, 1), "temp_c": 45.2}
 
         exit_err_um = (prev_gauge - target_exit) * 1000.0
-        self.last_frame = {
-            "time_sec": round(self.time_sec, 2),
-            "controls": asdict(self.controls),
+        return {
             "summary": {
                 "entry_gauge_mm": round(entry_gauge, 3),
                 "exit_gauge_mm": round(prev_gauge, 3),
@@ -192,7 +248,6 @@ class Tcm5PlantAdapter(SimulationAdapter):
             "equipment": equipment_state,
             "alarms": alarms,
         }
-        return self.last_frame
 
 
 # Electrical Steel Hot Strip Mill v3.1 Adapter (matches hot_strip_mill_sim_v3_MVP11.html)
@@ -200,66 +255,23 @@ class Tcm5PlantAdapter(SimulationAdapter):
 # 7 Finishing Stands (F1-F7) + 6 ISC Cooling Zones (FDT target 880°C) ->
 # 120m ROT Laminar Cooling (15 banks, CT target 580°C) -> Downcoiler
 ES_STAND_GAUGES_MM = [24.0, 15.2, 9.8, 6.4, 4.3, 3.0, 2.3]
+# Maximum roll force per stand F1-F7, from FM_Config.stands in hot_strip_mill_sim_v3_MVP11.html.
+ES_MAX_FORCES_KN = [35000.0, 35000.0, 32000.0, 32000.0, 30000.0, 30000.0, 28000.0]
+ES_FORCE_WARN_RATIO = 0.9
 ES_BASE_TEMPS_C = [1020.0, 990.0, 965.0, 940.0, 916.0, 896.0, 880.0]
-ES_ISC_DROPS_C = [15.0, 18.0, 20.0, 22.0, 19.0, 16.0]
 
 
-class ElectricalSteelHsmAdapter(SimulationAdapter):
-    """Real-time physics & cascaded FDT/AGC/CT twin for Electrical Steel HSM v3.1."""
+class ElectricalSteelHsmAdapter(PlantAdapter):
+    """Demo telemetry for the electrical steel hot strip mill worlds."""
 
-    def __init__(self) -> None:
-        self.controls = PlantControls(
-            running=True,
-            speed_scale=1.0,
-            target_exit_gauge_mm=2.30,
-            agc_enabled=True,
-            furnace_setpoint_c=1215.0,
-        )
-        self.grade = "50W800"
-        self.fdt_target_c = 880.0
-        self.ct_target_c = 580.0
-        self.time_sec = 0.0
-        self.disturbance_pulse = 0.0
-        self.fault_equipment_id: str | None = None
-        self.last_frame = self.step(0.05)
+    name = "es_hsm_v31"
+    world_ids = ("es_hsm_v31", "hsm_hot_strip_mill")
+    default_controls = PlantControls(target_exit_gauge_mm=2.30, furnace_setpoint_c=1215.0)
+    grade = "50W800"
+    fdt_target_c = 880.0
+    ct_target_c = 580.0
 
-    def reset(self) -> dict[str, Any]:
-        self.controls = PlantControls(
-            running=True,
-            speed_scale=1.0,
-            target_exit_gauge_mm=2.30,
-            agc_enabled=True,
-            furnace_setpoint_c=1215.0,
-        )
-        self.time_sec = 0.0
-        self.disturbance_pulse = 0.0
-        self.fault_equipment_id = None
-        self.last_frame = self.step(0.05)
-        return self.last_frame
-
-    def update_controls(self, patch: dict[str, Any]) -> dict[str, Any]:
-        for key in ("running", "speed_scale", "target_exit_gauge_mm", "agc_enabled", "furnace_setpoint_c"):
-            if key in patch and patch[key] is not None:
-                setattr(self.controls, key, patch[key])
-        return asdict(self.controls)
-
-    def inject_disturbance(self, delta_mm: float = 0.28, equipment_id: str | None = None) -> dict[str, Any]:
-        self.disturbance_pulse = float(delta_mm)
-        if equipment_id:
-            self.fault_equipment_id = equipment_id
-        return {
-            "disturbance_pulse": self.disturbance_pulse,
-            "fault_equipment_id": self.fault_equipment_id,
-        }
-
-    def step(self, dt: float) -> dict[str, Any]:
-        eff_dt = min(dt, 0.2) if self.controls.running else 0.0
-        self.time_sec += eff_dt
-        if abs(self.disturbance_pulse) > 0.002 and self.controls.running:
-            self.disturbance_pulse *= 0.94
-        elif self.controls.running:
-            self.disturbance_pulse = 0.0
-
+    def _simulate(self) -> dict[str, Any]:
         t = self.time_sec
         furnace_temp = self.controls.furnace_setpoint_c + math.sin(t * 0.4) * 6.0
         rougher_exit_temp = furnace_temp - 158.0 + math.sin(t * 0.7) * 4.5
@@ -308,14 +320,14 @@ class ElectricalSteelHsmAdapter(SimulationAdapter):
             total_power_kw += power_kw
 
             status = "nominal"
-            if self.fault_equipment_id == fid or force_kn > 23500:
+            if force_kn > ES_MAX_FORCES_KN[i]:
                 status = "alarm"
                 alarms.append({
                     "equipmentId": fid,
                     "severity": "alarm",
                     "message": f"Finishing Stand F{i+1} overload ({force_kn:.0f} kN)",
                 })
-            elif force_kn > 20500:
+            elif force_kn > ES_MAX_FORCES_KN[i] * ES_FORCE_WARN_RATIO:
                 status = "warning"
 
             tags[f"hsm.f{i+1}.force"] = round(force_kn, 1)
@@ -344,11 +356,8 @@ class ElectricalSteelHsmAdapter(SimulationAdapter):
         tags["hsm.ct"] = round(ct_c, 1)
 
         exit_err_um = (prev_gauge - target_exit) * 1000.0
-        self.last_frame = {
-            "time_sec": round(self.time_sec, 2),
-            "adapter": "es_hsm_v31",
+        return {
             "grade": self.grade,
-            "controls": asdict(self.controls),
             "summary": {
                 "entry_gauge_mm": round(entry_bar_mm, 2),
                 "exit_gauge_mm": round(prev_gauge, 3),
@@ -361,4 +370,3 @@ class ElectricalSteelHsmAdapter(SimulationAdapter):
             "equipment": equipment_state,
             "alarms": alarms,
         }
-        return self.last_frame

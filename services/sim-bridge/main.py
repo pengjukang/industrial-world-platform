@@ -12,21 +12,19 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from adapter import ElectricalSteelHsmAdapter, Tcm5PlantAdapter
+from adapter import ElectricalSteelHsmAdapter, SimulationAdapter, Tcm5PlantAdapter
 
 logger = logging.getLogger("uvicorn.error")
 
-ADAPTERS = {
-    "es_hsm_v31": ElectricalSteelHsmAdapter,
-    "tcm5": Tcm5PlantAdapter,
-}
-active_adapter_name = "es_hsm_v31"
-sim = ADAPTERS[active_adapter_name]()
+# The hub also opens the TCM-5 world by default, so start on its simulation.
+ADAPTERS = {cls.name: cls for cls in (Tcm5PlantAdapter, ElectricalSteelHsmAdapter)}
+sim: SimulationAdapter = Tcm5PlantAdapter()
 clients: set[WebSocket] = set()
 
 
@@ -66,12 +64,49 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="ForgeWorld Simulation Bridge", version="0.1.0", lifespan=lifespan)
+LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1"}
+
+
+def _is_local_url(url: str) -> bool:
+    try:
+        return urlsplit(url).hostname in LOCAL_HOSTNAMES
+    except ValueError:
+        return False
+
+
+def is_allowed_request(headers: dict[bytes, bytes]) -> bool:
+    """Same rule as the hub: no foreign web pages (Origin) and no DNS rebinding (Host)."""
+    host = headers.get(b"host", b"").decode("latin-1")
+    origin = headers.get(b"origin")
+    if not _is_local_url(f"http://{host}"):
+        return False
+    return origin is None or _is_local_url(origin.decode("latin-1"))
+
+
+class LocalOnlyMiddleware:
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] not in ("http", "websocket") or is_allowed_request(dict(scope["headers"])):
+            await self.app(scope, receive, send)
+        elif scope["type"] == "websocket":
+            await receive()
+            await send({"type": "websocket.close", "code": 1008})
+        else:
+            await send({"type": "http.response.start", "status": 403, "headers": []})
+            await send({"type": "http.response.body", "body": b"Only local clients may use the simulation"})
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=r"https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?",
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.add_middleware(LocalOnlyMiddleware)
 
 
 class ControlsPatch(BaseModel):
@@ -104,8 +139,17 @@ def set_controls(patch: ControlsPatch) -> dict[str, Any]:
 
 @app.post("/api/disturbance")
 def trigger_disturbance(req: DisturbanceRequest) -> dict[str, Any]:
-    res = sim.inject_disturbance(delta_mm=req.delta_mm, equipment_id=req.equipment_id)
+    try:
+        res = sim.inject_disturbance(delta_mm=req.delta_mm, equipment_id=req.equipment_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
     return {"ok": True, **res}
+
+
+@app.post("/api/faults/clear")
+def clear_faults() -> dict[str, Any]:
+    sim.clear_faults()
+    return {"ok": True}
 
 
 @app.post("/api/reset")
@@ -113,14 +157,30 @@ def reset_sim() -> dict[str, Any]:
     return {"ok": True, "state": sim.reset()}
 
 
+def _use_adapter(cls: type[SimulationAdapter]) -> None:
+    """Switch simulation, keeping the state when it is already the active one."""
+    global sim
+    if type(sim) is not cls:
+        sim = cls()
+
+
 @app.post("/api/adapter/{name}")
 def switch_adapter(name: str) -> dict[str, Any]:
-    global sim, active_adapter_name
     if name not in ADAPTERS:
-        return {"ok": False, "error": f"Unknown adapter '{name}'. Options: {list(ADAPTERS.keys())}"}
-    active_adapter_name = name
-    sim = ADAPTERS[name]()
-    return {"ok": True, "adapter": active_adapter_name, "state": sim.last_frame}
+        raise HTTPException(404, f"Unknown adapter '{name}'. Options: {', '.join(ADAPTERS)}")
+    _use_adapter(ADAPTERS[name])
+    return {"ok": True, "adapter": sim.name, "state": sim.last_frame}
+
+
+@app.post("/api/world/{world_id}")
+def select_world(world_id: str) -> dict[str, Any]:
+    """Run the simulation that matches a world."""
+    for cls in ADAPTERS.values():
+        if world_id in cls.world_ids:
+            _use_adapter(cls)
+            return {"ok": True, "adapter": sim.name}
+    known = ", ".join(w for cls in ADAPTERS.values() for w in cls.world_ids)
+    raise HTTPException(404, f"No simulation for world '{world_id}'. Simulated worlds: {known}")
 
 
 def handle_client_message(raw: str) -> dict[str, Any] | None:
@@ -137,10 +197,16 @@ def handle_client_message(raw: str) -> dict[str, Any] | None:
         elif msg.get("type") == "disturbance":
             fields = {k: msg[k] for k in ("delta_mm", "equipment_id") if k in msg}
             trigger_disturbance(DisturbanceRequest.model_validate(fields))
+        elif msg.get("type") == "clear_faults":
+            clear_faults()
+        elif msg.get("type") == "select_world":
+            select_world(str(msg.get("world_id")))
     except ValidationError as exc:
         return {"type": "error", "message": "; ".join(
             f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()
         )}
+    except HTTPException as exc:
+        return {"type": "error", "message": exc.detail}
     except ValueError as exc:
         return {"type": "error", "message": str(exc)}
     return None
