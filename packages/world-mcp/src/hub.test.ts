@@ -375,3 +375,19 @@ test('importing a floorplan never replaces a world by accident', async () => {
   await call('import_floorplan_json', { floorplanJson: plan('other'), overwrite: true })
   assert.equal(readSaved('other').equipment.length, 0)
 })
+
+test('a camera bookmark or machine that does not exist is refused, not ignored', async () => {
+  const { body } = await request('GET', '/api/world')
+  const camera = { id: 'overview', label: 'Overview', position: [1, 2, 3], target: [0, 0, 0] }
+  await request('PUT', '/api/world', { ...body.world, cameras: [camera] })
+  const send = (cmd: object) => request('POST', '/api/viewer/command', cmd)
+
+  const wrong = await send({ action: 'set_camera', bookmarkId: 'made_up' })
+  assert.equal(wrong.body.ok, false)
+  assert.match(wrong.body.error, /overview \(Overview\)/)
+  assert.equal((await send({ action: 'set_overlays', selectedId: 'made_up' })).body.ok, false)
+
+  assert.equal((await send({ action: 'set_camera', bookmarkId: 'overview' })).body.ok, true)
+  assert.equal((await send({ action: 'set_camera', bookmarkId: null, position: [0, 1, 2] })).body.ok, true)
+  assert.equal((await send({ action: 'set_overlays', selectedId: '' })).body.ok, true)
+})

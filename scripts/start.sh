@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 
 # With the ports taken, a second mill would connect to the simulation that runs outside Docker.
 running=$(docker compose ps --services --status running)
-for entry in hub:4100 sim:4200 studio:5174; do
+for entry in hub:4100 sim:4200 agent:4300 studio:5174; do
   service=${entry%:*} port=${entry#*:}
   if ! grep -qx "$service" <<<"$running" && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
     echo "Port $port is in use, probably by an npm run dev:$service. Stop that first." >&2
@@ -14,6 +14,7 @@ for entry in hub:4100 sim:4200 studio:5174; do
 done
 
 # Created here, because Docker would create missing folders as root
-mkdir -p services/sim-bridge/data assets/previews
+mkdir -p services/sim-bridge/data services/agent/data assets/previews
+chmod 700 services/agent/data # for the Claude API key
 FORGEWORLD_USER="$(id -u):$(id -g)" docker compose up --detach --build --wait
 echo "ForgeWorld is running: http://localhost:5174"

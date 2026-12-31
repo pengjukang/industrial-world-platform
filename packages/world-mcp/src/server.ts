@@ -83,7 +83,7 @@ server.tool(
 
 server.tool(
   'get_world_summary',
-  'Inspect the active industrial world structure, equipment list, and validation status',
+  'Inspect the active industrial world structure, equipment list, camera bookmarks, and validation status',
   {},
   async () => {
     const currentWorld = await readWorld()
@@ -111,6 +111,7 @@ server.tool(
                 lineId: e.lineId,
               })),
               flows: currentWorld.flows.length,
+              cameras: currentWorld.cameras.map(({ id, label }) => ({ id, label })),
               validation: report,
             },
             null,

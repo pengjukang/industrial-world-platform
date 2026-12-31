@@ -114,6 +114,19 @@ function setWorld(next: WorldDocument, persist = true) {
   })
 }
 
+/** The Studio ignores names it does not know, so tell the sender instead. */
+function unknownName({ action, bookmarkId, selectedId }: Record<string, unknown>): string | null {
+  const { cameras, equipment } = activeWorld
+  if (action === 'set_camera' && bookmarkId && !cameras.some((c) => c.id === bookmarkId)) {
+    const known = cameras.map((c) => `${c.id} (${c.label})`).join(', ')
+    return `There is no camera bookmark "${bookmarkId}". Bookmarks: ${known || 'none'}`
+  }
+  if (action === 'set_overlays' && selectedId && !equipment.some((e) => e.id === selectedId)) {
+    return `There is no equipment "${selectedId}" in the open world`
+  }
+  return null
+}
+
 async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
   if (!isAllowedRequest(req)) {
     sendJson(res, 403, { ok: false, error: 'Only local clients may use the hub' })
@@ -163,6 +176,11 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
 
   if (req.method === 'POST' && req.url === '/api/viewer/command') {
     const cmd = JSON.parse(await readBody(req))
+    const unknown = unknownName(cmd)
+    if (unknown) {
+      sendJson(res, 404, { ok: false, error: unknown })
+      return
+    }
     if (cmd.action === 'capture_screenshot') {
       if (wss.clients.size === 0) {
         sendJson(res, 503, { ok: false, error: 'No Studio viewport connected to Hub' })

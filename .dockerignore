@@ -9,8 +9,9 @@
 **/.env
 **/.env.*
 services/sim-bridge/data
+services/agent/data
 assets/previews
-mcp-servers
+mcp-servers/asset-pipeline-mcp
 scripts
 compose.yaml
 README.md

@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { after, test } from 'node:test'
+import Anthropic from '@anthropic-ai/sdk'
+import { Conversation, type AgentEvent, type Deps } from './conversation.js'
+import { claudeModel, estimateTokens, localModel, type Model, type StepInput } from './models.js'
+import { Spend, messageCost } from './spend.js'
+import { needsApproval, openToolbox, type ToolResult } from './tools.js'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forgeworld-agent-'))
+after(() => fs.rmSync(root, { recursive: true, force: true }))
+
+const usage = { input_tokens: 1000, output_tokens: 100 }
+const message = (stop_reason: string, ...content: unknown[]) =>
+  ({ role: 'assistant', model: 'claude-opus-5-6', stop_reason, content, usage }) as any
+const text = (t: string) => ({ type: 'text', text: t })
+const call = (name: string, input = {}, id = 'same_id') => ({ type: 'tool_use', id, name, input })
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+/** A chat with a scripted model and tools that only record what ran. */
+function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolResult['content'] } = {}) {
+  const events: AgentEvent[] = []
+  const seen: StepInput['messages'][] = []
+  const ran: unknown[] = []
+  let closed = 0
+  const model: Model = {
+    vision,
+    async step({ messages }, _onText, signal) {
+      seen.push(structuredClone(messages))
+      const next = answers.shift()
+      if (next instanceof Error) throw next
+      if (next === 'hang') {
+        await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+      }
+      return { message: next, costUsd: 0.01 }
+    },
+  }
+  const deps: Deps = {
+    openModel: async () => model,
+    openToolbox: async () => ({
+      definitions: [],
+      run: async (name, input) => {
+        ran.push([name, input])
+        return { content: result, isError: false }
+      },
+      close: async () => void closed++,
+    }),
+  }
+  const conversation = new Conversation((e) => events.push(e), deps)
+  const request = () => events.filter((e) => e.type === 'tool').at(-1) as any
+  return { conversation, events, seen, ran, request, closed: () => closed }
+}
+
+test('every tool that can change something needs approval', async () => {
+  const toolbox = await openToolbox()
+  try {
+    const free = toolbox.definitions.map((t) => t.name).filter((n) => !needsApproval(n))
+    assert.deepEqual(free.sort(), [
+      'get_coil',
+      'get_sim_state',
+      'get_world_summary',
+      'list_coils',
+      'list_worlds',
+      'validate_world',
+      'viewer_capture_screenshot',
+      'viewer_set_camera',
+      'viewer_set_overlays',
+    ])
+    assert.equal(toolbox.definitions.length, 23)
+    for (const { input_schema } of toolbox.definitions) {
+      assert.ok(!Object.values(input_schema).includes(null)) // LM Studio refuses those
+    }
+    assert.equal((await toolbox.run('no_such_tool', {})).isError, true)
+    assert.equal((await toolbox.run('move_equipment', { id: 5 })).isError, true)
+  } finally {
+    await toolbox.close()
+  }
+})
+
+test('a change runs only after it is allowed, and reading runs at once', async () => {
+  const c = chat([
+    message('tool_use', call('get_sim_state'), call('move_equipment', { id: 'a', x: 1 })),
+    message('end_turn', text('Moved.')),
+  ])
+  const done = c.conversation.ask('move a', 'claude')
+  await tick()
+  assert.deepEqual(c.ran, [['get_sim_state', {}]])
+  c.conversation.decide('same_id', true) // the model's own id is not an approval
+  await tick()
+  assert.equal(c.ran.length, 1)
+  c.conversation.decide(c.request().id, true)
+  await done
+  assert.deepEqual(c.ran[1], ['move_equipment', { id: 'a', x: 1 }])
+  assert.deepEqual(c.events.at(-1), { type: 'finished', costUsd: 0.02, stopped: false, error: undefined })
+  assert.equal(c.closed(), 1)
+})
+
+test('a declined change does not run, and the model is told', async () => {
+  const c = chat([message('tool_use', call('reset_simulation')), message('end_turn', text('OK.'))])
+  const done = c.conversation.ask('reset', 'claude')
+  await tick()
+  c.conversation.decide(c.request().id, false)
+  await done
+  assert.deepEqual(c.ran, [])
+  const [result] = c.seen[1].at(-1)!.content as any[]
+  assert.equal(result.is_error, true)
+  assert.match(result.content, /^DECLINED/)
+})
+
+test('stopping declines what waits, runs nothing more, and the chat can go on', async () => {
+  const c = chat([
+    message('tool_use', call('reset_simulation', {}, 'one'), call('get_sim_state', {}, 'two')),
+    message('end_turn', text('Hello.')),
+  ])
+  const done = c.conversation.ask('reset', 'claude')
+  await tick()
+  c.conversation.stop()
+  await done
+  assert.deepEqual(c.ran, [])
+  assert.equal((c.events.at(-1) as any).stopped, true)
+
+  await c.conversation.ask('hello', 'claude')
+  const sent = c.seen[1]
+  assert.deepEqual(sent.map((m) => m.role), ['user', 'assistant', 'user'])
+  // Every tool call has its result, followed by the new question.
+  assert.deepEqual((sent[2].content as any[]).map((b) => b.tool_use_id ?? b.text), ['one', 'two', 'hello'])
+})
+
+test('a running answer can be stopped', async () => {
+  const c = chat(['hang'])
+  const done = c.conversation.ask('hi', 'claude')
+  await tick()
+  await assert.rejects(c.conversation.ask('again', 'claude'), /still running/)
+  c.conversation.stop()
+  await done
+  assert.equal((c.events.at(-1) as any).stopped, true)
+})
+
+test('tool calls of an answer that was cut off do not run', async () => {
+  const c = chat([message('max_tokens', call('get_sim_state'))])
+  await c.conversation.ask('hi', 'claude')
+  assert.deepEqual(c.ran, [])
+  assert.match((c.events.at(-1) as any).error, /cut off/)
+})
+
+test('switching the model starts a new conversation', async () => {
+  const c = chat([message('end_turn', text('1')), message('end_turn', text('2')), message('end_turn', text('3'))])
+  await c.conversation.ask('secret plant data', 'lmstudio:x')
+  await c.conversation.ask('more', 'lmstudio:x')
+  assert.equal(c.seen[1].length, 3)
+  await c.conversation.ask('hello', 'claude')
+  assert.doesNotMatch(JSON.stringify(c.seen[2]), /secret/)
+})
+
+test('a request the model refuses is forgotten', async () => {
+  const c = chat([message('refusal'), message('end_turn', text('Hi'))])
+  await c.conversation.ask('bad', 'claude')
+  assert.match((c.events.at(-1) as any).error, /declined/)
+  await c.conversation.ask('good', 'claude')
+  assert.deepEqual(c.seen[1], [{ role: 'user', content: [text('good')] }])
+})
+
+test('a tool that reports {"ok": false} counts as failed', async () => {
+  const c = chat([message('tool_use', call('get_sim_state')), message('end_turn', text('Off.'))], {
+    result: '{"ok": false, "error": "not running"}',
+  })
+  await c.conversation.ask('state?', 'claude')
+  assert.equal((c.events.find((e) => e.type === 'tool_done') as any).outcome, 'failed')
+  assert.equal((c.seen[1].at(-1)!.content as any[])[0].is_error, true)
+})
+
+test('a model without vision gets no pictures', async () => {
+  const picture = [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }]
+  const c = chat([message('tool_use', call('viewer_capture_screenshot')), message('end_turn', text('OK'))], {
+    vision: false,
+    result: picture as any,
+  })
+  await c.conversation.ask('look', 'lmstudio:x')
+  assert.doesNotMatch(JSON.stringify(c.seen[1]), /AAAA/)
+})
+
+test('cost follows the price list, also when another model answers after a refusal', () => {
+  const million = { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6, cache_creation_input_tokens: 1e6 }
+  assert.equal(messageCost({ model: 'claude-opus-5-6', usage: million as any }), 4 + 20 + 0.2 + 5)
+  const iterations = [
+    { type: 'message', model: 'claude-opus-5-6', input_tokens: 1e6, output_tokens: 0 },
+    { type: 'fallback_message', model: 'claude-other', input_tokens: 1e6, output_tokens: 0 },
+  ]
+  assert.equal(messageCost({ model: 'claude-other', usage: { ...million, iterations } as any }), 4 + 10)
+})
+
+test('the daily limit survives a restart, ends with the day, and fails closed', () => {
+  const file = path.join(root, 'limit', 'spend.json')
+  let day = '2026-12-31'
+  new Spend(file, 2, () => day).add(1.5)
+  const spend = new Spend(file, 2, () => day)
+  spend.assertAllowed()
+  spend.add(0.6)
+  assert.throws(() => spend.assertAllowed(), /limit of \$2\.00/)
+  day = '2027-01-01'
+  spend.assertAllowed()
+  fs.writeFileSync(file, '{}')
+  assert.throws(() => spend.assertAllowed(), /damaged/)
+})
+
+/** Answers like the Messages API, and records what it was sent. */
+async function fakeApi(hang = false) {
+  const requests: { headers: http.IncomingHttpHeaders; body: any }[] = []
+  const server = http.createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    requests.push({ headers: req.headers, body: JSON.parse(body) })
+    const send = (data: any) => res.write(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`)
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    send({ type: 'message_start', message: { ...message(''), id: 'm', type: 'message', stop_reason: null, content: [], usage: { input_tokens: 1000, output_tokens: 1 } } })
+    send({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })
+    send({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello' } })
+    if (hang) return
+    send({ type: 'content_block_stop', index: 0 })
+    send({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 100 } })
+    send({ type: 'message_stop' })
+    res.end()
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  after(() => (server.closeAllConnections(), server.close()))
+  const baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  return { requests, client: new Anthropic({ baseURL, apiKey: 'test', authToken: null, maxRetries: 0 }) }
+}
+
+const input: StepInput = { system: 'S', tools: [], messages: [{ role: 'user', content: 'hi' }] }
+
+test('Claude is asked with a fallback, and stops at the daily limit', async () => {
+  const api = await fakeApi()
+  const spend = new Spend(path.join(root, 'claude.json'), 0.005)
+  const model = claudeModel(api.client, spend)
+  let shown = ''
+  const { costUsd } = await model.step(input, (t) => (shown += t), new AbortController().signal)
+  assert.equal(shown, 'Hello')
+  assert.equal(costUsd, 0.006)
+  const { body, headers } = api.requests[0]
+  assert.equal(body.model, 'claude-opus-5-6')
+  assert.equal(body.fallbacks, 'default')
+  assert.match(String(headers['anthropic-beta']), /server-side-fallback/)
+  await assert.rejects(model.step(input, () => {}, new AbortController().signal), /limit/)
+  assert.equal(api.requests.length, 1)
+})
+
+test('an answer that is stopped halfway still counts towards the limit', async () => {
+  const api = await fakeApi(true)
+  const spend = new Spend(path.join(root, 'stopped.json'), 1)
+  const abort = new AbortController()
+  await assert.rejects(claudeModel(api.client, spend).step(input, () => abort.abort(), abort.signal))
+  assert.ok(spend.spentToday() >= 0.004)
+})
+
+test('a local model is not sent more than fits', async () => {
+  const api = await fakeApi()
+  const model = localModel(api.client, 'gemma', 16_384, true)
+  await model.step(input, () => {}, new AbortController().signal)
+  assert.equal(api.requests[0].body.fallbacks, undefined)
+  const long = { ...input, messages: [{ role: 'user' as const, content: 'x'.repeat(60_000) }] }
+  await assert.rejects(model.step(long, () => {}, new AbortController().signal), /too long/)
+  assert.equal(api.requests.length, 1)
+  const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(1e6) } }
+  assert.ok(estimateTokens({ ...input, messages: [{ role: 'user', content: [picture as any] }] }) < 2000)
+})

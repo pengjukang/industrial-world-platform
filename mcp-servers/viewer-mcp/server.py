@@ -46,7 +46,8 @@ def viewer_set_camera(
     position: list[float] | None = None,
     target: list[float] | None = None,
 ) -> str:
-    """Move the live 3D Studio camera to a named bookmark or custom [x,y,z] position & target."""
+    """Move the live 3D Studio camera to a bookmark (get_world_summary lists their ids) or a
+    custom [x,y,z] position & target."""
     return _send_cmd(
         {
             "action": "set_camera",

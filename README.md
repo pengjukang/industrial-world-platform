@@ -13,6 +13,7 @@ An agent-native platform for authoring, simulating, visualizing, and rendering i
 | **Hot Strip Mill Twin** | `services/hsm-twin` | The mill HMI and its process models, connected to the 3D factory (see below) |
 | **Simulation MCP** | `mcp-servers/sim-mcp` | Agent tools to read telemetry, alarms and finished coils, tune setpoints, and inject disturbances/faults |
 | **Viewer MCP (Visual QA)** | `mcp-servers/viewer-mcp` | Remote camera control, overlay toggling, and live viewport PNG screenshot capture |
+| **Studio Agent** | `services/agent` | The chat in the Studio: Claude or a local LM Studio model, using the world, simulation and viewer tools (`ws://127.0.0.1:4300`) |
 | **3D Co-Design Studio** | `apps/studio` | React Three Fiber 3D editor & live SCADA dashboard (`http://localhost:5174`) |
 
 ## Quick Start
@@ -31,6 +32,9 @@ npm run dev:sim
 
 # Terminal 3 — 3D Co-Design Studio (http://localhost:5174)
 npm run dev:studio
+
+# Terminal 4 — Agent chat (optional)
+npm run dev:agent
 ```
 
 Run all tests with `npm test`.
@@ -51,6 +55,33 @@ docker compose logs --follow   # see what the services report
 - It opens the world `es_hsm_v31`. For another one: `FORGEWORLD_START_WORLD=tcm5_plant npm start`.
 - Stop the `npm run dev:...` terminals first; both use the same ports.
 - It can be reached from this machine only, because the services have no login.
+
+## Agent in the Studio
+
+**Agent** in the toolbar opens a chat beside the 3D view. Ask about the plant ("How good was the thickness of the last coils?") or ask for a change ("Move the coil box 2 m downstream"). It uses the same tools as other agents, except the Blender ones.
+
+It reads data and moves the camera by itself. Anything that changes the layout or the mill waits until you press **Allow**; the panel shows every value first. The Studio's Undo does not cover these changes, so ask the agent to put something back.
+
+Pick a model in the panel. Switching starts a new conversation, so what you told a local model is not sent to Claude.
+
+**LM Studio** is free, and nothing leaves this machine. Start its server and load a model that supports tools, with a context length of at least 16384 (32768 is better):
+
+```bash
+lms server start
+lms load google/gemma-4-26b-a4b --context-length 32768 --parallel 1
+```
+
+Only loaded models appear in the panel. Small local models make more mistakes than Claude, so read what you approve.
+
+**Claude** (Opus 5.6) needs an API key from the [Claude Console](https://platform.claude.com/keys/api-keys), which is billed separately from a claude.ai subscription. This asks for the key without showing it, and saves it where only you can read it; git ignores the folder:
+
+```bash
+mkdir -p -m 700 services/agent/data && (umask 077; read -rsp 'Claude API key: ' key; printf %s "$key" > services/agent/data/claude_api_key)
+```
+
+- Your questions and the plant data and pictures needed to answer them go to Anthropic, which keeps them for 30 days.
+- The service stops asking Claude after $2 a day. It checks before each step, so the last step can go slightly over. Change it with `FORGEWORLD_AGENT_DAILY_USD=5 npm start`. It counts with the price list in `services/agent/src/spend.ts`; the Console shows what you are really billed and has a limit of its own.
+- If a safety check declines a request, another Claude model answers it.
 
 ## Hot Strip Mill Digital Twin
 

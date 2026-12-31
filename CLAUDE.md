@@ -5,8 +5,8 @@
 ## Commands
 
 - `npm install` once; it also builds the hub and the world MCP server.
-- `npm run dev:hub` (port 4100), `npm run dev:sim` (4200), `npm run dev:studio` (5174). They are often already running: check before starting another, and never stop one you did not start.
-- `npm test` runs everything. One part: `npm test --workspace=@forgeworld/<schema|world-mcp|studio|hsm-twin>`, `npm run test:sim`, `npm run test:sim-mcp`, `npm run test:assets`. GitHub runs the same tests on every push.
+- `npm run dev:hub` (port 4100), `npm run dev:sim` (4200), `npm run dev:studio` (5174), `npm run dev:agent` (4300). They are often already running: check before starting another, and never stop one you did not start.
+- `npm test` runs everything. One part: `npm test --workspace=@forgeworld/<schema|world-mcp|studio|hsm-twin|agent>`, `npm run test:sim`, `npm run test:sim-mcp`, `npm run test:assets`. GitHub runs the same tests on every push.
 - After changing `packages/world-mcp` or `packages/world-schema`, run `npm run prepare`. The hub, and MCP servers already connected to Claude, use the new code only after a restart.
 
 ## Rules
@@ -19,6 +19,9 @@
 - Strip thickness comes from roll gap, backup roll eccentricity, strip tension, force and stand stiffness (`FM_GaugeModel` in the HMI copy). Its variation, eccentricity, looper and AGC values are assumptions, not plant data; say so when presenting thickness results.
 - The hub and simulation accept connections from this machine only. Keep it that way, also in Docker (`compose.yaml` uses the host's network, bound to 127.0.0.1).
 - `npm start` runs everything in Docker from a built image: code changes need another `npm start`. The mill then continues from `services/sim-bridge/data/mill_state.json`, but starts a new campaign when the HMI or `publisher.js` changed. The `dev:` scripts use the same ports.
+
+- The Studio's agent (`services/agent`) runs every tool that is not in `FREE_TOOLS` only after the person allows it. Add a tool there only if it changes neither a world nor the mill.
+- `services/agent/data/claude_api_key` holds the user's API key. Never read, print or copy it.
 
 ## Skills
 

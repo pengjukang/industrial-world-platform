@@ -3,6 +3,7 @@ import { Canvas, type RootState } from '@react-three/fiber'
 import {
   Activity,
   AlertTriangle,
+  Bot,
   Box,
   Camera,
   ChartLine,
@@ -37,6 +38,7 @@ import {
 } from '@forgeworld/schema'
 import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import type { StudioViewMode } from './scene/FlowEdge3D'
+import { AgentPanel } from './components/AgentPanel'
 import { CoilQuality } from './components/CoilQuality'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
@@ -78,9 +80,11 @@ export default function App() {
   )
   const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | null>(null)
+  const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | 'agent' | null>(null)
+  // Once opened it stays mounted while hidden, so the chat is not lost.
+  const [agentUsed, setAgentUsed] = useState(false)
   const isTwin = useIsTwin()
-  const openPanel = isTwin ? sidePanel : null
+  const openPanel = isTwin || sidePanel === 'agent' ? sidePanel : null
   const glbInputRef = useRef<HTMLInputElement | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
   const canvasStateRef = useRef<RootState | null>(null)
@@ -288,7 +292,7 @@ export default function App() {
   }, [world])
 
   return (
-    <div className={`studio-shell ${openPanel ? 'with-side-panel' : ''}`}>
+    <div className={`studio-shell ${openPanel ? 'with-side-panel' : ''} ${openPanel === 'agent' ? 'with-agent' : ''}`}>
       <div className="studio-canvas">
         <Canvas
           shadows
@@ -438,6 +442,17 @@ export default function App() {
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className={`btn ${openPanel === 'agent' ? 'active' : ''}`}
+              onClick={() => {
+                setAgentUsed(true)
+                setSidePanel((p) => (p === 'agent' ? null : 'agent'))
+              }}
+              title="Ask questions or request changes in plain language"
+            >
+              <Bot size={14} /> Agent
+            </button>
             <div className="segmented" role="group" aria-label="3D overlay mode">
               {VIEW_MODES.map((m) => (
                 <button
@@ -637,6 +652,7 @@ export default function App() {
 
       {openPanel === 'hmi' && <iframe className="side-panel" src={HMI_URL} title="Hot strip mill HMI" />}
       {openPanel === 'coils' && <CoilQuality onClose={() => setSidePanel(null)} />}
+      {agentUsed && <AgentPanel hidden={openPanel !== 'agent'} onClose={() => setSidePanel(null)} />}
     </div>
   )
 }

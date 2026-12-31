@@ -50,6 +50,24 @@ services:
       <<: *healthcheck
       test: [CMD, node, -e, "fetch('http://127.0.0.1:4200/api/state').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 
+  agent:
+    <<: *service
+    command: [node, services/agent/dist/server.js]
+    environment:
+      FORGEWORLD_AGENT_DAILY_USD: ${FORGEWORLD_AGENT_DAILY_USD:-2}
+      FORGEWORLD_PREVIEWS_DIR: ${PWD}/assets/previews
+      # The image already holds the Python tools' packages
+      UV_NO_SYNC: "1"
+      UV_NO_CACHE: "1"
+    volumes:
+      - ./worlds:/app/worlds
+      - ./assets/previews:${PWD}/assets/previews:ro
+      # The Claude API key and what was spent today
+      - ./services/agent/data:/app/services/agent/data
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4300/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+
   studio:
     <<: *service
     working_dir: /app/apps/studio

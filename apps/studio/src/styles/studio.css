@@ -32,6 +32,7 @@ body,
 }
 
 .studio-shell {
+  --side-width: 50%;
   position: relative;
   width: 100vw;
   height: 100vh;
@@ -551,14 +552,14 @@ body,
 /* The HMI or the coil history beside the 3D factory: both sides stay fully usable. */
 .with-side-panel .studio-canvas,
 .with-side-panel .studio-hud {
-  right: 50%;
-  width: 50%;
+  right: var(--side-width);
+  width: calc(100% - var(--side-width));
 }
 
 .side-panel {
   position: absolute;
-  inset: 0 0 0 50%;
-  width: 50%;
+  inset: 0 0 0 auto;
+  width: var(--side-width);
   height: 100%;
   border: 0;
   border-left: 1px solid var(--border);
@@ -777,4 +778,182 @@ body,
 
 .coil-quality.reject svg {
   color: var(--outside);
+}
+
+/* Chat with the agent, beside the 3D factory. */
+.studio-shell.with-agent {
+  --side-width: min(400px, 50%);
+}
+
+.agent-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #0f172a;
+  font-size: 0.8rem;
+}
+
+.agent-panel[hidden] {
+  display: none;
+}
+
+.agent-panel header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-panel h2 {
+  margin-right: auto;
+  font-size: 0.96rem;
+}
+
+.agent-model select {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #1e293b;
+  color: var(--text);
+}
+
+.warn-text {
+  font-size: 0.75rem;
+  color: #fbbf24;
+}
+
+.agent-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 1.45;
+}
+
+.agent-log > * {
+  flex-shrink: 0;
+}
+
+.agent-log p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.agent-empty .chip {
+  text-align: left;
+}
+
+.chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.agent-question {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.agent-note {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.agent-error {
+  color: #fca5a5;
+}
+
+.agent-step summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.agent-step summary .muted {
+  margin-left: auto;
+}
+
+.agent-approval {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warn);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.agent-panel dl {
+  margin: 6px 0;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 0.74rem;
+}
+
+.agent-panel dl div {
+  display: flex;
+  gap: 8px;
+}
+
+.agent-panel dt {
+  flex: 0 0 90px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.agent-panel dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.agent-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.agent-panel form {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.agent-panel textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #1e293b;
+  color: var(--text);
+  font: inherit;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
 }
