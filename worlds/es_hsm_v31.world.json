@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "es_hsm_v31",
   "name": "Electrical Steel Hot Strip Mill v3.1 (50W800 / Hi-B)",
-  "description": "3D Digital Twin of Hot Strip Mill Line Simulator v3.1: 3-Zone Reheating Furnace -> 5-Pass Reversing Rougher -> Rotary Crop Shear -> 7-Stand Finishing Mill (F1-F7 + 6 ISC Zones, FDT 880°C) -> 120m ROT Laminar Cooling (12 Banks, CT 580°C) -> Downcoilers.",
+  "description": "3D Digital Twin of Hot Strip Mill Line Simulator v3.1: 3-Zone Reheating Furnace -> 7-Pass Reversing Rougher -> Rotary Crop Shear -> 7-Stand Finishing Mill (F1-F7 + 6 ISC Zones, FDT 880°C) -> 120m ROT Laminar Cooling (12 Banks, CT 550°C) -> Downcoilers.",
   "units": "meters",
   "campus": {
     "size": [
@@ -157,7 +157,7 @@
     },
     {
       "id": "hsm_rougher_rm",
-      "name": "5-Pass Reversing Roughing Mill (RM)",
+      "name": "7-Pass Reversing Roughing Mill (RM)",
       "archetype": "mill_stand_4hi",
       "buildingId": "bay_es_hsm",
       "lineId": "es_hsm_v31",
@@ -1247,7 +1247,7 @@
   "flows": [
     {
       "id": "es_flow_furnace_rm",
-      "name": "Furnace → 5-Pass Roughing Mill",
+      "name": "Furnace → 7-Pass Roughing Mill",
       "kind": "strip",
       "from": {
         "equipmentId": "hsm_furnace_1",
@@ -1427,7 +1427,7 @@
     },
     {
       "id": "es_flow_rot3_dc1",
-      "name": "ROT Bank 3 (CT 580°C) → Downcoiler #1",
+      "name": "ROT Bank 3 (CT 550°C) → Downcoiler #1",
       "kind": "strip",
       "from": {
         "equipmentId": "hsm_rot_bank_3",
