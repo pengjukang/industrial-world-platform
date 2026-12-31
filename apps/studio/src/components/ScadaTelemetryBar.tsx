@@ -71,7 +71,7 @@ export function ScadaTelemetryBar({
           <Gauge size={13} />
           <span>Rolling Force Profile (MN)</span>
           <small style={{ marginLeft: 'auto', color: 'var(--muted)' }}>
-            {telemetry.summary.total_power_mw.toFixed(2)} MW
+            {telemetry.summary.total_power_mw?.toFixed(2) ?? '–'} MW
           </small>
         </div>
         <div
@@ -93,7 +93,7 @@ export function ScadaTelemetryBar({
                 <div className="scada-bar-track">
                   <div className={`scada-bar-fill ${status}`} style={{ height: `${pct}%` }} />
                 </div>
-                <span className="scada-bar-val">{(forceKn / 1000).toFixed(1)}</span>
+                <span className="scada-bar-val">{eq?.force_kn === undefined ? '–' : (forceKn / 1000).toFixed(1)}</span>
                 <span className="scada-bar-lbl">
                   {standPrefix}
                   {idx + 1}
@@ -114,7 +114,7 @@ export function ScadaTelemetryBar({
               ? telemetry.equipment['hsm_f7']?.temp_c
                 ? `FDT ${telemetry.equipment['hsm_f7'].temp_c.toFixed(0)}°C`
                 : 'no strip'
-              : `Furnace ${telemetry.summary.furnace_temp_c.toFixed(0)} °C`}
+              : `Furnace ${telemetry.summary.furnace_temp_c?.toFixed(0) ?? '–'} °C`}
           </small>
         </div>
         <div

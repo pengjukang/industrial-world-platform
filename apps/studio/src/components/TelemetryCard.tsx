@@ -1,5 +1,5 @@
 import { Activity, Zap } from 'lucide-react'
-import { useTelemetry, useWaitingMessage } from '../live/telemetryStore'
+import { useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
 import type { TelemetryFrame } from '../types/telemetry'
 
 interface TelemetryCardProps {
@@ -16,25 +16,28 @@ const clock = (sec: number) =>
 export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
   const telemetry = useTelemetry((f) => f)
   const waiting = useWaitingMessage()
+  const isPlant = useLiveSource() === 'plant'
+  const title = isPlant ? 'Real Plant (view only)' : 'Live Plant Telemetry'
   if (!telemetry) {
     return waiting ? (
       <section className="card">
         <div className="card-title">
           <Activity size={14} />
-          <span>Live Plant Telemetry</span>
+          <span>{title}</span>
         </div>
         <p className="muted">{waiting}</p>
       </section>
     ) : null
   }
-  const { summary, controls, alarms, faults, process } = telemetry
+  const { summary, controls, alarms, faults, process, signals } = telemetry
+  const missing = Object.entries(signals?.missing ?? {})
   const error = summary.exit_gauge_error_um
 
   return (
     <section className="card">
       <div className="card-title">
         <Activity size={14} className="ok" />
-        <span>Live Plant Telemetry</span>
+        <span>{title}</span>
       </div>
       <div className="kv-grid" style={{ marginBottom: 8 }}>
         <div>
@@ -49,13 +52,21 @@ export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
         </div>
         <div>
           <span>Line Speed</span>
-          <strong>{summary.line_speed_ms.toFixed(1)} m/s</strong>
+          <strong>{summary.line_speed_ms?.toFixed(1) ?? '–'} m/s</strong>
         </div>
         <div>
-          <span>{process ? 'Rolling Power (schedule)' : 'Total Power'}</span>
-          <strong>{summary.total_power_mw.toFixed(2)} MW</strong>
+          <span>{process && !isPlant ? 'Rolling Power (schedule)' : 'Total Power'}</span>
+          <strong>{summary.total_power_mw?.toFixed(2) ?? '–'} MW</strong>
         </div>
-        {process && (
+        {signals && (
+          <div>
+            <span>Usable Signals</span>
+            <strong>
+              {signals.good} of {signals.total}
+            </strong>
+          </div>
+        )}
+        {process && !isPlant && (
           <>
             <div>
               <span>Process Time</span>
@@ -68,7 +79,26 @@ export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
           </>
         )}
       </div>
-      <div className="chip-grid">
+      {isPlant && (
+        <>
+          <p className="muted">
+            The strip&apos;s position is estimated from speeds. Thickness between F1 and F6 is calculated.
+          </p>
+          {missing.length > 0 && (
+            <details className="muted">
+              <summary>Missing signals ({missing.length})</summary>
+              <ul className="issue-list">
+                {missing.map(([tag, reason]) => (
+                  <li key={tag} className="warning">
+                    <strong>{tag}</strong>: {reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      )}
+      {!isPlant && <div className="chip-grid">
         {controls.sim_speed !== undefined && (
           <select
             className="chip"
@@ -103,7 +133,7 @@ export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
             Clear faults
           </button>
         )}
-      </div>
+      </div>}
       {alarms.length > 0 && (
         <ul className="issue-list" style={{ marginTop: 8 }}>
           {alarms.map((a) => (

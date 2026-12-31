@@ -1125,3 +1125,9 @@ body,
     animation: none;
   }
 }
+
+/* The real plant must not be mistaken for the simulation. */
+.seg-btn.active.plant {
+  background: #b45309;
+  color: #fff;
+}

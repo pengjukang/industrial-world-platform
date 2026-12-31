@@ -63,13 +63,18 @@ def _sections(values: list[float | None], spacing_m: float, count: int) -> list[
 
 @mcp.tool()
 def get_sim_state() -> str:
-    """Get the latest live telemetry snapshot, KPIs, equipment metrics, and alarms."""
+    """Get the latest live telemetry snapshot, KPIs, equipment metrics, and alarms.
+
+    For the hot strip mill, live_source tells whether these are simulated values or signals
+    from the real plant. Plant values that are missing are not measured; do not guess them.
+    The plant can only be viewed, so controls, disturbances and resets are refused then."""
     return _req("GET", "/api/state")
 
 
 @mcp.tool()
 def list_coils(limit: int = 10) -> str:
-    """List the latest finished coils of the hot strip mill, newest first: steel grade, size,
+    """List the latest finished coils of the hot strip mill simulation (never of the real
+    plant), newest first: steel grade, size,
     targets, quality, and the mean, min, max and share within limits of the thickness, F7 exit
     temperature (fdt_c) and coiling temperature (ct_c). The history keeps the latest 200."""
     coils = _fetch("GET", "/api/coils")

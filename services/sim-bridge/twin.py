@@ -76,8 +76,12 @@ def _alarm_equipment(alarm_id: str, layout: dict[str, Any]) -> str:
     return f"hsm_f{layout['stands']}"
 
 
+def _kn(force_mn: float | None) -> int | None:
+    return None if force_mn is None else round(force_mn * 1000)
+
+
 def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
-    """Turn one HMI snapshot into telemetry for the equipment of a world."""
+    """Turn one snapshot of the HMI or the real plant into telemetry for the equipment of a world."""
     layout = LAYOUTS[world_id]
     product, finishing, coiler = snap["product"], snap["finishing"], snap["coiler"]
     zones, rougher, runout = snap["furnace"]["zones"], snap["rougher"], snap["runout"]
@@ -92,7 +96,7 @@ def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
     ]
     equipment: dict[str, dict[str, Any]] = {
         "hsm_furnace_1": {"temp_c": zones["soak"]["actual_c"]},
-        layout["rougher"]: {"speed_ms": 0, "force_kn": 0},
+        layout["rougher"]: snap.get("rougher_idle", {"speed_ms": 0, "force_kn": 0}),
         layout["coiler"]: {
             "temp_c": coiler["temp_c"],
             "speed_ms": coiler["speed_ms"],
@@ -105,22 +109,24 @@ def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
     if rougher:
         equipment[layout["rougher"]] = {
             "temp_c": rougher["temp_c"],
-            "force_kn": round(rougher["force_mn"] * 1000),
-            "speed_ms": rougher["speed_ms"] * (1 if rougher["forward"] else -1),
+            "force_kn": _kn(rougher["force_mn"]),
+            "speed_ms": None if rougher["speed_ms"] is None
+            else rougher["speed_ms"] * (1 if rougher["forward"] else -1),
             "exit_gauge_mm": rougher["thickness_mm"],
         }
 
     for i, stand in enumerate(finishing["stands"][: layout["stands"]]):
         equipment_id = f"hsm_f{i + 1}"
         equipment[equipment_id] = {
-            "force_kn": round(stand["force_mn"] * 1000),
+            "force_kn": _kn(stand["force_mn"]),
             "exit_gauge_mm": stand["exit_mm"],
             "speed_ms": stand["speed_ms"],
             "temp_c": stand["exit_c"],
             "tension_mpa": finishing["loopers"][i - 1]["tension_mpa"] if i else None,
         }
         # The HMI caps force at the stand's limit, so reaching it means overload.
-        ratio = stand["force_mn"] / stand["max_force_mn"]
+        # The limits belong to the simulated mill, so the real one has none here.
+        ratio = stand["force_mn"] / stand["max_force_mn"] if stand["max_force_mn"] else 0
         if ratio >= FORCE_WARN_RATIO:
             alarms.append({
                 "equipmentId": equipment_id,
@@ -132,10 +138,12 @@ def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
     banks = runout["banks"]
     per_unit = -(-len(banks) // len(layout["runout"]))
     for i, equipment_id in enumerate(layout["runout"]):
-        temps = [b["temp_c"] for b in banks[i * per_unit:(i + 1) * per_unit] if b["temp_c"] is not None]
+        unit = banks[i * per_unit:(i + 1) * per_unit]
+        temps = [b["temp_c"] for b in unit if b["temp_c"] is not None]
         equipment[equipment_id] = {
             "temp_c": round(sum(temps) / len(temps), 1) if temps else None,
-            "speed_ms": runout["speed_ms"] if temps else 0,
+            "speed_ms": 0 if runout["speed_ms"] is not None and not any(b["strip"] for b in unit)
+            else runout["speed_ms"],
         }
 
     # Drop what is not being measured right now, instead of showing a stale or made-up value.
@@ -154,7 +162,8 @@ def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
             tags[f"hsm.{name}"] = value
 
     last_stand = finishing["stands"][-1]
-    exit_mm = last_stand["exit_mm"]
+    exit_mm, target_mm = last_stand["exit_mm"], product["thickness_mm"]
+    powers = [s["power_mw"] for s in finishing["stands"]]
     return {
         "time_sec": snap["time"],
         "grade": product["grade"],
@@ -166,10 +175,10 @@ def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
         "summary": {
             "entry_gauge_mm": finishing["stands"][0]["entry_mm"],
             "exit_gauge_mm": exit_mm,
-            "exit_gauge_error_um": None if exit_mm is None
-            else round((exit_mm - product["thickness_mm"]) * 1000, 1),
+            "exit_gauge_error_um": None if exit_mm is None or target_mm is None
+            else round((exit_mm - target_mm) * 1000, 1),
             "line_speed_ms": last_stand["speed_ms"] or runout["speed_ms"] or coiler["speed_ms"],
-            "total_power_mw": round(sum(s["power_mw"] or 0 for s in finishing["stands"]), 2),
+            "total_power_mw": None if None in powers else round(sum(powers), 2),
             "furnace_temp_c": zones["soak"]["actual_c"],
         },
         "tags": tags,
@@ -222,6 +231,7 @@ class HsmTwin(SimulationAdapter):
         base = {
             "adapter": self.name,
             "world_ids": list(self.world_ids),
+            "live_source": "simulation",
             "source": self.sources.get(self.leader) if self.leader else None,
             "latest_coil": self.history.latest,
         }

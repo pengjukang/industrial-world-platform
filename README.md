@@ -130,6 +130,28 @@ Open the world `es_hsm_v31` in the Studio. The 3D factory then follows the proce
 
 How the data flows: `publisher.js` runs inside the HMI page and sends a snapshot 10 times a second to `/ws/source`; `services/sim-bridge/twin.py` turns it into telemetry for each machine; `apps/studio/src/scene/MillProcess3D.tsx` draws it.
 
+### Live plant data (OPC UA)
+
+The Studio can show the real mill instead of the simulation. The connection only reads: it has no code to write a value or call a command, and in Plant view the controls are gone and refused. The simulation keeps running, and its coil history stays separate.
+
+1. Copy `services/sim-bridge/plant.example.json` to `services/sim-bridge/data/plant.json`. That folder is not in git, because the repository is public.
+2. Set `endpoint`, and for each tag the `node` (its address on your server), the `unit` the plant uses and, if needed, a `scale`. Leave `node` empty for signals the plant does not have. A value is multiplied by `scale` and then converted from `unit`; accepted are °C, K, °F; MN, kN, N, t; m/s, m/min, mm/s; mm, m, µm; MW, kW, W; MPa, N/mm2, kPa; deg, rad.
+3. Correct `geometry` (slab length, distance between stands, length of the cooling line). It is only used to estimate where the strip is.
+4. Choose **Plant** at the top of the Studio. After changing the file, click **Plant** again. The choice applies to every open Studio and survives a restart.
+
+Addresses with `nsu=<namespace>;s=...` instead of `ns=2;s=...` stay right when the server renumbers its namespaces.
+
+**Login and encryption.** Set `security` to `Basic256Sha256` and `user` to the user name, and write the password in the file `services/sim-bridge/data/plant_password`. A login is refused without encryption. The plant must trust the certificate `data/plant_client.der`, which is made at the first attempt. The server's own certificate is remembered at the first successful connection, and a different one is refused later. Use an account that can only read, and connect to a plant data server rather than to a PLC, with the agreement of whoever runs the control network.
+
+**What is shown.** Missing or bad signals stay empty and are listed in the Studio; nothing is filled in from the simulation. After 3 seconds without data the view says so, and it reconnects by itself. Two things are not measured:
+
+- The position of the strip and the bar is estimated from the "metal in" signals and the speeds. It can be off by some metres between two stands and on the cooling line. The size of the coil in the coilbox is a rough estimate from the slab size.
+- The thickness between F1 and F6 is calculated from the thickness after F7 and the roll speeds, without forward slip.
+
+Temperatures between the stands and cooling banks, the slabs in the furnace, coil counts and coil reports are not available for the real plant. The alarm limits in the world file are for the simulated mill, so they are not applied to it.
+
+**Trying it without a plant.** `uv --directory services/sim-bridge run python plc_sim.py` starts a simulated PLC with a mill of its own, at the addresses in the example file. The first slab takes a few minutes to heat. In this simulated mill F7 reports the strip gone about 5 seconds before its tail has really passed, so the tail on the cooling line is shown too far ahead there.
+
 The TCM-5 plant still uses demo formulas (`services/sim-bridge/adapter.py`).
 
 The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true.

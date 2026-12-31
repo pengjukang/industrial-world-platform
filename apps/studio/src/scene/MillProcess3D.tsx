@@ -24,8 +24,16 @@ const GLOW: [number, THREE.Color, number][] = [
   [1250, new THREE.Color('#fde68a'), 2.4],
 ]
 
-function heat(mesh: THREE.Mesh, tempC: number) {
+/** Steel whose temperature is not measured is plain grey, so that it claims nothing. */
+const UNMEASURED = new THREE.Color('#94a3b8')
+
+function heat(mesh: THREE.Mesh, tempC: number | null) {
   const material = mesh.material as THREE.MeshStandardMaterial
+  if (tempC === null) {
+    material.color.copy(UNMEASURED)
+    material.emissiveIntensity = 0
+    return
+  }
   let i = 1
   while (i < GLOW.length - 1 && tempC > GLOW[i][0]) i++
   const [t0, c0, e0] = GLOW[i - 1]
@@ -37,7 +45,7 @@ function heat(mesh: THREE.Mesh, tempC: number) {
 }
 
 /** Lay a piece of strip from x0 to x1, or hide it when nothing is left of it. */
-function lay(mesh: THREE.Mesh | null, x0: number, x1: number, thicknessMm: number, tempC: number) {
+function lay(mesh: THREE.Mesh | null, x0: number, x1: number, thicknessMm: number, tempC: number | null) {
   if (!mesh) return
   mesh.visible = x1 - x0 > 0.02
   if (!mesh.visible) return
@@ -98,6 +106,9 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
       return
     }
     const { from, to, blend } = live
+    const isPlant = telemetryStore.get()?.live_source === 'plant'
+    /** Stands in for a reading the simulation has for only part of the strip; never for the plant. */
+    const typical = (tempC: number) => (isPlant ? null : tempC)
 
     // Furnace: slabs advance with their residence time and glow with their surface temperature.
     const before = new Map(from.furnace.slabs.map((s) => [s.id, s]))
@@ -119,17 +130,17 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
     if (to.rougher) {
       const now = to.rougher
       const position = between(from.rougher?.position, now.position, blend, from.rougher?.slab === now.slab)
-      const length = lerp(minLength, layout.rougherReach * 1.35, clamp((now.length_m - 10) / 61, 0, 1))
+      const length = lerp(minLength, layout.rougherReach * 1.35, clamp(((now.length_m ?? 10) - 10) / 61, 0, 1))
       const x = lerp(xEntry, xExit, position)
-      lay(bar.current, x - length / 2, Math.min(x + length / 2, layout.xCoilboxEntry), now.thickness_mm, now.temp_c)
-    } else if (to.descaler) {
+      lay(bar.current, x - length / 2, Math.min(x + length / 2, layout.xCoilboxEntry), now.thickness_mm ?? 100, now.temp_c)
+    } else if (to.descaler && to.descaler.position !== null) {
       const now = to.descaler
-      const position = between(from.descaler?.position, now.position, blend, from.descaler?.slab === now.slab)
+      const position = between(from.descaler?.position, to.descaler.position, blend, from.descaler?.slab === now.slab)
       const x = lerp(layout.xFurnace + layout.furnaceLength / 2, xEntry, clamp(position, 0, 1))
-      lay(bar.current, x - minLength / 2, x + minLength / 2, to.product.slab_mm, now.temp_c)
-    } else if (to.bar_descaler) {
+      lay(bar.current, x - minLength / 2, x + minLength / 2, to.product.slab_mm ?? 250, now.temp_c)
+    } else if (to.bar_descaler && to.bar_descaler.position !== null) {
       const now = to.bar_descaler
-      const position = between(from.bar_descaler?.position, now.position, blend, from.bar_descaler?.slab === now.slab)
+      const position = between(from.bar_descaler?.position, to.bar_descaler.position, blend, from.bar_descaler?.slab === now.slab)
       const half = (layout.rougherReach * 1.35) / 2
       const x = lerp(xExit, layout.xCoilboxEntry + half, clamp(position, 0, 1))
       lay(bar.current, x - half, Math.min(x + half, layout.xCoilboxEntry), 35, now.temp_c)
@@ -140,8 +151,8 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
     // Coilbox, and the bar it feeds to F1.
     const box = to.coilbox
     if (boxCoil.current) {
-      boxCoil.current.visible = Boolean(box)
-      if (box) {
+      boxCoil.current.visible = Boolean(box?.diameter_mm)
+      if (box?.diameter_mm) {
         const same = from.coilbox?.slab === box.slab
         const radius = between(from.coilbox?.diameter_mm, box.diameter_mm, blend, same) / 2000
         boxCoil.current.scale.set(radius, 1, radius)
@@ -160,7 +171,7 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
       const same = from.finishing.slab === fm.slab
       const tail = between(from.finishing.tail_m, fm.tail_m!, blend, same)
       const xTail = lerp(xCoilbox, stands[0], clamp(1 + tail / fm.entry_length_m!, 0, 1))
-      lay(feed.current, xTail, stands[0], 35, fm.entry_c ?? 1000)
+      lay(feed.current, xTail, stands[0], 35, fm.entry_c ?? typical(1000))
     } else {
       hide(feed.current)
     }
@@ -174,15 +185,16 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
         const x0 = stands[i]
         const x1 = stands[i + 1] ?? xDelivery
         const stand = fm.stands[i]
-        const temp = stand.exit_c ?? fm.stands[i + 1]?.exit_c ?? fm.entry_c ?? 900
+        const temp = stand.exit_c ?? fm.stands[i + 1]?.exit_c ?? fm.entry_c ?? typical(900)
         lay(mesh, Math.max(x0, xTail), Math.min(x1, xHead), stand.exit_mm ?? 2, temp)
       })
     } else {
       strip.current.forEach(hide)
     }
     const ripple = 0.85 + 0.15 * Math.sin(state.clock.elapsedTime * 16)
-    const showWater = (mesh: THREE.Mesh | null, flowPct: number) => {
+    const showWater = (mesh: THREE.Mesh | null, flow: number | null | undefined) => {
       if (!mesh) return
+      const flowPct = flow ?? 0
       mesh.visible = flowPct > 1
       const material = mesh.material as THREE.MeshStandardMaterial
       material.opacity = (0.12 + (flowPct / 100) * 0.45) * (running ? ripple : 1)
@@ -195,7 +207,8 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
       const steel = bar.current
       const covered = x !== null && steel?.visible &&
         Math.abs(steel.position.x - x) <= steel.scale.x / 2
-      showWater(mesh, descaling[i] && covered ? 100 : 0)
+      const spraying = descaling[i] && (covered || descaling[i].position === null)
+      showWater(mesh, spraying && x !== null ? 100 : 0)
     })
 
     // Runout table and laminar cooling, bank by bank.
@@ -209,8 +222,8 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
       runout.current.forEach((mesh, i) => {
         const [start, x1] = layout.runoutPieces[i]
         const x0 = i === 0 ? xDelivery : start
-        const temp = rot.banks[i]?.temp_c ?? rot.entry_c ?? 800
-        lay(mesh, Math.max(x0, xTail), Math.min(x1, xHead), to.product.thickness_mm, temp)
+        const temp = rot.banks[i]?.temp_c ?? rot.entry_c ?? typical(800)
+        lay(mesh, Math.max(x0, xTail), Math.min(x1, xHead), to.product.thickness_mm ?? 2, temp)
       })
     } else {
       runout.current.forEach(hide)
@@ -226,18 +239,21 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
         const radius = between(from.coiler.diameter_mm, now.diameter_mm, blend, same) / 2000
         coil.current.scale.set(radius, 1, radius)
         if (running) {
-          const turn = Math.min(now.speed_ms / radius, 14)
+          const turn = Math.min((now.speed_ms ?? 0) / radius, 14)
           coil.current.rotation.y -= Math.min(delta, 0.05) * turn
         }
-        heat(coil.current, now.temp_c ?? 550)
+        heat(coil.current, now.temp_c ?? typical(550))
       }
     }
 
     if (label.current) {
       const { production, product } = to
-      const text =
-        `${product.grade} • ${product.slab_mm} → ${product.thickness_mm} mm • ` +
-        `${production.coils} of ${production.planned} coils • ${production.tons.toFixed(0)} t`
+      const text = [
+        isPlant && 'REAL PLANT • strip position estimated',
+        product.grade,
+        product.slab_mm !== null && product.thickness_mm !== null && `${product.slab_mm} → ${product.thickness_mm} mm`,
+        production && `${production.coils} of ${production.planned} coils • ${production.tons.toFixed(0)} t`,
+      ].filter(Boolean).join(' • ')
       if (label.current.textContent !== text) label.current.textContent = text
     }
   })

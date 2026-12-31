@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { MillProcess, TelemetryFrame } from '../types/telemetry'
+import type { LiveSource, MillProcess, TelemetryFrame } from '../types/telemetry'
 
 export interface TelemetryHistoryPoint {
   t: number
@@ -16,6 +16,8 @@ let frame: TelemetryFrame | null = null
 let history: TelemetryHistoryPoint[] = []
 /** Why a process-driven plant has no data right now, or null. */
 let waiting: string | null = null
+/** Whether the mill is the simulation or the real plant; null for worlds without that choice. */
+let source: LiveSource | null = null
 let previous: TelemetryFrame | null = null
 let receivedAt = 0
 let intervalMs = 100
@@ -33,8 +35,9 @@ export const telemetryStore = {
   waiting: () => waiting,
   /** True when the 3D line must follow a process model instead of decorative motion. */
   isTwin: () => Boolean(frame?.process || waiting),
-  set(next: TelemetryFrame | null, waitingFor: string | null = null) {
-    if (next === frame && waitingFor === waiting) return
+  set(next: TelemetryFrame | null, waitingFor: string | null = null, from: LiveSource | null = null) {
+    if (next === frame && waitingFor === waiting && from === source) return
+    source = from
     const sameRun =
       next !== null && frame?.adapter === next.adapter && next.time_sec >= frame.time_sec
     const error = next?.summary.exit_gauge_error_um ?? null
@@ -67,6 +70,10 @@ export const telemetryStore = {
 /** The selector must return a primitive or a value that is stable within a frame. */
 export function useTelemetry<T>(selector: (frame: TelemetryFrame | null) => T): T {
   return useSyncExternalStore(subscribe, () => selector(frame))
+}
+
+export function useLiveSource(): LiveSource | null {
+  return useSyncExternalStore(subscribe, () => source)
 }
 
 export function useIsTwin(): boolean {

@@ -46,7 +46,7 @@ import { CoilQuality } from './components/CoilQuality'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
 import { HMI_URL, useSimulation } from './live/useSimulation'
-import { useIsTwin } from './live/telemetryStore'
+import { useIsTwin, useLiveSource, useWaitingMessage } from './live/telemetryStore'
 import { useWorld } from './live/useWorld'
 import { download } from './download'
 
@@ -88,7 +88,11 @@ export default function App() {
   // Once opened it stays mounted while hidden, so the chat is not lost.
   const [agentUsed, setAgentUsed] = useState(false)
   const isTwin = useIsTwin()
-  const openPanel = isTwin || sidePanel === 'agent' ? sidePanel : null
+  const liveSource = useLiveSource()
+  const isPlant = liveSource === 'plant'
+  const plantSilent = useWaitingMessage() !== null && isPlant
+  // The HMI and the coil history belong to the simulation.
+  const openPanel = (isTwin && !isPlant) || sidePanel === 'agent' ? sidePanel : null
   const modelInputRef = useRef<HTMLInputElement | null>(null)
   const [modelImport, setModelImport] = useState<{ file: File; worldId: string } | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
@@ -136,6 +140,7 @@ export default function App() {
   } = useWorld(handleViewerCommand, setNotice)
   const {
     connected: simConnected,
+    selectSource,
     running,
     toggleRunning,
     setControls,
@@ -416,10 +421,29 @@ export default function App() {
               {hubConnected ? <Wifi size={12} /> : <WifiOff size={12} />}
               {hubConnected ? 'MCP Hub Live' : 'Hub Offline — edits not saved'}
             </span>
-            <span className={`sync-pill ${simConnected ? 'online' : 'offline'}`}>
+            <span className={`sync-pill ${simConnected && !plantSilent ? 'online' : 'offline'}`}>
               <Activity size={12} />
-              {simConnected ? 'Sim Live' : 'Sim Offline'}
+              {simConnected ? (plantSilent ? 'No Plant Data' : isPlant ? 'Plant Live' : 'Sim Live') : 'Sim Offline'}
             </span>
+            {simConnected && liveSource && (
+              <div className="segmented" role="group" aria-label="Source of the live values">
+                {(['simulation', 'plant'] as const).map((source) => (
+                  <button
+                    key={source}
+                    type="button"
+                    className={`seg-btn ${liveSource === source ? `active ${source}` : ''}`}
+                    onClick={() => selectSource(source)}
+                    title={
+                      source === 'plant'
+                        ? 'Show live values of the real plant over OPC UA. It can only be viewed'
+                        : 'Show the simulated mill'
+                    }
+                  >
+                    {source === 'plant' ? 'Plant' : 'Simulation'}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="toolbar">
@@ -479,11 +503,13 @@ export default function App() {
                 }}
               />
             </label>
-            <button type="button" className="btn" onClick={toggleRunning}>
-              {running ? <Pause size={14} /> : <Play size={14} />}
-              {running ? 'Pause' : 'Play'}
-            </button>
-            {isTwin && (
+            {!isPlant && (
+              <button type="button" className="btn" onClick={toggleRunning}>
+                {running ? <Pause size={14} /> : <Play size={14} />}
+                {running ? 'Pause' : 'Play'}
+              </button>
+            )}
+            {isTwin && !isPlant && (
               <>
                 <button
                   type="button"

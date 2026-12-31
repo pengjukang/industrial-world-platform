@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { checkThresholds, type WorldDocument } from '@forgeworld/schema'
-import type { TelemetryFrame, TelemetryWaiting } from '../types/telemetry'
+import type { LiveSource, TelemetryFrame, TelemetryWaiting } from '../types/telemetry'
 import { telemetryStore, useTelemetry } from './telemetryStore'
 import { useSocket } from './useSocket'
 
@@ -35,8 +35,10 @@ export function useSimulation(world: WorldDocument, onError: (message: string) =
       const frame = msg.data as TelemetryFrame | TelemetryWaiting
       // Another plant's numbers would be misleading, so show none instead.
       if (!frame.world_ids.includes(world.id)) telemetryStore.set(null)
-      else if ('waiting' in frame) telemetryStore.set(null, frame.waiting)
-      else telemetryStore.set(withWorldThresholds(frame, world))
+      else if ('waiting' in frame) telemetryStore.set(null, frame.waiting, frame.live_source)
+      // The world's limits belong to the simulated mill and would raise false alarms for the plant.
+      else if (frame.live_source === 'plant') telemetryStore.set(frame, null, 'plant')
+      else telemetryStore.set(withWorldThresholds(frame, world), null, frame.live_source)
     } else if (msg.type === 'error') {
       onError(msg.message)
     }
@@ -56,5 +58,10 @@ export function useSimulation(world: WorldDocument, onError: (message: string) =
     setControls({ running: !running })
   }, [running, setControls])
 
-  return { connected, running, toggleRunning, setControls, send }
+  const selectSource = useCallback(
+    (source: LiveSource) => send({ type: 'select_source', source }),
+    [send]
+  )
+
+  return { connected, selectSource, running, toggleRunning, setControls, send }
 }

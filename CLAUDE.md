@@ -20,6 +20,7 @@
 - The hub and simulation accept connections from this machine only. Keep it that way, also in Docker (`compose.yaml` uses the host's network, bound to 127.0.0.1).
 - `npm start` runs everything in Docker from a built image: code changes need another `npm start`. The mill then continues from `services/sim-bridge/data/mill_state.json`, but starts a new campaign when the HMI or `publisher.js` changed. The `dev:` scripts use the same ports.
 
+- The connection to the real plant (`services/sim-bridge/plant_client.py`) may only read. Never add code that writes to it, and never fill its missing values from the simulation. `plant_password`, `plant_client.pem` and `plant.json` in `services/sim-bridge/data` are private: do not print or copy them.
 - The Studio's agent (`services/agent`) runs every tool that is not in `FREE_TOOLS` only after the person allows it. Add a tool there only if it changes neither a world nor the mill.
 - `assets/uploads` holds the user's uploaded CAD models and floor drawings, and stays out of git: this repository is public.
 - `services/agent/data/claude_api_key` holds the user's API key. Never read, print or copy it.

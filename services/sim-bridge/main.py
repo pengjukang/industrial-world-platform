@@ -24,6 +24,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from adapter import SimulationAdapter, Tcm5PlantAdapter
 from coils import CoilHistory
 from mill_state import MillState
+from plant import PlantAdapter
+from plant_client import PlantConfigError
 from twin import MODEL_VERSION, TWIN_DIR, HsmTwin, hmi_page
 
 logger = logging.getLogger("uvicorn.error")
@@ -36,6 +38,11 @@ sim: SimulationAdapter = Tcm5PlantAdapter()
 DATA_DIR = Path(__file__).parent / "data"
 twin = HsmTwin(CoilHistory(DATA_DIR / "coils.jsonl"), MillState(DATA_DIR / "mill_state.json", MODEL_VERSION))
 clients: set[WebSocket] = set()
+
+# The hot strip mill shows either its simulation or the real plant, never a mix.
+PLANT_FILE = DATA_DIR / "plant.json"
+SOURCE_FILE = DATA_DIR / "live_source"
+plant: PlantAdapter | None = None  # set while the real plant is shown
 
 
 async def _sim_loop() -> None:
@@ -66,6 +73,11 @@ async def _sim_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if SOURCE_FILE.exists() and SOURCE_FILE.read_text().strip() == "plant":
+        try:
+            _show_plant()
+        except PlantConfigError as exc:
+            logger.error("Showing the simulation, not the plant: %s", exc)
     if world := os.environ.get("FORGEWORLD_START_WORLD"):
         try:
             await select_world(world)
@@ -79,6 +91,8 @@ async def lifespan(_: FastAPI):
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if plant:
+            await plant.stop()
         twin.saved.save()
 
 
@@ -173,7 +187,10 @@ async def trigger_disturbance(req: DisturbanceRequest) -> dict[str, Any]:
 
 @app.post("/api/faults/clear")
 async def clear_faults() -> dict[str, Any]:
-    sim.clear_faults()
+    try:
+        sim.clear_faults()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
 
 
@@ -189,8 +206,8 @@ def _use_adapter(cls: type[SimulationAdapter]) -> None:
     """Switch simulation, keeping the state when it is already the active one."""
     global sim
     if cls is HsmTwin:
-        twin.start()
-        sim = twin
+        twin.start()  # it keeps running while the plant is shown
+        sim = plant or twin
     elif type(sim) is not cls:
         sim = cls()
 
@@ -209,11 +226,39 @@ async def select_world(world_id: str) -> dict[str, Any]:
     for cls in ADAPTERS.values():
         if world_id in cls.world_ids:
             _use_adapter(cls)
-            if sim is twin:
-                twin.world_id = world_id
+            if cls is HsmTwin:
+                sim.world_id = twin.world_id = world_id
             return {"ok": True, "adapter": sim.name}
     known = ", ".join(w for cls in ADAPTERS.values() for w in cls.world_ids)
     raise HTTPException(404, f"No simulation for world '{world_id}'. Simulated worlds: {known}")
+
+
+def _show_plant() -> None:
+    global plant
+    plant = PlantAdapter.from_file(PLANT_FILE)
+    plant.world_id = twin.world_id
+    plant.start()
+
+
+@app.post("/api/source/{source}")
+async def select_source(source: Literal["simulation", "plant"]) -> dict[str, Any]:
+    """Show the simulation or the real plant in the hot strip mill worlds."""
+    global plant, sim
+    previous = plant
+    if source == "plant":
+        try:
+            _show_plant()  # reads the settings again, also when the plant is already shown
+        except PlantConfigError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    else:
+        plant = None
+    if sim is previous or sim is twin:
+        sim = plant or twin
+    if previous:
+        await previous.stop()
+    SOURCE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SOURCE_FILE.write_text(source)
+    return {"ok": True, "source": source}
 
 
 async def handle_client_message(raw: str) -> dict[str, Any] | None:
@@ -234,6 +279,10 @@ async def handle_client_message(raw: str) -> dict[str, Any] | None:
             await clear_faults()
         elif msg.get("type") == "select_world":
             await select_world(str(msg.get("world_id")))
+        elif msg.get("type") == "select_source":
+            if msg.get("source") not in ("simulation", "plant"):
+                raise ValueError("source must be simulation or plant")
+            await select_source(msg["source"])
     except ValidationError as exc:
         return {"type": "error", "message": "; ".join(
             f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()
@@ -263,7 +312,7 @@ async def ws_telemetry(ws: WebSocket) -> None:
 
 @app.get("/api/coils")
 def list_coils() -> list[dict[str, Any]]:
-    """The finished coils of the hot strip mill, newest first."""
+    """The finished coils of the simulated hot strip mill, newest first."""
     return twin.history.summaries()
 
 
