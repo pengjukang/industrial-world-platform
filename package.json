@@ -8,13 +8,15 @@
     "services/hsm-twin"
   ],
   "scripts": {
+    "prepare": "npm run build --workspace=@forgeworld/schema && npm run build --workspace=@forgeworld/world-mcp",
     "build": "npm run build --workspace=@forgeworld/schema && npm run build --workspace=@forgeworld/world-mcp && npm run build --workspace=@forgeworld/studio",
-    "test": "npm run test --workspace=@forgeworld/schema && npm run test --workspace=@forgeworld/world-mcp && npm run test --workspace=@forgeworld/studio && npm run test --workspace=@forgeworld/hsm-twin && npm run test:sim",
+    "test": "npm run test --workspace=@forgeworld/schema && npm run test --workspace=@forgeworld/world-mcp && npm run test --workspace=@forgeworld/studio && npm run test --workspace=@forgeworld/hsm-twin && npm run test:sim && npm run test:assets",
+    "test:assets": "uv --directory mcp-servers/asset-pipeline-mcp run python -m unittest",
     "test:sim": "uv --directory services/sim-bridge run python -m unittest",
-    "dev:hub": "npm run dev:hub --workspace=@forgeworld/world-mcp",
+    "dev:hub": "npm run build --workspace=@forgeworld/schema && npm run dev:hub --workspace=@forgeworld/world-mcp",
     "dev:studio": "npm run dev --workspace=@forgeworld/studio",
     "dev:sim": "uv --directory services/sim-bridge run uvicorn main:app --host 127.0.0.1 --port 4200",
-    "mcp:world": "npm run start:mcp --workspace=@forgeworld/world-mcp",
+    "mcp:world": "npm run build --workspace=@forgeworld/schema && npm run start:mcp --workspace=@forgeworld/world-mcp",
     "mcp:assets": "uv --directory mcp-servers/asset-pipeline-mcp run server.py",
     "mcp:sim": "uv --directory mcp-servers/sim-mcp run server.py",
     "mcp:viewer": "uv --directory mcp-servers/viewer-mcp run server.py"

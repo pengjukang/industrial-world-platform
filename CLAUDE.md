@@ -1,0 +1,24 @@
+# ForgeWorld
+
+3D twin of a hot strip mill, driven by the mill HMI's own process models. The README describes the parts and how data flows.
+
+## Commands
+
+- `npm install` once; it also builds the hub and the world MCP server.
+- `npm run dev:hub` (port 4100), `npm run dev:sim` (4200), `npm run dev:studio` (5174). They are often already running: check before starting another, and never stop one you did not start.
+- `npm test` runs everything. One part: `npm test --workspace=@forgeworld/<schema|world-mcp|studio|hsm-twin>`, `npm run test:sim`, `npm run test:assets`.
+- After changing `packages/world-mcp` or `packages/world-schema`, run `npm run prepare`. The hub, and MCP servers already connected to Claude, use the new code only after a restart.
+
+## Rules
+
+- `es_hsm_v31` is the main world. `tcm5_plant` runs on demo formulas.
+- Someone may be editing the open world in the Studio. Change worlds with the `forgeworld-world` tools, which merge with their edits; do not edit the open world's file by hand.
+- The twin finds machines by id (`hsm_f1`–`hsm_f7`, `hsm_rougher_rm`, `hsm_coiler_1`, ... in `services/sim-bridge/twin.py`). Renaming or removing one breaks its live data.
+- Lengths are metres, rotations are radians, y is up. The mill runs along +x, and its strip is 1.82 m above the floor.
+- The HMI in `services/hsm-twin/hmi` is the user's own model with a few recorded changes. Do not change its process behaviour unless asked.
+- In that model the F7 exit thickness is the target plus random noise, so AGC and disturbances do not change it. Do not present thickness results as a control effect.
+- The hub and simulation accept connections from this machine only. Keep it that way.
+
+## Skills
+
+`change-mill-layout`, `update-hmi` and `check-3d-view` in `.claude/skills`.

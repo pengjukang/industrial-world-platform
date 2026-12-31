@@ -17,8 +17,11 @@ An agent-native platform for authoring, simulating, visualizing, and rendering i
 
 ## Quick Start
 
+You need [Node.js](https://nodejs.org) 22.18 or newer and [uv](https://docs.astral.sh/uv/). Making 3D models and renders also needs Blender 4 and the `gltf-transform` command line tool.
+
 ```bash
-cd /home/pj/Projects/industrial-world-platform
+# Once, in the project folder (also builds the hub and the world MCP server)
+npm install
 
 # Terminal 1 — World State Hub (ws://127.0.0.1:4100)
 npm run dev:hub
@@ -30,7 +33,7 @@ npm run dev:sim
 npm run dev:studio
 ```
 
-Run `npm install` once first; the simulation bridge needs Node.js to run the mill. Run all tests with `npm test`.
+Run all tests with `npm test`.
 
 ## Hot Strip Mill Digital Twin
 
@@ -46,11 +49,15 @@ How the data flows: `publisher.js` runs inside the HMI page and sends a snapshot
 
 The TCM-5 plant still uses demo formulas (`services/sim-bridge/adapter.py`).
 
-The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. "Custom .glb" is a preview for the current browser tab; to keep a model with a world, put it in `assets/models` and reference it as `/models/<name>.glb`.
+The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true. "Custom .glb" is a preview for the current browser tab; to keep a model with a world, put it in `assets/models` and reference it as `/models/<name>.glb`.
 
 ## Connecting AI Agents (MCP)
 
-Copy the server entries from [`mcp-config.example.json`](./mcp-config.example.json) into your MCP client configuration to give any agent full access to:
+**Claude Code:** start it in this folder and approve the four servers it finds in [`.mcp.json`](./.mcp.json). It also reads [`CLAUDE.md`](./CLAUDE.md) and the skills in `.claude/skills`.
+
+**Other agents:** copy the server entries from [`mcp-config.example.json`](./mcp-config.example.json) into your MCP client configuration and adjust the paths.
+
+The servers are:
 - `forgeworld-world` (scene graph authoring, auto-layout, spatial validation, CSV/floorplan import)
 - `forgeworld-assets` (Blender `.glb` generation, CAD import, `gltf-transform`, Cycles renders)
 - `forgeworld-sim` (live telemetry, setpoint tuning, disturbance/fault injection)

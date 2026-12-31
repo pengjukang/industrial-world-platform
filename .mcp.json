@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "forgeworld-world": {
+      "command": "node",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/packages/world-mcp/dist/server.js"]
+    },
+    "forgeworld-assets": {
+      "command": "uv",
+      "args": ["--directory", "${CLAUDE_PROJECT_DIR:-.}/mcp-servers/asset-pipeline-mcp", "run", "server.py"]
+    },
+    "forgeworld-sim": {
+      "command": "uv",
+      "args": ["--directory", "${CLAUDE_PROJECT_DIR:-.}/mcp-servers/sim-mcp", "run", "server.py"]
+    },
+    "forgeworld-viewer": {
+      "command": "uv",
+      "args": ["--directory", "${CLAUDE_PROJECT_DIR:-.}/mcp-servers/viewer-mcp", "run", "server.py"]
+    }
+  }
+}
