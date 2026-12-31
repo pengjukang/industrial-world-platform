@@ -296,7 +296,7 @@ export default function App() {
           onCreated={(state) => {
             canvasStateRef.current = state
           }}
-          camera={{ position: [28, 22, 34], fov: 42, near: 0.2, far: 240 }}
+          camera={{ position: [28, 22, 34], fov: 42, near: 0.2, far: 500 }}
         >
           <WorldScene
             world={world}

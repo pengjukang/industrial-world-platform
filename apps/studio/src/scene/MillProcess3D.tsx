@@ -294,7 +294,7 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
       ))}
 
       <Html
-        position={[(layout.xFurnace + layout.xCoiler) / 2, 8.2, z]}
+        position={[(layout.xFurnace + layout.xCoiler) / 2, 8.2, z - 6]}
         center
         style={{ pointerEvents: 'none' }}
       >

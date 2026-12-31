@@ -20,7 +20,9 @@ import { BuildingBay3D } from './BuildingBay3D'
 import { EquipmentMesh3D } from './EquipmentMesh3D'
 import { FlowEdge3D, type StudioViewMode } from './FlowEdge3D'
 import { useIsTwin } from '../live/telemetryStore'
+import { LabelLayout } from './LabelLayout'
 import { lighten } from './lighten'
+import { looksStraightDown, planView, type Insets } from './planView'
 import { MillProcess3D } from './MillProcess3D'
 
 export type GizmoMode = 'off' | 'translate' | 'rotate'
@@ -43,6 +45,18 @@ interface WorldSceneProps {
   onTransformEquipment: (id: string, position: Vec3, rotation: Vec3) => void
 }
 
+/** How much of the 3D view the Studio's panels cover. */
+function panelInsets(canvas: HTMLElement): Insets {
+  const view = canvas.getBoundingClientRect()
+  const panel = (name: string) => document.querySelector(name)?.getBoundingClientRect()
+  return {
+    left: Math.max(0, (panel('.sidebar')?.right ?? view.left) - view.left),
+    right: 0,
+    top: Math.max(0, (panel('.topbar')?.bottom ?? view.top) - view.top),
+    bottom: Math.max(0, view.bottom - (panel('.scada-bar')?.top ?? view.bottom)),
+  }
+}
+
 export const WorldScene = memo(function WorldScene({
   world,
   localGlbs,
@@ -60,20 +74,33 @@ export const WorldScene = memo(function WorldScene({
   onTransformEquipment,
 }: WorldSceneProps) {
   const orbitRef = useRef<OrbitControlsImpl>(null)
-  const { camera, scene } = useThree()
+  const { camera, scene, gl } = useThree()
   const isTwin = useIsTwin()
   const desiredPos = useRef(new THREE.Vector3(28, 22, 34))
   const desiredTarget = useRef(new THREE.Vector3(0, 2, 2))
   const animatingCam = useRef(false)
+  const worldRef = useRef(world)
+  worldRef.current = world
 
   useEffect(() => {
     if (!activeCamera) return
-    desiredPos.current.set(...activeCamera.position)
-    desiredTarget.current.set(...activeCamera.target)
+    const fitted =
+      looksStraightDown(activeCamera) && camera instanceof THREE.PerspectiveCamera
+        ? planView(worldRef.current, gl.domElement.getBoundingClientRect(), panelInsets(gl.domElement), camera.fov)
+        : null
+    const { position, target } = fitted ?? activeCamera
+    desiredPos.current.set(...position)
+    desiredTarget.current.set(...target)
     animatingCam.current = true
-  }, [activeCamera])
+  }, [activeCamera, camera, gl])
 
   useFrame((_, delta) => {
+    // From high above, the haze would cover the whole plant.
+    if (scene.fog instanceof THREE.Fog) {
+      const clear = Math.max(0, camera.position.y - 40)
+      scene.fog.near = world.campus.fogNear + clear
+      scene.fog.far = world.campus.fogFar + clear
+    }
     if (!animatingCam.current || !orbitRef.current) return
     const alpha = 1 - Math.exp(-delta * 5)
     camera.position.lerp(desiredPos.current, alpha)
@@ -83,6 +110,9 @@ export const WorldScene = memo(function WorldScene({
       camera.position.distanceTo(desiredPos.current) < 0.08 &&
       orbitRef.current.target.distanceTo(desiredTarget.current) < 0.08
     ) {
+      camera.position.copy(desiredPos.current)
+      orbitRef.current.target.copy(desiredTarget.current)
+      orbitRef.current.update()
       animatingCam.current = false
     }
   })
@@ -233,6 +263,8 @@ export const WorldScene = memo(function WorldScene({
       {/* Slabs, strip, water and coil of the hot strip mill, placed from the live process */}
       <MillProcess3D world={world} />
 
+      {showLabels && <LabelLayout />}
+
       {/* Interactive 3D Transform Gizmo for Co-Design */}
       {selectedId && selectedObj && gizmoMode !== 'off' && (
         <TransformControls
@@ -274,7 +306,7 @@ export const WorldScene = memo(function WorldScene({
         dampingFactor={0.08}
         maxPolarAngle={Math.PI / 2 - 0.04}
         minDistance={4}
-        maxDistance={95}
+        maxDistance={300}
         onStart={() => {
           animatingCam.current = false
         }}

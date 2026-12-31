@@ -600,6 +600,7 @@ function EquipmentLabel({
     if (live?.temp_c) return ` • ${live.temp_c.toFixed(0)}°C`
     return ''
   })
+  const [, name, note] = node.name.match(/^(.+?)(\s*\(.*\))?$/) ?? [null, node.name]
   return (
     <Html
       position={[0, node.dimensions[1] + 0.65, 0]}
@@ -607,9 +608,13 @@ function EquipmentLabel({
       distanceFactor={24}
       style={{ pointerEvents: 'none' }}
     >
-      <div className={`eq-tag ${selected ? 'selected' : ''} ${alarmActive ? 'error' : ''}`}>
-        {node.name}
-        {reading}
+      {/* LabelLayout moves the tag; the anchor stays put, so it can be measured. */}
+      <div className="eq-anchor">
+        <div className={`eq-tag ${selected ? 'selected' : ''} ${alarmActive ? 'error' : ''}`}>
+          {name}
+          {note && <span className="eq-note">{note}</span>}
+          {reading}
+        </div>
       </div>
     </Html>
   )

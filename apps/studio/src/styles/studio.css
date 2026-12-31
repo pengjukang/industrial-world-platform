@@ -313,6 +313,7 @@ body,
 }
 
 .eq-tag {
+  transition: opacity 0.15s;
   padding: 3px 7px;
   border-radius: 5px;
   background: rgba(9, 14, 26, 0.86);
@@ -330,6 +331,12 @@ body,
 .eq-tag.error {
   border-color: #ef4444;
   color: #fecaca;
+}
+
+.eq-tag.short .eq-note {
+  /* Still measurable, but takes no room. */
+  position: absolute;
+  visibility: hidden;
 }
 
 .strip-phase-pill {
