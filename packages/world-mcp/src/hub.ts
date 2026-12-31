@@ -92,6 +92,12 @@ function broadcast(payload: unknown) {
   }
 }
 
+/** Save a world. The Studio keeps showing the open one unless this is it. */
+function saveInBackground(next: WorldDocument) {
+  saveWorldToDisk(next)
+  revision += 1
+}
+
 function setWorld(next: WorldDocument, persist = true) {
   const parsed = WorldDocumentSchema.parse(next)
   if (persist) {
@@ -138,15 +144,18 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     return
   }
 
-  if (req.method === 'PUT' && req.url === '/api/world') {
+  // ?show=false saves an edit without switching the Studio to another world.
+  if (req.method === 'PUT' && /^\/api\/world(\?show=false)?$/.test(req.url ?? '')) {
     const parsed = WorldDocumentSchema.parse(JSON.parse(await readBody(req)))
     const expected = req.headers['if-match']
     if (expected !== undefined && expected !== String(revision)) {
       sendJson(res, 409, { ok: false, error: 'World changed since it was read', revision })
       return
     }
-    setWorld(parsed, true)
-    sendJson(res, 200, { ok: true, id: activeWorld.id, revision })
+    const shown = parsed.id === activeWorld.id || !req.url!.endsWith('?show=false')
+    if (shown) setWorld(parsed, true)
+    else saveInBackground(parsed)
+    sendJson(res, 200, { ok: true, id: parsed.id, shown, revision })
     return
   }
 

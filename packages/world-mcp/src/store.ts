@@ -26,6 +26,10 @@ export function getWorldPath(worldId: string): string {
   return path.join(WORLDS_DIR, `${safeId}.world.json`)
 }
 
+export function worldExists(worldId: string): boolean {
+  return fs.existsSync(getWorldPath(worldId))
+}
+
 export function loadWorldFromDisk(worldId = DEFAULT_WORLD_ID): WorldDocument {
   const filePath = getWorldPath(worldId)
   if (!fs.existsSync(filePath)) {

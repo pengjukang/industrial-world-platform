@@ -5,6 +5,7 @@ import {
   getWorldPath,
   loadWorldFromDisk,
   saveWorldToDisk,
+  worldExists,
 } from './store.js'
 
 const MAX_ATTEMPTS = 5
@@ -18,6 +19,8 @@ export interface CommitResult {
   world: WorldDocument
   savedPath: string
   syncedToHub: boolean
+  /** False when the Studio has another world open, which an edit leaves open. */
+  shownInStudio: boolean
 }
 
 // Only the id is remembered. World contents are re-read for every call, because
@@ -65,7 +68,7 @@ export function readWorld(): Promise<WorldDocument> {
 
 async function commit(
   update: (world: WorldDocument) => WorldDocument,
-  worldId?: string
+  { worldId, show = false }: { worldId?: string; show?: boolean } = {}
 ): Promise<CommitResult> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const hub = await fetchHub()
@@ -76,10 +79,10 @@ async function commit(
     if (!hub) {
       const savedPath = saveWorldToDisk(next)
       currentWorldId = next.id
-      return { world: next, savedPath, syncedToHub: false }
+      return { world: next, savedPath, syncedToHub: false, shownInStudio: false }
     }
 
-    const res = await fetch(`${HUB_URL}/api/world`, {
+    const res = await fetch(`${HUB_URL}/api/world${show ? '' : '?show=false'}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -90,7 +93,13 @@ async function commit(
     if (res.status === 409) continue // someone else edited it: reapply on top
     if (!res.ok) throw new Error(`Hub rejected the edit: ${await res.text()}`)
     currentWorldId = next.id
-    return { world: next, savedPath: getWorldPath(next.id), syncedToHub: true }
+    const { shown } = (await res.json()) as { shown: boolean }
+    return {
+      world: next,
+      savedPath: getWorldPath(next.id),
+      syncedToHub: true,
+      shownInStudio: shown,
+    }
   }
   throw new Error('The world kept changing while this edit was applied; try again')
 }
@@ -104,5 +113,22 @@ export function editWorld(
 
 /** Make another world current, and show it in the Studio when the hub is running. */
 export function openWorld(worldId: string): Promise<CommitResult> {
-  return enqueue(() => commit((world) => world, worldId))
+  return enqueue(() => commit((world) => world, { worldId, show: true }))
+}
+
+/** Save a new world and show it. Replaces an existing one only when told to. */
+export function createWorld(world: WorldDocument, overwrite: boolean): Promise<CommitResult> {
+  return enqueue(() =>
+    commit(
+      () => {
+        if (!overwrite && worldExists(world.id)) {
+          throw new Error(
+            `World "${world.id}" already exists. Use another id, or set overwrite to true to replace all of it`
+          )
+        }
+        return world
+      },
+      { show: true }
+    )
+  )
 }

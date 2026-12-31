@@ -12,12 +12,15 @@ import {
   validateWorld,
   type WorldDocument,
 } from '@forgeworld/schema'
-import { editWorld, openWorld, readWorld } from './session.js'
+import { createWorld, editWorld, openWorld, readWorld, type CommitResult } from './session.js'
 import { listWorldFiles } from './store.js'
 
 async function commitWorld(update: (world: WorldDocument) => WorldDocument) {
-  const { world, savedPath, syncedToHub } = await editWorld(update)
-  return { next: world, res: { worldId: world.id, savedPath, syncedToHub } }
+  return summarize(await editWorld(update))
+}
+
+function summarize({ world, savedPath, syncedToHub, shownInStudio }: CommitResult) {
+  return { next: world, res: { worldId: world.id, savedPath, syncedToHub, shownInStudio } }
 }
 
 const server = new McpServer({
@@ -422,12 +425,18 @@ server.tool(
 
 server.tool(
   'import_floorplan_json',
-  'Create and load a new 3D industrial world from a 2D floorplan JSON specification ({ id, name, bays, equipment })',
-  { floorplanJson: z.string() },
-  async ({ floorplanJson }) => {
+  'Create and load a new 3D industrial world from a 2D floorplan JSON specification ({ id, name, bays, equipment }). Refuses an id that is already used, unless overwrite is true',
+  {
+    floorplanJson: z.string(),
+    overwrite: z
+      .boolean()
+      .default(false)
+      .describe('Replace the whole existing world with this id. Its machines, flows and cameras are lost'),
+  },
+  async ({ floorplanJson, overwrite }) => {
     const spec = JSON.parse(floorplanJson)
     const imported = WorldDocumentSchema.parse(importFloorplanSpec(spec))
-    const { next, res } = await commitWorld(() => imported)
+    const { next, res } = summarize(await createWorld(imported, overwrite))
     return {
       content: [
         {

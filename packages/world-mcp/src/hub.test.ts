@@ -284,5 +284,46 @@ test('MCP starts on the open world and stays on its world after a hub restart', 
   await call('move_equipment', { id: 't1', x: 7, z: 0 })
   assert.equal(positions(readSaved('other')).t1, 7)
   assert.equal(positions(readSaved('tcm5_plant')).t1, 0)
-  assert.equal((await request('GET', '/api/world')).body.world.id, 'other')
+  // The Studio stays on the world that is open there.
+  assert.equal((await request('GET', '/api/world')).body.world.id, 'tcm5_plant')
+})
+
+test('an agent changes the open world only when it opens one', async () => {
+  const open = async () => (await request('GET', '/api/world')).body.world.id
+  assert.equal(JSON.parse((await call('load_world', { worldId: 'other' })).text).loaded, 'other')
+  assert.equal(await open(), 'other')
+
+  // Someone picks another world in the Studio; the agent keeps editing its own.
+  const ws = await openSocket()
+  ws.send(JSON.stringify({ type: 'load_world', worldId: 'tcm5_plant' }))
+  while ((await open()) !== 'tcm5_plant');
+  const { revision } = (await request('GET', '/api/world')).body
+  const res = JSON.parse((await call('move_equipment', { id: 't1', x: 7, z: 0 })).text)
+  assert.deepEqual([res.worldId, res.shownInStudio], ['other', false])
+  assert.equal(await open(), 'tcm5_plant')
+  assert.equal(positions(readSaved('other')).t1, 7)
+
+  // A background save also counts as a change, so other writers notice it.
+  const stale = await request('PUT', '/api/world', readSaved('other'), { 'If-Match': String(revision) })
+  assert.equal(stale.status, 409)
+  ws.close()
+})
+
+test('importing a floorplan never replaces a world by accident', async () => {
+  const plan = (id: string) => JSON.stringify({ id, name: 'New', bays: [], equipment: [] })
+  for (const running of [true, false]) {
+    if (!running) await stopHub()
+    const refused = await call('import_floorplan_json', { floorplanJson: plan('other') })
+    assert.equal(refused.isError, true)
+    assert.match(refused.text, /already exists/)
+    assert.equal(readSaved('other').equipment.length, 1)
+  }
+  await startHub()
+
+  const added = await call('import_floorplan_json', { floorplanJson: plan('brand_new') })
+  assert.equal(JSON.parse(added.text).shownInStudio, true)
+  fs.rmSync(path.join(worldsDir, 'brand_new.world.json'))
+
+  await call('import_floorplan_json', { floorplanJson: plan('other'), overwrite: true })
+  assert.equal(readSaved('other').equipment.length, 0)
 })
