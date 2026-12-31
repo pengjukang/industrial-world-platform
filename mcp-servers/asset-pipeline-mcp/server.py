@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 try:
     from mcp.server.mcpserver import MCPServer as FastMCP
@@ -48,19 +51,68 @@ def _resolve_bin(name: str) -> str | None:
 
 
 def _run_cmd(cmd: list[str], timeout: int = 180) -> dict[str, Any]:
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        cwd=str(REPO_ROOT),
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            # stdin carries the MCP protocol, so Blender must not read it.
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=str(REPO_ROOT),
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"Stopped after {timeout} s without finishing."}
     return {
         "ok": proc.returncode == 0,
         "returncode": proc.returncode,
         "stdout": proc.stdout[-1500:],
         "stderr": proc.stderr[-1500:],
     }
+
+
+def _file_name(name: str, suffix: str = "") -> str:
+    """A plain file name with the suffix. Refuses anything that could leave its folder."""
+    if not re.fullmatch(r"\w[\w.-]*", name):
+        raise ValueError(
+            f"{name!r} is not a plain file name. Use letters, digits, '.', '_' and '-', without folders."
+        )
+    return name if name.endswith(suffix) else name + suffix
+
+
+def _glb_problem(path: Path) -> str | None:
+    """Why this file is not a usable model, or None when it is one."""
+    if not path.is_file():
+        return "No model file was written."
+    data = path.read_bytes()
+    try:
+        magic, _version, _length, json_length, _type = struct.unpack_from("<4sIIII", data)
+        if magic != b"glTF":
+            return "The result is not a .glb file."
+        if not json.loads(data[20 : 20 + json_length]).get("meshes"):
+            return "The result contains no shapes. Check that the source file has a mesh."
+    except (struct.error, ValueError):
+        return "The result is a damaged .glb file."
+    return None
+
+
+def _write_glb(out_path: Path, make: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
+    """Let `make` write a new model, and replace out_path only when the model is good."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".new-", dir=out_path.parent) as folder:
+        new_path = Path(folder) / out_path.name
+        res = make(new_path)
+        if not res["ok"]:
+            return res
+        problem = _glb_problem(new_path)
+        if problem:
+            return {**res, "ok": False, "error": problem}
+        new_path.replace(out_path)
+    return res
+
+
+def _failed(error: object) -> str:
+    return json.dumps({"ok": False, "error": str(error)})
 
 
 mcp = FastMCP("forgeworld-asset-pipeline-mcp")
@@ -107,48 +159,50 @@ def generate_parametric_asset(
     if not blender:
         return json.dumps({"ok": False, "error": "Blender binary not found on PATH."})
 
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    filename = output_filename or f"{archetype}.glb"
-    if not filename.endswith(".glb"):
-        filename += ".glb"
+    try:
+        filename = _file_name(output_filename or archetype, ".glb")
+    except ValueError as exc:
+        return _failed(exc)
     out_path = MODELS_DIR / filename
+    optimized = False
 
-    cmd = [
-        blender,
-        "--background",
-        "--python-exit-code",
-        "1",
-        "--python",
-        str(GENERATORS_DIR / "generate_asset.py"),
-        "--",
-        "--archetype",
-        archetype,
-        "--output",
-        str(out_path),
-        "--params",
-        params_json,
-    ]
-    result = _run_cmd(cmd)
+    def make(new_path: Path) -> dict[str, Any]:
+        nonlocal optimized
+        result = _run_cmd([
+            blender,
+            "--background",
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(GENERATORS_DIR / "generate_asset.py"),
+            "--",
+            "--archetype",
+            archetype,
+            "--output",
+            str(new_path),
+            "--params",
+            params_json,
+        ])
+        gltf_t = _resolve_bin("gltf-transform") if optimize and result["ok"] else None
+        if gltf_t:
+            smaller = new_path.with_suffix(".opt.glb")
+            done = _run_cmd([gltf_t, "optimize", str(new_path), str(smaller), "--compress", "false"])
+            if done["ok"] and not _glb_problem(smaller):
+                smaller.replace(new_path)
+                optimized = True
+        return result
+
+    result = _write_glb(out_path, make)
     if not result["ok"]:
         return json.dumps(result, indent=2)
-
-    opt_result = None
-    if optimize:
-        gltf_t = _resolve_bin("gltf-transform")
-        if gltf_t:
-            tmp_opt = out_path.with_suffix(".opt.glb")
-            opt_result = _run_cmd([gltf_t, "optimize", str(out_path), str(tmp_opt), "--compress", "false"])
-            if opt_result["ok"] and tmp_opt.exists():
-                tmp_opt.replace(out_path)
-
     return json.dumps(
         {
             "ok": True,
             "archetype": archetype,
             "glbPath": str(out_path),
             "studioUrl": f"/models/{filename}",
-            "sizeBytes": out_path.stat().st_size if out_path.exists() else 0,
-            "optimized": bool(opt_result and opt_result["ok"]),
+            "sizeBytes": out_path.stat().st_size,
+            "optimized": optimized,
         },
         indent=2,
     )
@@ -156,7 +210,10 @@ def generate_parametric_asset(
 
 @mcp.tool()
 def optimize_glb(input_glb: str, output_glb: str = "", compress: str = "false") -> str:
-    """Optimize a .glb file with gltf-transform (dedup, prune, optional meshopt/draco compression)."""
+    """Optimize a .glb file with gltf-transform (dedup, prune, optional meshopt/draco compression).
+
+    The result is saved in assets/models: under output_glb, a plain file name, or as <input>.opt.glb.
+    """
     gltf_t = _resolve_bin("gltf-transform")
     if not gltf_t:
         return json.dumps({"ok": False, "error": "gltf-transform CLI not found."})
@@ -164,56 +221,64 @@ def optimize_glb(input_glb: str, output_glb: str = "", compress: str = "false") 
     in_path = Path(input_glb)
     if not in_path.is_absolute():
         in_path = REPO_ROOT / in_path
-    out_path = Path(output_glb) if output_glb else in_path.with_suffix(".opt.glb")
-    if not out_path.is_absolute():
-        out_path = REPO_ROOT / out_path
+    try:
+        filename = _file_name(output_glb or f"{in_path.stem}.opt", ".glb")
+    except ValueError as exc:
+        return _failed(exc)
+    out_path = MODELS_DIR / filename
 
-    res = _run_cmd([gltf_t, "optimize", str(in_path), str(out_path), "--compress", compress])
-    return json.dumps(
-        {
-            **res,
-            "outputGlb": str(out_path),
-            "sizeBytes": out_path.stat().st_size if out_path.exists() else 0,
-        },
-        indent=2,
+    res = _write_glb(
+        out_path,
+        lambda new_path: _run_cmd(
+            [gltf_t, "optimize", str(in_path), str(new_path), "--compress", compress]
+        ),
     )
+    if res["ok"]:
+        res.update(outputGlb=str(out_path), sizeBytes=out_path.stat().st_size)
+    return json.dumps(res, indent=2)
 
 
 @mcp.tool()
-def import_cad_to_glb(input_file: str, output_filename: str) -> str:
-    """Convert an .stl, .obj, or .fbx mesh file into a floor-normalized PBR .glb using headless Blender."""
+def import_cad_to_glb(input_file: str, output_filename: str, overwrite: bool = False) -> str:
+    """Convert an .stl, .obj, or .fbx mesh file into a floor-normalized PBR .glb using headless Blender.
+
+    Refuses to replace a model that is already in assets/models, unless overwrite is true.
+    """
     blender = _resolve_bin("blender")
     if not blender:
         return json.dumps({"ok": False, "error": "Blender binary not found."})
 
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    if not output_filename.endswith(".glb"):
-        output_filename += ".glb"
-    out_path = MODELS_DIR / output_filename
+    try:
+        filename = _file_name(output_filename, ".glb")
+    except ValueError as exc:
+        return _failed(exc)
+    in_path = Path(input_file).resolve()
+    if not in_path.is_file():
+        return _failed(f"File not found: {in_path}")
+    out_path = MODELS_DIR / filename
+    if out_path.exists() and not overwrite:
+        return _failed(f"{filename} already exists. Use another name, or set overwrite to true to replace it.")
 
-    cmd = [
-        blender,
-        "--background",
-        "--python-exit-code",
-        "1",
-        "--python",
-        str(GENERATORS_DIR / "cad_and_render.py"),
-        "--",
-        "import",
-        "--input",
-        str(Path(input_file).resolve()),
-        "--output",
-        str(out_path),
-    ]
-    res = _run_cmd(cmd)
-    return json.dumps(
-        {
-            **res,
-            "glbPath": str(out_path),
-            "studioUrl": f"/models/{output_filename}",
-        },
-        indent=2,
+    res = _write_glb(
+        out_path,
+        lambda new_path: _run_cmd([
+            blender,
+            "--background",
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(GENERATORS_DIR / "cad_and_render.py"),
+            "--",
+            "import",
+            "--input",
+            str(in_path),
+            "--output",
+            str(new_path),
+        ]),
     )
+    if res["ok"]:
+        res.update(glbPath=str(out_path), studioUrl=f"/models/{filename}")
+    return json.dumps(res, indent=2)
 
 
 @mcp.tool()
@@ -227,7 +292,10 @@ def render_cycles_preview(input_glb: str, output_filename: str = "preview.png", 
     in_path = Path(input_glb)
     if not in_path.is_absolute():
         in_path = REPO_ROOT / in_path
-    out_path = PREVIEWS_DIR / output_filename
+    try:
+        out_path = PREVIEWS_DIR / _file_name(output_filename, ".png")
+    except ValueError as exc:
+        return _failed(exc)
 
     cmd = [
         blender,
@@ -260,6 +328,10 @@ def render_multi_angle_cycles(
     if not blender:
         return json.dumps({"ok": False, "error": "Blender binary not found."})
 
+    try:
+        prefix = _file_name(prefix)
+    except ValueError as exc:
+        return _failed(exc)
     PREVIEWS_DIR.mkdir(parents=True, exist_ok=True)
     in_path = Path(input_glb)
     if not in_path.is_absolute():
@@ -305,14 +377,15 @@ def render_world_cycles(
     if not blender:
         return json.dumps({"ok": False, "error": "Blender binary not found."})
 
-    world_path = REPO_ROOT / "worlds" / f"{world_id}.world.json"
+    try:
+        world_path = REPO_ROOT / "worlds" / _file_name(world_id, ".world.json")
+        fname = _file_name(output_filename or f"{world_id}_{camera_id}_cycles", ".png")
+    except ValueError as exc:
+        return _failed(exc)
     if not world_path.exists():
         return json.dumps({"ok": False, "error": f"World file not found: {world_path}"})
 
     PREVIEWS_DIR.mkdir(parents=True, exist_ok=True)
-    fname = output_filename or f"{world_id}_{camera_id}_cycles.png"
-    if not fname.endswith(".png"):
-        fname += ".png"
     out_path = PREVIEWS_DIR / fname
 
     cmd = [
