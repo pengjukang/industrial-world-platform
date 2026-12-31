@@ -422,6 +422,21 @@ body,
 }
 
 /* BOTTOM LIVE SCADA TELEMETRY STRIP */
+.view-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.view-legend i {
+  width: 90px;
+  height: 8px;
+  border-radius: 4px;
+}
+
 .scada-bar {
   pointer-events: auto;
   display: grid;

@@ -5,11 +5,7 @@ import * as THREE from 'three'
 import type { EquipmentNode } from '@forgeworld/schema'
 import { telemetryStore, useTelemetry } from '../live/telemetryStore'
 import { SCREEN_ONLY } from './plantExport'
-import {
-  tensionColorFromMpa,
-  thermalColorFromTemp,
-  type StudioViewMode,
-} from './FlowEdge3D'
+import { viewColor, type ColoredView, type StudioViewMode } from './viewColors'
 
 interface EquipmentMesh3DProps {
   node: EquipmentNode
@@ -557,17 +553,11 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
   }
 })
 
-function HeatShell({ node, viewMode }: { node: EquipmentNode; viewMode: StudioViewMode }) {
-  // Rounded, so small wobbles do not cause a redraw.
+function HeatShell({ node, viewMode }: { node: EquipmentNode; viewMode: ColoredView }) {
   const color = useTelemetry((f) => {
     const live = f?.equipment[node.id]
-    if (viewMode === 'thermal' && live?.temp_c !== undefined) {
-      return thermalColorFromTemp(Math.round(live.temp_c / 5) * 5)
-    }
-    if (viewMode === 'tension' && live?.tension_mpa !== undefined) {
-      return tensionColorFromMpa(Math.round(live.tension_mpa / 2) * 2)
-    }
-    return null
+    const value = viewMode === 'thermal' ? live?.temp_c : live?.tension_mpa
+    return value === undefined ? null : viewColor(viewMode, value, telemetryStore.isTwin())
   })
   if (!color) return null
   const [w, h, d] = node.dimensions

@@ -38,7 +38,8 @@ import {
 } from '@forgeworld/schema'
 import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import { PLANT, plantToGlb } from './scene/plantExport'
-import type { StudioViewMode } from './scene/FlowEdge3D'
+import type { StudioViewMode } from './scene/viewColors'
+import { ViewLegend } from './components/ViewLegend'
 import { MODEL_FILES, ModelImport, type ImportedModel } from './components/ModelImport'
 import { FloorDrawingCard, type PickFloor } from './components/FloorDrawingCard'
 import { AgentPanel } from './components/AgentPanel'
@@ -552,6 +553,7 @@ export default function App() {
                 </button>
               ))}
             </div>
+            {viewMode !== 'metallic' && <ViewLegend view={viewMode} />}
             <button
               type="button"
               className={`btn ${useBlenderGlbs ? 'active' : ''}`}

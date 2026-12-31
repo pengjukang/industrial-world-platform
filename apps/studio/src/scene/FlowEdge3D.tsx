@@ -8,23 +8,7 @@ import {
 } from '@forgeworld/schema'
 import { telemetryStore, useIsTwin, useTelemetry } from '../live/telemetryStore'
 import type { EquipmentTelemetry, TelemetryFrame } from '../types/telemetry'
-
-export type StudioViewMode = 'metallic' | 'thermal' | 'tension'
-
-export function thermalColorFromTemp(tempC: number): string {
-  const norm =
-    tempC > 250
-      ? THREE.MathUtils.clamp((tempC - 250) / 650, 0.72, 1.0)
-      : THREE.MathUtils.clamp((tempC - 40) / 150, 0, 0.78)
-  const c = new THREE.Color().setHSL(0.64 - norm * 0.64, 0.92, 0.52)
-  return `#${c.getHexString()}`
-}
-
-export function tensionColorFromMpa(mpa: number): string {
-  const norm = THREE.MathUtils.clamp((mpa - 45) / 145, 0, 1)
-  const c = new THREE.Color().setHSL(0.56 - norm * 0.56, 0.88, 0.52)
-  return `#${c.getHexString()}`
-}
+import { viewColor, type StudioViewMode } from './viewColors'
 
 /** Light and dark bands that make strip motion visible. Shared by every flow. */
 let bandCanvas: HTMLCanvasElement | null = null
@@ -108,7 +92,7 @@ export const FlowEdge3D = memo(function FlowEdge3D({
   })
   const tensionMpa = useTelemetry((f) => {
     const tension = liveSource(f, flow)?.tension_mpa
-    return tension === undefined ? undefined : Math.round(tension / 2) * 2
+    return tension === undefined ? undefined : Math.round(tension)
   })
 
   const isTwin = useIsTwin()
@@ -137,11 +121,11 @@ export const FlowEdge3D = memo(function FlowEdge3D({
   let emissiveIntensity = 0
 
   if (viewMode === 'thermal' && tempC !== undefined) {
-    color = thermalColorFromTemp(tempC)
+    color = viewColor('thermal', tempC, isTwin)
     emissive = color
     emissiveIntensity = 0.85
   } else if (viewMode === 'tension' && tensionMpa !== undefined) {
-    color = tensionColorFromMpa(tensionMpa)
+    color = viewColor('tension', tensionMpa, isTwin)
     emissive = color
     emissiveIntensity = 0.85
   } else if (flow.kind === 'strip' && (tempC ?? 0) > 650) {
