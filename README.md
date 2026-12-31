@@ -35,6 +35,23 @@ npm run dev:studio
 
 Run all tests with `npm test`.
 
+## Run It Permanently with Docker
+
+For everyday use on one Linux machine, [Docker](https://docs.docker.com/engine/install/) with Compose is all you need besides npm:
+
+```bash
+npm start       # build and start everything, then open http://localhost:5174
+npm stop        # stop everything
+docker compose logs --follow   # see what the services report
+```
+
+- The services come back by themselves after a crash or a reboot, until you run `npm stop`. Docker itself must start with the machine (`systemctl is-enabled docker`).
+- Run `npm start` again after changing the code or the HMI. The mill then begins a new campaign, as after any restart; finished coils are kept.
+- Worlds, 3D models, screenshots and the coil history stay in this folder, so agents and the Studio keep using the same files.
+- It opens the world `es_hsm_v31`. For another one: `FORGEWORLD_START_WORLD=tcm5_plant npm start`.
+- Stop the `npm run dev:...` terminals first; both use the same ports.
+- It can be reached from this machine only, because the services have no login.
+
 ## Hot Strip Mill Digital Twin
 
 Open the world `es_hsm_v31` in the Studio. The 3D factory then follows the process models of the mill HMI, `services/hsm-twin/hmi/hot_strip_mill_sim_v3_MVP11.html`. That copy differs from the original in four places. Its roll force alarm compared MN with a limit in kN and could never go off; it now checks each rolling stand against its own limit. The strip also used to leave F7 completely before cooling began; now its head is cooled and coiled while the rest is still being rolled, at the speed F7 sets. Finally, cooling used to be calculated once, for the strip head; now every 2 m of strip is cooled by the water flowing when it passes, and the coiling temperature feedback uses gentler gains, because the original ones swing the temperature by ±50 °C once they really act on the strip. The fourth is thickness, described below. Slab positions, roughing passes, the strip through F1–F7, inter-stand sprays, laminar cooling, temperatures, forces and the coil diameter all come from those models. It is a twin of the simulation; no real plant is connected.

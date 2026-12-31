@@ -140,6 +140,17 @@ test('hub refuses foreign origins and hosts, and allows the local Studio', async
   ;(await openSocket({ Origin: 'http://127.0.0.1:5174' })).close()
 })
 
+test('hub opens the configured world when it starts', async () => {
+  await stopHub()
+  env.FORGEWORLD_START_WORLD = 'other'
+  try {
+    await startHub()
+  } finally {
+    delete env.FORGEWORLD_START_WORLD
+  }
+  assert.equal((await request('GET', '/api/world')).body.world.id, 'other')
+})
+
 test('hub listens on loopback only', async (t) => {
   const lan = Object.values(os.networkInterfaces())
     .flat()

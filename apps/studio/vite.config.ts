@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const REPO_ROOT = path.resolve(__dirname, '..', '..')
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
 const MODELS_DIR = path.join(REPO_ROOT, 'assets', 'models')
 
 /** Serves assets/models at /models in development, and copies it into the build. */

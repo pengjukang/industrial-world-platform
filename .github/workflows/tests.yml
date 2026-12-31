@@ -29,3 +29,16 @@ jobs:
       # The two tests that need Blender are skipped here.
       - run: npm test
       - run: npm run build --workspace=@forgeworld/studio
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Waits until every service reports healthy.
+      - run: npm start
+      - run: curl --fail --silent --show-error --output /dev/null http://127.0.0.1:5174/
+      - if: failure()
+        run: docker compose logs

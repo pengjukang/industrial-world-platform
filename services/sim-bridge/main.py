@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -27,6 +28,7 @@ from twin import TWIN_DIR, HsmTwin, hmi_page
 logger = logging.getLogger("uvicorn.error")
 
 # The hub also opens the TCM-5 world by default, so start on its simulation.
+# FORGEWORLD_START_WORLD changes the first world of both.
 ADAPTERS = {cls.name: cls for cls in (Tcm5PlantAdapter, HsmTwin)}
 sim: SimulationAdapter = Tcm5PlantAdapter()
 # One for the whole run, because the HMI copies connect to it.
@@ -62,6 +64,11 @@ async def _sim_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if world := os.environ.get("FORGEWORLD_START_WORLD"):
+        try:
+            await select_world(world)
+        except HTTPException as exc:
+            logger.warning("%s", exc.detail)
     task = asyncio.create_task(_sim_loop())
     try:
         yield

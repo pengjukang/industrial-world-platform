@@ -1,7 +1,9 @@
 import asyncio
 import json
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import main
 
@@ -101,6 +103,24 @@ class LocalOnlyTest(unittest.TestCase):
         self.assertFalse(allowed(b"127.0.0.1:4200", b"null"))
         self.assertFalse(allowed(b"evil.example"))
         self.assertFalse(allowed(b""))
+
+
+class StartWorldTest(unittest.IsolatedAsyncioTestCase):
+    async def start_with(self, world: str) -> str:
+        main.sim = main.Tcm5PlantAdapter()
+        with (
+            mock.patch.dict(os.environ, FORGEWORLD_START_WORLD=world),
+            mock.patch.object(main.twin, "start"),  # no background process in this test
+        ):
+            async with main.lifespan(main.app):
+                return main.sim.name
+
+    async def test_the_configured_world_runs_without_a_studio(self) -> None:
+        self.assertEqual(await self.start_with("es_hsm_v31"), "es_hsm_v31")
+
+    async def test_a_world_without_a_simulation_does_not_stop_the_start(self) -> None:
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            self.assertEqual(await self.start_with("my_plant"), "tcm5")
 
 
 class SimLoopTest(unittest.IsolatedAsyncioTestCase):

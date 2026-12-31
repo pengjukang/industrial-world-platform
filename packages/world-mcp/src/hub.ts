@@ -26,7 +26,9 @@ const MAX_BODY_BYTES = 32 * 1024 * 1024
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
-let activeWorld: WorldDocument = loadWorldFromDisk(DEFAULT_WORLD_ID)
+let activeWorld: WorldDocument = loadWorldFromDisk(
+  process.env.FORGEWORLD_START_WORLD || DEFAULT_WORLD_ID
+)
 // Changes on every world change so writers can detect a stale base (If-Match).
 // Seeded from the clock so revisions from before a hub restart never match.
 let revision = Date.now()
