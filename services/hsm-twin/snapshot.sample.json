@@ -1,5 +1,5 @@
 {
- "time": 7546,
+ "time": 7543,
  "state": "running",
  "paused": false,
  "speed": 5,
@@ -23,7 +23,7 @@
   "capacity": 12,
   "zones": {
    "preheat": {
-    "actual_c": 850,
+    "actual_c": 850.2,
     "setpoint_c": 850
    },
    "heat1": {
@@ -42,48 +42,48 @@
   "slabs": [
    {
     "id": 2,
-    "progress": 0.9647,
+    "progress": 0.9643,
     "temp_c": 1214.9
    },
    {
     "id": 3,
-    "progress": 0.8814,
+    "progress": 0.881,
     "temp_c": 1215
    },
    {
     "id": 4,
-    "progress": 0.7981,
+    "progress": 0.7976,
     "temp_c": 1216.6
    },
    {
     "id": 5,
-    "progress": 0.7147,
+    "progress": 0.7143,
     "temp_c": 1259.6
    },
    {
     "id": 6,
-    "progress": 0.6314,
+    "progress": 0.631,
     "temp_c": 1258.9
    },
    {
     "id": 7,
-    "progress": 0.5481,
-    "temp_c": 1245.5
+    "progress": 0.5476,
+    "temp_c": 1245.4
    },
    {
     "id": 8,
-    "progress": 0.4647,
+    "progress": 0.4643,
     "temp_c": 1186.9
    },
    {
     "id": 9,
-    "progress": 0.3814,
-    "temp_c": 1175.7
+    "progress": 0.381,
+    "temp_c": 1176.1
    },
    {
     "id": 10,
-    "progress": 0.2981,
-    "temp_c": 1054.2
+    "progress": 0.2976,
+    "temp_c": 1053.3
    }
   ]
  },
@@ -94,108 +94,108 @@
  "finishing": {
   "slab": 1,
   "phase": "rolling",
-  "head_m": 102.51,
-  "tail_m": -30.29,
-  "entry_length_m": 72.47,
-  "strip_length_m": 1268.2,
+  "head_m": 102.17,
+  "tail_m": -28.99,
+  "entry_length_m": 71.13,
+  "strip_length_m": 1244.9,
   "stand_spacing_m": 5.5,
-  "entry_c": 1074.9,
-  "fdt_c": 885.7,
+  "entry_c": 1075.3,
+  "fdt_c": 885.2,
   "stands": [
    {
     "active": true,
-    "force_mn": 17.48,
+    "force_mn": 17.46,
     "max_force_mn": 35,
     "entry_mm": 35,
     "exit_mm": 17.5,
-    "exit_c": 1030.2,
+    "exit_c": 1029,
     "speed_ms": 1.35,
     "roll_mm": 720,
-    "power_mw": 3.936
+    "power_mw": 3.931
    },
    {
     "active": true,
-    "force_mn": 15.45,
+    "force_mn": 15.51,
     "max_force_mn": 35,
     "entry_mm": 17.5,
-    "exit_mm": 9.625,
-    "exit_c": 995.2,
+    "exit_mm": 9.62,
+    "exit_c": 991.6,
     "speed_ms": 2.46,
     "roll_mm": 700,
-    "power_mw": 4.248
+    "power_mw": 4.264
    },
    {
     "active": true,
-    "force_mn": 12.53,
+    "force_mn": 12.63,
     "max_force_mn": 32,
-    "entry_mm": 9.625,
-    "exit_mm": 6.026,
-    "exit_c": 965,
+    "entry_mm": 9.62,
+    "exit_mm": 6.029,
+    "exit_c": 961.9,
     "speed_ms": 3.92,
     "roll_mm": 680,
-    "power_mw": 3.771
+    "power_mw": 3.797
    },
    {
     "active": true,
-    "force_mn": 9.91,
+    "force_mn": 9.99,
     "max_force_mn": 30,
-    "entry_mm": 6.026,
-    "exit_mm": 4.153,
-    "exit_c": 936.8,
+    "entry_mm": 6.029,
+    "exit_mm": 4.156,
+    "exit_c": 936.3,
     "speed_ms": 5.67,
     "roll_mm": 660,
-    "power_mw": 3.171
+    "power_mw": 3.194
    },
    {
     "active": true,
-    "force_mn": 7.7,
+    "force_mn": 7.71,
     "max_force_mn": 28,
-    "entry_mm": 4.153,
-    "exit_mm": 3.089,
-    "exit_c": 912.5,
-    "speed_ms": 7.61,
+    "entry_mm": 4.156,
+    "exit_mm": 3.092,
+    "exit_c": 910.4,
+    "speed_ms": 7.62,
     "roll_mm": 650,
-    "power_mw": 2.515
+    "power_mw": 2.519
    },
    {
     "active": true,
-    "force_mn": 5.9,
+    "force_mn": 5.97,
     "max_force_mn": 26,
-    "entry_mm": 3.089,
-    "exit_mm": 2.452,
-    "exit_c": 891.1,
+    "entry_mm": 3.092,
+    "exit_mm": 2.45,
+    "exit_c": 890.8,
     "speed_ms": 9.6,
     "roll_mm": 640,
-    "power_mw": 1.898
+    "power_mw": 1.926
    },
    {
     "active": true,
-    "force_mn": 5.12,
+    "force_mn": 5.06,
     "max_force_mn": 24,
-    "entry_mm": 2.452,
-    "exit_mm": 1.999,
-    "exit_c": 885.7,
+    "entry_mm": 2.45,
+    "exit_mm": 2.003,
+    "exit_c": 885.2,
     "speed_ms": 11.74,
     "roll_mm": 630,
-    "power_mw": 1.711
+    "power_mw": 1.681
    }
   ],
   "loopers": [
    {
-    "angle_deg": 24.9,
-    "tension_mpa": 9.7
+    "angle_deg": 25,
+    "tension_mpa": 10
    },
    {
     "angle_deg": 24.9,
-    "tension_mpa": 11.9
-   },
-   {
-    "angle_deg": 24.9,
-    "tension_mpa": 14
+    "tension_mpa": 11.7
    },
    {
     "angle_deg": 25,
-    "tension_mpa": 16
+    "tension_mpa": 13.8
+   },
+   {
+    "angle_deg": 24.9,
+    "tension_mpa": 15.7
    },
    {
     "angle_deg": 25,
@@ -203,61 +203,61 @@
    },
    {
     "angle_deg": 24.9,
-    "tension_mpa": 20.2
+    "tension_mpa": 20
    }
   ],
   "spray_pct": [
-   74,
-   82.1,
-   91.5,
+   73.2,
+   81.4,
+   90.5,
    94.8,
-   95,
-   94.7
+   94.5,
+   95
   ]
  },
  "runout": {
-  "slab": null,
-  "head_m": null,
-  "tail_m": null,
+  "slab": 1,
+  "head_m": 63.67,
+  "tail_m": -1181.19,
   "length_m": 120,
-  "entry_c": null,
+  "entry_c": 881.4,
   "ct_c": null,
-  "speed_ms": 0,
+  "speed_ms": 11.13,
   "banks": [
    {
-    "strip": false,
-    "flow_pct": 0,
-    "temp_c": null
+    "strip": true,
+    "flow_pct": 88.4,
+    "temp_c": 835
    },
    {
-    "strip": false,
-    "flow_pct": 0,
-    "temp_c": null
+    "strip": true,
+    "flow_pct": 82.1,
+    "temp_c": 794.4
    },
    {
-    "strip": false,
-    "flow_pct": 0,
-    "temp_c": null
+    "strip": true,
+    "flow_pct": 75.8,
+    "temp_c": 758.8
    },
    {
-    "strip": false,
-    "flow_pct": 0,
-    "temp_c": null
+    "strip": true,
+    "flow_pct": 69.5,
+    "temp_c": 727.6
    },
    {
-    "strip": false,
-    "flow_pct": 0,
-    "temp_c": null
+    "strip": true,
+    "flow_pct": 63.2,
+    "temp_c": 699.9
    },
    {
-    "strip": false,
-    "flow_pct": 0,
-    "temp_c": null
+    "strip": true,
+    "flow_pct": 56.8,
+    "temp_c": 673.7
    },
    {
-    "strip": false,
-    "flow_pct": 0,
-    "temp_c": null
+    "strip": true,
+    "flow_pct": 50.5,
+    "temp_c": 673.7
    },
    {
     "strip": false,

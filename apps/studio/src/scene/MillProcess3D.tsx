@@ -193,9 +193,12 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
     if (rot.head_m !== null && rot.tail_m !== null) {
       const same = from.runout.slab === rot.slab
       const xHead = toX(layout.runout, between(from.runout.head_m, rot.head_m, blend, same))
-      const xTail = toX(layout.runout, between(from.runout.tail_m, rot.tail_m, blend, same))
+      const tail = between(from.runout.tail_m, rot.tail_m, blend, same)
+      // Until the tail leaves F7, the strip reaches back to the mill without a gap.
+      const xTail = tail < 0 ? xDelivery : toX(layout.runout, tail)
       runout.current.forEach((mesh, i) => {
-        const [x0, x1] = layout.runoutPieces[i]
+        const [start, x1] = layout.runoutPieces[i]
+        const x0 = i === 0 ? xDelivery : start
         const temp = rot.banks[i]?.temp_c ?? rot.entry_c ?? 800
         lay(mesh, Math.max(x0, xTail), Math.min(x1, xHead), to.product.thickness_mm, temp)
       })

@@ -90,3 +90,51 @@ test('the roll force alarm goes off at a stand limit and clears again', async ()
   assert.equal(light(), 'OK')
   w.close()
 })
+
+test('the strip is cooled and coiled while the rest is still being rolled', async () => {
+  const w = await open()
+  await startLine(w)
+  until(w, "FinishingMill.phase === 'rolling'")
+  assert.equal(w.eval('ROT.state'), 'cooling')
+
+  let overlapped = 0
+  while (w.eval('Coiler.completedCoils.length') === 0) {
+    run(w, 1)
+    const { finishing, runout, coiler } = read(w)
+    if (finishing.slab === null || runout.slab === null) continue
+    assert.equal(runout.slab, finishing.slab)
+    // Every metre that left F7 is on the table or on the coil.
+    const { rolled, wound, length } = JSON.parse(w.eval(
+      'JSON.stringify({ rolled: FinishingMill.rolledLength, wound: Coiler.lengthWound, length: ROT.stripLength })'))
+    assert.ok(Math.abs(runout.head_m - rolled) < 0.01)
+    if (coiler.slab !== null) {
+      overlapped++
+      assert.equal(coiler.slab, finishing.slab)
+      assert.ok(Math.abs(wound - (rolled - runout.length_m)) < 0.01)
+      assert.ok(wound < length)
+    }
+  }
+  assert.ok(overlapped > 60)
+
+  const coil = read(w).production.last
+  assert.ok(Math.abs(coil.ct - 550) < 15)
+  // Thickness x length must fill the coil's ring between mandrel and outer diameter.
+  const ring = (Math.PI / 4) * (coil.outerDia ** 2 - 762 ** 2)
+  assert.ok(Math.abs(ring / (coil.thickness * coil.length) - 1) < 0.02)
+  w.close()
+})
+
+test('the next strip waits at F7 until the previous one is coiled', async () => {
+  const w = await open()
+  await startLine(w)
+  until(w, "FinishingMill.phase === 'threading'")
+  w.eval("globalThis.rotUpdate = ROT.update; ROT.update = () => {}; ROT.state = 'cooling'; ROT.current = { id: 99 }")
+  run(w, 300)
+  assert.equal(w.eval('FinishingMill.phase'), 'threading')
+  assert.ok(w.eval('FinishingMill.headPosition < FinishingMill.getF7Exit()'))
+  w.eval("ROT.update = rotUpdate; ROT.state = 'ready'; ROT.current = null")
+  run(w, 5)
+  assert.equal(w.eval('FinishingMill.phase'), 'rolling')
+  assert.equal(w.eval('ROT.current.id'), 1)
+  w.close()
+})

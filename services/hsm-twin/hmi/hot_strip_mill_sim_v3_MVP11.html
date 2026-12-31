@@ -19291,11 +19291,20 @@ const FinishingMill = {
         return FM_Config.numStands * FM_Config.standSpacing;
     },
     
+    getExitSpeed: function() {
+        return (this.schedule.speeds[6] || 10) * this.speedMultiplier;
+    },
+    
+    // True while part of this strip is still being rolled
+    isRollingStrip: function(strip) {
+        return this.state === 'rolling' && this.current.id === strip.id;
+    },
+    
     // Main update function
     update: function(dt) {
         if (this.state !== 'rolling' || !this.current || !this.schedule) return;
         
-        const f7Speed = (this.schedule.speeds[6] || 10) * this.speedMultiplier;
+        const f7Speed = this.getExitSpeed();
         const f1Speed = f7Speed * (LineSim.config.targetThickness / this.schedule.thicknesses[0]);
         
         // Update based on phase
@@ -19319,6 +19328,11 @@ const FinishingMill = {
     
     updateThreading: function(dt, f1Speed, f7Speed) {
         const threadingSpeed = f1Speed * 0.5;
+        
+        // Only one strip fits behind F7: hold the head there until the last tail is coiled
+        if (this.headPosition + threadingSpeed * dt >= this.getF7Exit() &&
+            (ROT.state !== 'ready' || Coiler.state !== 'ready')) return;
+        
         this.headPosition += threadingSpeed * dt;
         this.tailPosition += threadingSpeed * dt;
         
@@ -19331,6 +19345,13 @@ const FinishingMill = {
         // Threading complete when head exits F7
         if (this.headPosition >= this.getF7Exit()) {
             this.phase = 'rolling';
+            // The head runs on to the ROT and coiler while the rest is still being rolled
+            this.outputQueue.push({
+                ...this.current,
+                thickness: LineSim.config.targetThickness,
+                length: this.stripLength * 1000,
+                fdt: this.lastFDT
+            });
             log('🏭 FM: Threading complete, body rolling at ' + f7Speed.toFixed(1) + ' m/s');
         }
     },
@@ -19798,7 +19819,10 @@ const FinishingMill = {
         
         const rollTime = LineSim.time - this.rollStartTime;
         
-        this.outputQueue.push(this.current);
+        // The strip is already on the ROT and coiler; record its final FDT there
+        [ROT, Coiler].forEach(eq => {
+            if (eq.current && eq.current.id === this.current.id) eq.current.fdt = this.current.fdt;
+        });
         this.state = 'ready';
         this.phase = 'idle';
         this.activeStands = [false, false, false, false, false, false, false];
@@ -20279,11 +20303,14 @@ const ROT = {
     update: function(dt) {
         if (this.state !== 'cooling' || !this.current) return;
         
-        // Use actual strip speed from FM schedule
+        // While F7 still rolls this strip, it sets the speed and delivers the length.
+        // After the tail leaves F7, the coiler pulls the rest at the last speed.
+        const inMill = FinishingMill.isRollingStrip(this.current);
+        if (inMill) this.stripSpeed = FinishingMill.getExitSpeed();
         const speed = this.stripSpeed || 10;  // m/s
         
         // Update positions
-        this.position += speed * dt;
+        this.position = inMill ? FinishingMill.rolledLength : this.position + speed * dt;
         this.headPosition = this.position;
         this.tailPosition = this.position - this.stripLength;
         
@@ -20678,15 +20705,15 @@ const Coiler = {
     update: function(dt) {
         if (this.state !== 'coiling' || !this.current) return null;
         
-        const coilSpeed = 10;  // m/s
+        // Wind exactly the strip that has passed the end of the ROT
+        const coilSpeed = ROT.stripSpeed || 10;  // m/s
         const lengthM = this.current.length / 1000;
-        const coilTime = lengthM / coilSpeed;
+        const arrived = Math.min(lengthM, Math.max(0, ROT.headPosition - ROT.rotLength));
         
-        this.coilProgress += dt / coilTime;
+        this.coilProgress = arrived / lengthM;
         
         // Update geometry
-        const lengthThisStep = coilSpeed * dt;
-        this.updateCoilGeometry(lengthThisStep, this.current.thickness);
+        this.updateCoilGeometry(arrived - this.lengthWound, this.current.thickness);
         
         // Update tension control
         this.updateTension(dt, coilSpeed);
