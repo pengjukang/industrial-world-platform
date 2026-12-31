@@ -1,8 +1,9 @@
-import { useRef } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
-import type { BuildingBay } from '@forgeworld/schema'
+import type { BuildingBay, Vec3 } from '@forgeworld/schema'
+import { BoxInstances } from './BoxInstances'
 
 interface BuildingBay3DProps {
   bay: BuildingBay
@@ -10,17 +11,23 @@ interface BuildingBay3DProps {
   showLabels: boolean
 }
 
-export function BuildingBay3D({ bay, running, showLabels }: BuildingBay3DProps) {
+export const BuildingBay3D = memo(function BuildingBay3D({ bay, running, showLabels }: BuildingBay3DProps) {
   const craneRef = useRef<THREE.Group>(null)
   const [lenX, heightY, widthZ] = bay.dimensions
   const halfX = lenX / 2
   const halfZ = widthZ / 2
 
-  const colCount = Math.max(3, Math.round(lenX / 6) + 1)
-  const colPositions: number[] = []
-  for (let i = 0; i < colCount; i++) {
-    colPositions.push(-halfX + (i / (colCount - 1)) * lenX)
-  }
+  const { columns, trusses } = useMemo(() => {
+    const count = Math.max(3, Math.round(lenX / 6) + 1)
+    const xs = Array.from({ length: count }, (_, i) => -halfX + (i / (count - 1)) * lenX)
+    return {
+      columns: xs.flatMap((x): Vec3[] => [
+        [x, heightY / 2, -halfZ + 0.35],
+        [x, heightY / 2, halfZ - 0.35],
+      ]),
+      trusses: xs.map((x): Vec3 => [x, heightY - 0.25, 0]),
+    }
+  }, [lenX, heightY, halfX, halfZ])
 
   useFrame((state) => {
     if (!craneRef.current || !running) return
@@ -47,28 +54,20 @@ export function BuildingBay3D({ bay, running, showLabels }: BuildingBay3DProps) 
         </mesh>
       ))}
 
-      {colPositions.map((x) => (
-        <group key={x}>
-          {[-halfZ + 0.35, halfZ - 0.35].map((z) => (
-            <mesh key={z} position={[x, heightY / 2, z]} castShadow receiveShadow>
-              <boxGeometry args={[0.42, heightY, 0.42]} />
-              <meshStandardMaterial
-                color={bay.style.structureColor}
-                roughness={0.55}
-                metalness={0.72}
-              />
-            </mesh>
-          ))}
-          <mesh position={[x, heightY - 0.25, 0]}>
-            <boxGeometry args={[0.26, 0.36, widthZ - 0.5]} />
-            <meshStandardMaterial
-              color={bay.style.structureColor}
-              roughness={0.6}
-              metalness={0.68}
-            />
-          </mesh>
-        </group>
-      ))}
+      <BoxInstances size={[0.42, heightY, 0.42]} positions={columns} shadows>
+        <meshStandardMaterial
+          color={bay.style.structureColor}
+          roughness={0.55}
+          metalness={0.72}
+        />
+      </BoxInstances>
+      <BoxInstances size={[0.26, 0.36, widthZ - 0.5]} positions={trusses}>
+        <meshStandardMaterial
+          color={bay.style.structureColor}
+          roughness={0.6}
+          metalness={0.68}
+        />
+      </BoxInstances>
 
       {bay.crane?.enabled && (
         <group>
@@ -105,4 +104,4 @@ export function BuildingBay3D({ bay, running, showLabels }: BuildingBay3DProps) 
       )}
     </group>
   )
-}
+})

@@ -63,8 +63,10 @@ def viewer_set_overlays(
     show_bounds: bool | None = None,
     use_blender_glbs: bool | None = None,
     selected_id: str | None = None,
+    view_mode: str | None = None,
 ) -> str:
-    """Toggle 3D Studio overlays (labels, collision bounds, Blender GLB mode) or select an equipment node."""
+    """Toggle 3D Studio overlays (labels, collision bounds, Blender GLB mode), select an equipment
+    node (empty selected_id clears it), or set view_mode to metallic, thermal or tension."""
     return _send_cmd(
         {
             "action": "set_overlays",
@@ -72,6 +74,7 @@ def viewer_set_overlays(
             "showBounds": show_bounds,
             "useBlenderGlbs": use_blender_glbs,
             "selectedId": selected_id,
+            "viewMode": view_mode,
         }
     )
 

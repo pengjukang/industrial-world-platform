@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { WebSocketServer, WebSocket } from 'ws'
 import {
   WorldDocumentSchema,
+  applyWorldPatch,
   validateWorld,
   type WorldDocument,
 } from '@forgeworld/schema'
@@ -192,18 +193,28 @@ const wss = new WebSocketServer({
 })
 
 wss.on('connection', (ws) => {
-  ws.send(
-    JSON.stringify({
-      type: 'world_update',
-      world: activeWorld,
-      validation: validateWorld(activeWorld),
-    })
-  )
+  const sendWorld = () =>
+    ws.send(
+      JSON.stringify({
+        type: 'world_update',
+        world: activeWorld,
+        validation: validateWorld(activeWorld),
+      })
+    )
+  sendWorld()
 
   ws.on('message', (data) => {
     try {
       const msg = JSON.parse(data.toString())
-      if (msg.type === 'set_world' && msg.world) {
+      if (msg.type === 'edit_world') {
+        try {
+          setWorld(applyWorldPatch(activeWorld, msg.patch), true)
+        } catch (err) {
+          sendWorld() // put the sender back on the real world
+          throw err
+        }
+      } else if (msg.type === 'set_world' && msg.world) {
+        // Whole-world replacement. Prefer edit_world, which keeps others' edits.
         setWorld(msg.world, true)
       } else if (msg.type === 'load_world' && typeof msg.worldId === 'string') {
         const loaded = loadWorldFromDisk(msg.worldId)

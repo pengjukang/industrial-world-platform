@@ -3,15 +3,19 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import type { WorldDocument } from '@forgeworld/schema'
-import type { TelemetryFrame } from '../types/telemetry'
+import { telemetryStore } from '../live/telemetryStore'
 
 interface DynamicStripTracker3DProps {
   world: WorldDocument
-  telemetry: TelemetryFrame | null
   running: boolean
 }
 
 const FURNACE_SLAB_COUNT = 4
+const SLAB_COLD = new THREE.Color('#7f1d1d')
+const SLAB_WARM = new THREE.Color('#f97316')
+const SLAB_HOT = new THREE.Color('#fde047')
+const ROT_STRIP_COLORS = ['#fb923c', '#f59e0b', '#94a3b8']
+const slabColor = new THREE.Color()
 
 /**
  * Full-Line Simultaneous 3D Process Visualization for Electrical Steel HSM v3.1:
@@ -22,7 +26,6 @@ const FURNACE_SLAB_COUNT = 4
  */
 export function DynamicStripTracker3D({
   world,
-  telemetry,
   running,
 }: DynamicStripTracker3DProps) {
   const layout = useMemo(() => {
@@ -66,7 +69,6 @@ export function DynamicStripTracker3D({
   const roughSlabRef = useRef<THREE.Mesh>(null)
   const shearSparkRef = useRef<THREE.Mesh>(null)
   const fineStripRef = useRef<THREE.Mesh>(null)
-  const rotStripRefs = useRef<(THREE.Mesh | null)[]>([])
   const growingCoilRef = useRef<THREE.Mesh>(null)
   const iscSprayRefs = useRef<(THREE.Mesh | null)[]>([])
   const rotSprayRefs = useRef<(THREE.Mesh | null)[]>([])
@@ -74,6 +76,7 @@ export function DynamicStripTracker3D({
 
   useFrame((_, delta) => {
     if (!layout) return
+    const telemetry = telemetryStore.get()
     const speedScale = telemetry?.controls.speed_scale ?? 1.0
     if (running) {
       clockRef.current += Math.min(delta, 0.05) * speedScale
@@ -89,9 +92,10 @@ export function DynamicStripTracker3D({
       // Visible slightly above/through furnace cutaway window at z + 0.1
       mesh.position.set(x, layout.passY + 0.18, layout.z)
       // Heating color progression: dull red (650°C) -> orange (1000°C) -> bright incandescent (1215°C)
-      const col = new THREE.Color('#7f1d1d')
-        .lerp(new THREE.Color('#f97316'), Math.min(1, prog * 1.4))
-        .lerp(new THREE.Color('#fde047'), Math.max(0, (prog - 0.65) * 1.6))
+      const col = slabColor
+        .copy(SLAB_COLD)
+        .lerp(SLAB_WARM, Math.min(1, prog * 1.4))
+        .lerp(SLAB_HOT, Math.max(0, (prog - 0.65) * 1.6))
       const mat = mesh.material as THREE.MeshStandardMaterial
       mat.color.copy(col)
       mat.emissive.copy(col)
@@ -146,23 +150,15 @@ export function DynamicStripTracker3D({
     }
 
     // 5. ROT LAMINAR COOLING (3 Zones / 15 Banks): Strip visibly cooling 880°C -> 715°C -> 580°C under animated falling water
-    const rotColors = ['#fb923c', '#f59e0b', '#94a3b8']
     rotSprayRefs.current.forEach((mesh, idx) => {
       if (!mesh) return
       const mat = mesh.material as THREE.MeshStandardMaterial
       mat.opacity = 0.35 + 0.30 * Math.abs(Math.sin(t * 10 + idx * 1.4))
       mesh.position.y = layout.passY + 0.65 - ((t * 2.8 + idx * 0.3) % 0.35)
     })
-    rotStripRefs.current.forEach((mesh, idx) => {
-      if (!mesh) return
-      const mat = mesh.material as THREE.MeshStandardMaterial
-      mat.color.set(rotColors[idx] ?? '#94a3b8')
-      mat.emissive.set(rotColors[idx] ?? '#94a3b8')
-      mat.emissiveIntensity = idx === 0 ? 1.15 : idx === 1 ? 0.65 : 0.15
-    })
 
     // 6. DOWNCOILER: Continuously winding & growing hot-rolled coil (cycles every 12s)
-    if (growingCoilRef.current) {
+    if (growingCoilRef.current && running) {
       const coilU = (t % 12.0) / 12.0
       const r = THREE.MathUtils.lerp(0.40, 1.08, coilU)
       growingCoilRef.current.scale.set(r, 1, r)
@@ -174,8 +170,10 @@ export function DynamicStripTracker3D({
       const pass = Math.min(5, Math.floor(rmCycle * 5) + 1)
       const fdt = telemetry?.equipment['hsm_f7']?.temp_c?.toFixed(0) ?? '880'
       const ct = telemetry?.equipment['hsm_coiler_1']?.temp_c?.toFixed(0) ?? '580'
-      phaseLabelRef.current.textContent =
-        `FURNACE 1215°C (4 SLABS) • RM PASS ${pass}/5 • FM F1–F7 + 6 ISC (FDT ${fdt}°C) • ROT 15 BANKS → COILER (${ct}°C)`
+      const furnace = telemetry?.summary.furnace_temp_c.toFixed(0) ?? '1215'
+      const text =
+        `FURNACE ${furnace}°C (4 SLABS) • RM PASS ${pass}/5 • FM F1–F7 + 6 ISC (FDT ${fdt}°C) • ROT 15 BANKS → COILER (${ct}°C)`
+      if (phaseLabelRef.current.textContent !== text) phaseLabelRef.current.textContent = text
     }
   })
 
@@ -293,13 +291,14 @@ export function DynamicStripTracker3D({
             />
           </mesh>
           <mesh
-            ref={(el) => {
-              rotStripRefs.current[idx] = el
-            }}
             position={[bx, layout.passY + 0.06, layout.z]}
           >
             <boxGeometry args={[8.1, 0.075, 1.58]} />
-            <meshStandardMaterial color="#fb923c" emissive="#f97316" emissiveIntensity={1.0} />
+            <meshStandardMaterial
+              color={ROT_STRIP_COLORS[idx]}
+              emissive={ROT_STRIP_COLORS[idx]}
+              emissiveIntensity={[1.15, 0.65, 0.15][idx]}
+            />
           </mesh>
         </group>
       ))}

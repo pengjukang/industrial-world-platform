@@ -1,15 +1,7 @@
 import { Activity, Flame, Gauge } from 'lucide-react'
-import type { TelemetryFrame } from '../types/telemetry'
-
-export interface TelemetryHistoryPoint {
-  t: number
-  exitGaugeErrorUm: number
-  totalPowerMw: number
-}
+import { useTelemetry, useTelemetryHistory } from '../live/telemetryStore'
 
 interface ScadaTelemetryBarProps {
-  telemetry: TelemetryFrame | null
-  history: TelemetryHistoryPoint[]
   selectedId: string | null
   onSelectEquipment: (id: string) => void
 }
@@ -18,15 +10,16 @@ const TCM_STAND_IDS = ['stand_1', 'stand_2', 'stand_3', 'stand_4', 'stand_5']
 const HSM_STAND_IDS = ['hsm_f1', 'hsm_f2', 'hsm_f3', 'hsm_f4', 'hsm_f5', 'hsm_f6', 'hsm_f7']
 
 export function ScadaTelemetryBar({
-  telemetry,
-  history,
   selectedId,
   onSelectEquipment,
 }: ScadaTelemetryBarProps) {
+  const telemetry = useTelemetry((f) => f)
+  const history = useTelemetryHistory()
   if (!telemetry) return null
 
   const isHsm = Boolean(telemetry.equipment['hsm_f1'])
   const standIds = isHsm ? HSM_STAND_IDS : TCM_STAND_IDS
+  const maxForceKn = isHsm ? 35000 : 20000
   const standPrefix = isHsm ? 'F' : 'S'
 
   const sparkPoints = history
@@ -86,7 +79,7 @@ export function ScadaTelemetryBar({
           {standIds.map((id, idx) => {
             const eq = telemetry.equipment[id]
             const forceKn = eq?.force_kn ?? 0
-            const pct = Math.min(100, (forceKn / 26000) * 100)
+            const pct = Math.min(100, (forceKn / maxForceKn) * 100)
             const status = eq?.status ?? 'nominal'
             return (
               <button

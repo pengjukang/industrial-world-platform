@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, type RootState } from '@react-three/fiber'
 import {
   Activity,
   AlertTriangle,
@@ -17,32 +17,29 @@ import {
   RotateCw,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
   Wifi,
   WifiOff,
-  Zap,
+  X,
 } from 'lucide-react'
 import {
   ARCHETYPE_DEFAULT_DIMENSIONS,
-  WorldDocumentSchema,
   importEquipmentCsv,
   validateWorld,
   type CameraBookmark,
   type EquipmentArchetype,
+  type EquipmentNode,
   type Vec3,
-  type WorldDocument,
 } from '@forgeworld/schema'
-import defaultWorldJson from '../../../worlds/tcm5_plant.world.json'
 import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import type { StudioViewMode } from './scene/FlowEdge3D'
-import {
-  ScadaTelemetryBar,
-  type TelemetryHistoryPoint,
-} from './components/ScadaTelemetryBar'
-import type { TelemetryFrame } from './types/telemetry'
+import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
+import { TelemetryCard } from './components/TelemetryCard'
+import { useSimulation } from './live/useSimulation'
+import { useWorld } from './live/useWorld'
 
-const HUB_WS_URL = 'ws://127.0.0.1:4100'
-const SIM_WS_URL = 'ws://127.0.0.1:4200/ws/telemetry'
+const VIEW_MODES: StudioViewMode[] = ['metallic', 'thermal', 'tension']
 
 const SPAWN_ARCHETYPES: { type: EquipmentArchetype; label: string }[] = [
   { type: 'mill_stand_4hi', label: '4-Hi Mill Stand' },
@@ -61,27 +58,86 @@ const SPAWN_ARCHETYPES: { type: EquipmentArchetype; label: string }[] = [
 ]
 
 export default function App() {
-  const [world, setWorld] = useState<WorldDocument>(() =>
-    WorldDocumentSchema.parse(defaultWorldJson)
-  )
-  const [hubConnected, setHubConnected] = useState(false)
-  const [simConnected, setSimConnected] = useState(false)
-  const [telemetry, setTelemetry] = useState<TelemetryFrame | null>(null)
-  const [history, setHistory] = useState<TelemetryHistoryPoint[]>([])
   const [viewMode, setViewMode] = useState<StudioViewMode>('metallic')
-  const [selectedId, setSelectedId] = useState<string | null>('stand_3')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate')
   const [activeCamera, setActiveCamera] = useState<CameraBookmark | null>(null)
-  const [running, setRunning] = useState(true)
   const [showLabels, setShowLabels] = useState(true)
   const [showBounds, setShowBounds] = useState(false)
-
-  const wsRef = useRef<WebSocket | null>(null)
-  const simWsRef = useRef<WebSocket | null>(null)
+  const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const glbInputRef = useRef<HTMLInputElement | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
-  const canvasHostRef = useRef<HTMLDivElement | null>(null)
-  const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
+  const canvasStateRef = useRef<RootState | null>(null)
+
+  const handleViewerCommand = (msg: any, reply: (msg: unknown) => void) => {
+    if (msg.action === 'set_camera') {
+      const bookmark = world.cameras.find((c) => c.id === msg.bookmarkId)
+      if (bookmark) {
+        setActiveCamera({ ...bookmark })
+      } else if (Array.isArray(msg.position) && Array.isArray(msg.target)) {
+        setActiveCamera({
+          id: 'custom',
+          label: 'Custom',
+          position: msg.position as Vec3,
+          target: msg.target as Vec3,
+        })
+      }
+    } else if (msg.action === 'set_overlays') {
+      if (typeof msg.showLabels === 'boolean') setShowLabels(msg.showLabels)
+      if (typeof msg.showBounds === 'boolean') setShowBounds(msg.showBounds)
+      if (typeof msg.useBlenderGlbs === 'boolean') setUseBlenderGlbs(msg.useBlenderGlbs)
+      if (typeof msg.selectedId === 'string') setSelectedId(msg.selectedId || null)
+      if (VIEW_MODES.includes(msg.viewMode)) setViewMode(msg.viewMode)
+    } else if (msg.action === 'capture_screenshot' && canvasStateRef.current) {
+      // Draw right before reading, so the canvas need not keep every frame.
+      const { gl, scene, camera } = canvasStateRef.current
+      gl.render(scene, camera)
+      reply({
+        type: 'screenshot_result',
+        requestId: msg.requestId,
+        dataUrl: gl.domElement.toDataURL('image/png'),
+      })
+    }
+  }
+
+  const {
+    world,
+    worldIds,
+    connected: hubConnected,
+    editWorld: updateWorld,
+    undo,
+    canUndo,
+    openWorld,
+  } = useWorld(handleViewerCommand, setNotice)
+  const {
+    connected: simConnected,
+    running,
+    toggleRunning,
+    setControls,
+    send: sendToSim,
+  } = useSimulation(world, setNotice)
+
+  // Frame each world with its own first camera when switching.
+  const shownWorldId = useRef(world.id)
+  useEffect(() => {
+    if (shownWorldId.current === world.id) return
+    shownWorldId.current = world.id
+    setSelectedId(null)
+    if (world.cameras[0]) setActiveCamera({ ...world.cameras[0] })
+  }, [world.id, world.cameras])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        undo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undo])
+
   // Models picked from disk, keyed by world and equipment. Their blob: links only
   // work in this tab, so they stay out of the shared world document.
   const [localGlbs, setLocalGlbs] = useState<Record<string, string>>({})
@@ -94,146 +150,6 @@ export default function App() {
   const selectedGlbUrl =
     selectedEquip &&
     (localGlbs[`${world.id}/${selectedEquip.id}`] ?? selectedEquip.asset?.glbUrl)
-
-  // Connect to live ForgeWorld Hub WebSocket (auto-falls back to standalone local mode)
-  useEffect(() => {
-    let closed = false
-    const connect = () => {
-      try {
-        const ws = new WebSocket(HUB_WS_URL)
-        wsRef.current = ws
-        ws.onopen = () => setHubConnected(true)
-        ws.onclose = () => {
-          setHubConnected(false)
-          if (!closed) window.setTimeout(connect, 4000)
-        }
-        ws.onerror = () => ws.close()
-        ws.onmessage = (evt) => {
-          try {
-            const msg = JSON.parse(evt.data)
-            if (msg.type === 'world_update' && msg.world) {
-              setWorld(WorldDocumentSchema.parse(msg.world))
-            } else if (msg.type === 'viewer_command') {
-              if (msg.action === 'set_camera') {
-                if (msg.bookmarkId) {
-                  setWorld((curr) => {
-                    const found = curr.cameras.find((c) => c.id === msg.bookmarkId)
-                    if (found) setActiveCamera({ ...found })
-                    return curr
-                  })
-                } else if (Array.isArray(msg.position) && Array.isArray(msg.target)) {
-                  setActiveCamera({
-                    id: 'custom',
-                    label: 'Custom',
-                    position: msg.position as Vec3,
-                    target: msg.target as Vec3,
-                  })
-                }
-              } else if (msg.action === 'set_overlays') {
-                if (typeof msg.showLabels === 'boolean') setShowLabels(msg.showLabels)
-                if (typeof msg.showBounds === 'boolean') setShowBounds(msg.showBounds)
-                if (typeof msg.selectedId === 'string') setSelectedId(msg.selectedId)
-                if (
-                  msg.viewMode === 'metallic' ||
-                  msg.viewMode === 'thermal' ||
-                  msg.viewMode === 'tension'
-                ) {
-                  setViewMode(msg.viewMode)
-                }
-              } else if (msg.action === 'capture_screenshot' && msg.requestId) {
-                const canvasEl = canvasHostRef.current?.querySelector('canvas')
-                if (canvasEl) {
-                  const dataUrl = canvasEl.toDataURL('image/png')
-                  ws.send(
-                    JSON.stringify({
-                      type: 'screenshot_result',
-                      requestId: msg.requestId,
-                      filename: msg.filename,
-                      dataUrl,
-                    })
-                  )
-                }
-              }
-            }
-          } catch {
-            // ignore malformed hub frame
-          }
-        }
-      } catch {
-        setHubConnected(false)
-      }
-    }
-    connect()
-    return () => {
-      closed = true
-      wsRef.current?.close()
-    }
-  }, [])
-
-  // Connect to Python FastAPI sim-bridge WebSocket (ws://127.0.0.1:4200/ws/telemetry)
-  useEffect(() => {
-    let closed = false
-    const connectSim = () => {
-      try {
-        const ws = new WebSocket(SIM_WS_URL)
-        simWsRef.current = ws
-        ws.onopen = () => setSimConnected(true)
-        ws.onclose = () => {
-          setSimConnected(false)
-          if (!closed) window.setTimeout(connectSim, 4000)
-        }
-        ws.onerror = () => ws.close()
-        ws.onmessage = (evt) => {
-          try {
-            const msg = JSON.parse(evt.data)
-            if (msg.type === 'telemetry' && msg.data) {
-              const frame = msg.data as TelemetryFrame
-              setTelemetry(frame)
-              setHistory((prev) => [
-                ...prev.slice(-79),
-                {
-                  t: frame.time_sec,
-                  exitGaugeErrorUm: frame.summary.exit_gauge_error_um,
-                  totalPowerMw: frame.summary.total_power_mw,
-                },
-              ])
-            }
-          } catch {
-            // ignore malformed frame
-          }
-        }
-      } catch {
-        setSimConnected(false)
-      }
-    }
-    connectSim()
-    return () => {
-      closed = true
-      simWsRef.current?.close()
-    }
-  }, [])
-
-  const sendSimControl = useCallback((patch: Record<string, unknown>) => {
-    if (simWsRef.current && simWsRef.current.readyState === WebSocket.OPEN) {
-      simWsRef.current.send(JSON.stringify({ type: 'controls', patch }))
-    }
-  }, [])
-
-  const triggerSimDisturbance = useCallback(() => {
-    if (simWsRef.current && simWsRef.current.readyState === WebSocket.OPEN) {
-      simWsRef.current.send(JSON.stringify({ type: 'disturbance', delta_mm: 0.3 }))
-    }
-  }, [])
-
-  const updateWorld = useCallback((updater: (prev: WorldDocument) => WorldDocument) => {
-    setWorld((prev) => {
-      const next = updater(prev)
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'set_world', world: next }))
-      }
-      return next
-    })
-  }, [])
 
   const handleTransformEquipment = useCallback(
     (id: string, position: Vec3, rotation: Vec3) => {
@@ -290,23 +206,6 @@ export default function App() {
     setSelectedId(null)
   }, [selectedId, updateWorld])
 
-  const handleToggleAllBlenderGlbs = useCallback(() => {
-    setLocalGlbs({})
-    setUseBlenderGlbs((prevFlag) => {
-      const nextFlag = !prevFlag
-      updateWorld((prev) => ({
-        ...prev,
-        equipment: prev.equipment.map((e) => ({
-          ...e,
-          asset: nextFlag
-            ? { glbUrl: `/models/${e.archetype}.glb`, generator: 'generate_asset.py' }
-            : undefined,
-        })),
-      }))
-      return nextFlag
-    })
-  }, [updateWorld])
-
   const handleAssignLocalGlb = useCallback(
     (file: File) => {
       if (!selectedId) return
@@ -337,9 +236,18 @@ export default function App() {
 
   const handleImportCsv = useCallback(
     async (file: File) => {
-      const text = await file.text()
-      const imported = importEquipmentCsv(text)
-      if (imported.length === 0) return
+      let imported: EquipmentNode[]
+      try {
+        imported = importEquipmentCsv(await file.text())
+      } catch (err) {
+        setNotice((err as Error).message)
+        return
+      }
+      if (imported.length === 0) {
+        setNotice('The CSV has no equipment rows')
+        return
+      }
+      setNotice(null)
       const importedIds = new Set(imported.map((e) => e.id))
       updateWorld((prev) => ({
         ...prev,
@@ -366,18 +274,20 @@ export default function App() {
 
   return (
     <div className="studio-shell">
-      <div className="studio-canvas" ref={canvasHostRef}>
+      <div className="studio-canvas">
         <Canvas
           shadows
           dpr={[1, 2]}
-          gl={{ preserveDrawingBuffer: true }}
+          onCreated={(state) => {
+            canvasStateRef.current = state
+          }}
           camera={{ position: [28, 22, 34], fov: 42, near: 0.2, far: 240 }}
         >
           <WorldScene
             world={world}
             localGlbs={localGlbs}
             validation={validation}
-            telemetry={telemetry}
+            useBlenderGlbs={useBlenderGlbs}
             viewMode={viewMode}
             selectedId={selectedId}
             gizmoMode={gizmoMode}
@@ -399,7 +309,23 @@ export default function App() {
               <Box size={18} />
             </div>
             <div>
-              <h1>{world.name}</h1>
+              {worldIds.length > 1 ? (
+                <select
+                  className="world-select"
+                  aria-label="Open world"
+                  title={world.name}
+                  value={world.id}
+                  onChange={(e) => openWorld(e.target.value)}
+                >
+                  {worldIds.map((id) => (
+                    <option key={id} value={id}>
+                      {id === world.id ? world.name : id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <h1>{world.name}</h1>
+              )}
               <p>
                 {world.buildings.length} bays • {world.equipment.length} equipment •{' '}
                 {world.flows.length} flows
@@ -407,7 +333,7 @@ export default function App() {
             </div>
             <span className={`sync-pill ${hubConnected ? 'online' : 'offline'}`}>
               {hubConnected ? <Wifi size={12} /> : <WifiOff size={12} />}
-              {hubConnected ? 'MCP Hub Live' : 'Hub Offline'}
+              {hubConnected ? 'MCP Hub Live' : 'Hub Offline — edits not saved'}
             </span>
             <span className={`sync-pill ${simConnected ? 'online' : 'offline'}`}>
               <Activity size={12} />
@@ -416,6 +342,15 @@ export default function App() {
           </div>
 
           <div className="toolbar">
+            <button
+              type="button"
+              className="btn"
+              disabled={!canUndo}
+              onClick={undo}
+              title="Undo your last edit (Ctrl+Z)"
+            >
+              <Undo2 size={14} /> Undo
+            </button>
             <button
               type="button"
               className={`btn ${gizmoMode === 'translate' ? 'active' : ''}`}
@@ -448,12 +383,12 @@ export default function App() {
             >
               {showLabels ? <Eye size={14} /> : <EyeOff size={14} />} Labels
             </button>
-            <button type="button" className="btn" onClick={() => setRunning((r) => !r)}>
+            <button type="button" className="btn" onClick={toggleRunning}>
               {running ? <Pause size={14} /> : <Play size={14} />}
               {running ? 'Pause' : 'Play'}
             </button>
             <div className="segmented" role="group" aria-label="3D overlay mode">
-              {(['metallic', 'thermal', 'tension'] as StudioViewMode[]).map((m) => (
+              {VIEW_MODES.map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -467,8 +402,8 @@ export default function App() {
             <button
               type="button"
               className={`btn ${useBlenderGlbs ? 'active' : ''}`}
-              onClick={handleToggleAllBlenderGlbs}
-              title="Swap all equipment between procedural meshes and Blender-generated PBR .glb models"
+              onClick={() => setUseBlenderGlbs((v) => !v)}
+              title="Show Blender .glb models instead of the built-in shapes (this view only)"
             >
               <Sparkles size={14} /> {useBlenderGlbs ? 'Blender GLB: ON' : 'Use Blender GLBs'}
             </button>
@@ -499,63 +434,20 @@ export default function App() {
 
         {/* LEFT PANEL: WORLD GRAPH + TELEMETRY + SPAWNER + VALIDATION */}
         <aside className="sidebar scroller">
-          {telemetry && (
-            <section className="card">
-              <div className="card-title">
-                <Activity size={14} className="ok" />
-                <span>Live Plant Telemetry</span>
-              </div>
-              <div className="kv-grid" style={{ marginBottom: 8 }}>
-                <div>
-                  <span>Exit Gauge</span>
-                  <strong>{telemetry.summary.exit_gauge_mm.toFixed(3)} mm</strong>
-                </div>
-                <div>
-                  <span>Gauge Err</span>
-                  <strong>
-                    {telemetry.summary.exit_gauge_error_um >= 0 ? '+' : ''}
-                    {telemetry.summary.exit_gauge_error_um.toFixed(1)} µm
-                  </strong>
-                </div>
-                <div>
-                  <span>Line Speed</span>
-                  <strong>{telemetry.summary.line_speed_ms.toFixed(1)} m/s</strong>
-                </div>
-                <div>
-                  <span>Total Power</span>
-                  <strong>{telemetry.summary.total_power_mw.toFixed(2)} MW</strong>
-                </div>
-              </div>
-              <div className="chip-grid">
-                <button
-                  type="button"
-                  className={`chip ${telemetry.controls.agc_enabled ? 'active' : ''}`}
-                  onClick={() =>
-                    sendSimControl({ agc_enabled: !telemetry.controls.agc_enabled })
-                  }
-                >
-                  AGC: {telemetry.controls.agc_enabled ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={triggerSimDisturbance}
-                >
-                  <Zap size={11} style={{ marginRight: 3 }} />
-                  Disturbance
-                </button>
-              </div>
-              {telemetry.alarms.length > 0 && (
-                <ul className="issue-list" style={{ marginTop: 8 }}>
-                  {telemetry.alarms.map((a, idx) => (
-                    <li key={idx} className="error">
-                      <strong>ALARM</strong>: {a.message}
-                    </li>
-                  ))}
-                </ul>
-              )}
+          {notice && (
+            <section className="card notice" role="alert">
+              <span>{notice}</span>
+              <button
+                type="button"
+                className="btn danger-icon"
+                onClick={() => setNotice(null)}
+                title="Dismiss"
+              >
+                <X size={13} />
+              </button>
             </section>
           )}
+          <TelemetryCard setControls={setControls} send={sendToSim} />
           <section className="card">
             <div className="card-title">
               {validation.valid ? (
@@ -687,8 +579,6 @@ export default function App() {
 
         {/* BOTTOM LIVE SCADA TELEMETRY STRIP */}
         <ScadaTelemetryBar
-          telemetry={telemetry}
-          history={history}
           selectedId={selectedId}
           onSelectEquipment={setSelectedId}
         />

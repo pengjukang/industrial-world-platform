@@ -17,6 +17,9 @@ export interface TelemetryAlarm {
 
 export interface TelemetryFrame {
   time_sec: number
+  adapter: string
+  world_ids: string[]
+  faults: string[]
   controls: {
     running: boolean
     speed_scale: number

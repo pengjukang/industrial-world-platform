@@ -9,7 +9,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { WorldDocumentSchema, type WorldDocument } from '@forgeworld/schema'
+import { WorldDocumentSchema, diffWorld, type WorldDocument } from '@forgeworld/schema'
 import { WebSocket } from 'ws'
 
 // Runs the real hub and MCP server against temporary folders and a free port.
@@ -221,6 +221,42 @@ test('parallel MCP and Studio-side edits are all kept', async () => {
   await otherEdits
   assert.ok(results.every((r) => !r.isError), JSON.stringify(results.filter((r) => r.isError)))
   assert.equal(readSaved('tcm5_plant').equipment.length, 1 + 8 + 5)
+})
+
+test('Studio patches based on an old view keep an agent edit made meanwhile', async () => {
+  const { world } = (await request('GET', '/api/world')).body
+  await call('add_equipment', { id: 'agent', name: 'agent', archetype: 'tank', x: 30, z: 0 })
+
+  const ws = await openSocket()
+  const next = (type: string) =>
+    new Promise<any>((resolve) => {
+      const listen = (data: unknown) => {
+        const msg = JSON.parse(String(data))
+        if (msg.type !== type) return
+        ws.off('message', listen)
+        resolve(msg)
+      }
+      ws.on('message', listen)
+    })
+  const moved = {
+    ...world,
+    equipment: [{ ...world.equipment[0], position: [55, 0, 0] }],
+  }
+  const patch = diffWorld(world, moved)
+  ws.send(JSON.stringify({ type: 'edit_world', patch }))
+  while (positions((await next('world_update')).world).t1 !== 55);
+  assert.deepEqual(positions(readSaved('tcm5_plant')), { t1: 55, agent: 30 })
+
+  ws.send(JSON.stringify({ type: 'edit_world', patch: { ...patch, worldId: 'other' } }))
+  assert.match((await next('error')).message, /"tcm5_plant" is open/)
+  ws.close()
+})
+
+test('MCP tools describe their inputs', async () => {
+  const { tools } = await mcp.listTools()
+  const add = tools.find((t) => t.name === 'add_equipment')!
+  assert.ok(add.inputSchema.required?.includes('archetype'))
+  assert.equal((add.inputSchema.properties as any).x.type, 'number')
 })
 
 test('an invalid MCP edit fails alone and changes nothing', async () => {

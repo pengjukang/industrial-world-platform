@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import {
   Environment,
@@ -20,7 +20,6 @@ import { BuildingBay3D } from './BuildingBay3D'
 import { EquipmentMesh3D } from './EquipmentMesh3D'
 import { FlowEdge3D, type StudioViewMode } from './FlowEdge3D'
 import { DynamicStripTracker3D } from './DynamicStripTracker3D'
-import type { TelemetryFrame } from '../types/telemetry'
 
 export type GizmoMode = 'off' | 'translate' | 'rotate'
 
@@ -28,7 +27,7 @@ interface WorldSceneProps {
   world: WorldDocument
   localGlbs: Record<string, string>
   validation: ValidationReport
-  telemetry: TelemetryFrame | null
+  useBlenderGlbs: boolean
   viewMode: StudioViewMode
   selectedId: string | null
   gizmoMode: GizmoMode
@@ -40,11 +39,11 @@ interface WorldSceneProps {
   onTransformEquipment: (id: string, position: Vec3, rotation: Vec3) => void
 }
 
-export function WorldScene({
+export const WorldScene = memo(function WorldScene({
   world,
   localGlbs,
   validation,
-  telemetry,
+  useBlenderGlbs,
   viewMode,
   selectedId,
   gizmoMode,
@@ -98,7 +97,11 @@ export function WorldScene({
     return set
   }, [validation])
 
-  const selectedObj = selectedId ? scene.getObjectByName(`eq_${selectedId}`) : undefined
+  // Looked up after mounting, so equipment that was just added gets its gizmo too.
+  const [selectedObj, setSelectedObj] = useState<THREE.Object3D | null>(null)
+  useEffect(() => {
+    setSelectedObj((selectedId && scene.getObjectByName(`eq_${selectedId}`)) || null)
+  }, [scene, selectedId, world.equipment])
 
   return (
     <>
@@ -191,15 +194,20 @@ export function WorldScene({
         <EquipmentMesh3D
           key={node.id}
           node={node}
-          glbUrl={localGlbs[`${world.id}/${node.id}`] ?? node.asset?.glbUrl}
+          glbUrl={
+            localGlbs[`${world.id}/${node.id}`] ??
+            node.asset?.glbUrl ??
+            (useBlenderGlbs && node.archetype !== 'generic_machine'
+              ? `/models/${node.archetype}.glb`
+              : undefined)
+          }
           selected={node.id === selectedId}
           hasError={errorIds.has(node.id)}
-          telemetry={telemetry?.equipment[node.id]}
           viewMode={viewMode}
           running={running}
           showLabels={showLabels}
           showBounds={showBounds}
-          onSelect={(id) => onSelect(id)}
+          onSelect={onSelect}
         />
       ))}
 
@@ -211,15 +219,11 @@ export function WorldScene({
           equipById={equipById}
           viewMode={viewMode}
           running={running}
-          sourceTelemetry={
-            telemetry?.equipment[flow.from.equipmentId] ??
-            telemetry?.equipment[flow.to.equipmentId]
-          }
         />
       ))}
 
       {/* Dynamic Moving Slab, 5-Pass Rougher, Crop Shear Spark, ISC/ROT Sprays & Growing Coiler */}
-      <DynamicStripTracker3D world={world} telemetry={telemetry} running={running} />
+      <DynamicStripTracker3D world={world} running={running} />
 
       {/* Interactive 3D Transform Gizmo for Co-Design */}
       {selectedId && selectedObj && gizmoMode !== 'off' && (
@@ -231,13 +235,26 @@ export function WorldScene({
           }}
           onMouseUp={() => {
             if (orbitRef.current) orbitRef.current.enabled = true
+            const node = equipById.get(selectedId)
+            if (!node) return
             const p = selectedObj.position
             const r = selectedObj.rotation
-            onTransformEquipment(
-              selectedId,
-              [Number(p.x.toFixed(2)), Number(Math.max(0, p.y).toFixed(2)), Number(p.z.toFixed(2))],
-              [Number(r.x.toFixed(3)), Number(r.y.toFixed(3)), Number(r.z.toFixed(3))]
-            )
+            const position: Vec3 = [
+              Number(p.x.toFixed(2)),
+              Number(Math.max(0, p.y).toFixed(2)),
+              Number(p.z.toFixed(2)),
+            ]
+            const rotation: Vec3 = [
+              Number(r.x.toFixed(3)),
+              Number(r.y.toFixed(3)),
+              Number(r.z.toFixed(3)),
+            ]
+            selectedObj.position.set(...position)
+            // A click on the gizmo without a drag is not an edit.
+            const moved = (a: Vec3, b: Vec3) => a.some((v, i) => Math.abs(v - b[i]) > 0.005)
+            if (moved(position, node.position) || moved(rotation, node.rotation)) {
+              onTransformEquipment(selectedId, position, rotation)
+            }
           }}
         />
       )}
@@ -256,4 +273,4 @@ export function WorldScene({
       />
     </>
   )
-}
+})

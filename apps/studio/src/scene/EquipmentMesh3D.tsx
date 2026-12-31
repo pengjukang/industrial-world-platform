@@ -1,9 +1,9 @@
-import { Component, Suspense, useRef, type ReactNode } from 'react'
+import { Component, Suspense, memo, useMemo, useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import type { EquipmentNode } from '@forgeworld/schema'
-import type { EquipmentTelemetry } from '../types/telemetry'
+import { useTelemetry } from '../live/telemetryStore'
 import {
   tensionColorFromMpa,
   thermalColorFromTemp,
@@ -15,7 +15,6 @@ interface EquipmentMesh3DProps {
   glbUrl?: string
   selected: boolean
   hasError: boolean
-  telemetry?: EquipmentTelemetry
   viewMode: StudioViewMode
   running: boolean
   showLabels: boolean
@@ -41,10 +40,18 @@ class GlbErrorBoundary extends Component<
 
 function GlbEquipment({ url }: { url: string }) {
   const gltf = useGLTF(url)
-  return <primitive object={gltf.scene.clone()} />
+  const model = useMemo(() => {
+    const copy = gltf.scene.clone()
+    copy.traverse((o) => {
+      o.castShadow = true
+      o.receiveShadow = true
+    })
+    return copy
+  }, [gltf.scene])
+  return <primitive object={model} />
 }
 
-function ProceduralArchetype({
+const ProceduralArchetype = memo(function ProceduralArchetype({
   node,
   selected,
   running,
@@ -458,14 +465,72 @@ function ProceduralArchetype({
         </mesh>
       )
   }
+})
+
+function HeatShell({ node, viewMode }: { node: EquipmentNode; viewMode: StudioViewMode }) {
+  // Rounded, so small wobbles do not cause a redraw.
+  const color = useTelemetry((f) => {
+    const live = f?.equipment[node.id]
+    if (viewMode === 'thermal' && live?.temp_c !== undefined) {
+      return thermalColorFromTemp(Math.round(live.temp_c / 5) * 5)
+    }
+    if (viewMode === 'tension' && live?.tension_mpa !== undefined) {
+      return tensionColorFromMpa(Math.round(live.tension_mpa / 2) * 2)
+    }
+    return null
+  })
+  if (!color) return null
+  const [w, h, d] = node.dimensions
+  return (
+    <mesh position={[0, h / 2, 0]}>
+      <boxGeometry args={[w + 0.14, h + 0.12, d + 0.14]} />
+      <meshStandardMaterial
+        color={color}
+        emissive={color}
+        emissiveIntensity={0.85}
+        transparent
+        opacity={0.32}
+        depthWrite={false}
+      />
+    </mesh>
+  )
 }
 
-export function EquipmentMesh3D({
+function EquipmentLabel({
+  node,
+  selected,
+  alarmActive,
+}: {
+  node: EquipmentNode
+  selected: boolean
+  alarmActive: boolean
+}) {
+  const reading = useTelemetry((f) => {
+    const live = f?.equipment[node.id]
+    if (live?.force_kn) return ` • ${(live.force_kn / 1000).toFixed(1)} MN`
+    if (live?.temp_c) return ` • ${live.temp_c.toFixed(0)}°C`
+    return ''
+  })
+  return (
+    <Html
+      position={[0, node.dimensions[1] + 0.65, 0]}
+      center
+      distanceFactor={24}
+      style={{ pointerEvents: 'none' }}
+    >
+      <div className={`eq-tag ${selected ? 'selected' : ''} ${alarmActive ? 'error' : ''}`}>
+        {node.name}
+        {reading}
+      </div>
+    </Html>
+  )
+}
+
+export const EquipmentMesh3D = memo(function EquipmentMesh3D({
   node,
   glbUrl,
   selected,
   hasError,
-  telemetry,
   viewMode,
   running,
   showLabels,
@@ -473,20 +538,14 @@ export function EquipmentMesh3D({
   onSelect,
 }: EquipmentMesh3DProps) {
   const [w, h, d] = node.dimensions
-  const alarmActive = hasError || telemetry?.status === 'alarm'
-  const warnActive = telemetry?.status === 'warning'
+  const status = useTelemetry((f) => f?.equipment[node.id]?.status)
+  const alarmActive = hasError || status === 'alarm'
+  const warnActive = status === 'warning'
   const beaconColor = alarmActive ? '#ef4444' : warnActive ? '#f59e0b' : '#22c55e'
 
   const procedural = (
     <ProceduralArchetype node={node} selected={selected} running={running} />
   )
-
-  let heatmapColor: string | null = null
-  if (viewMode === 'thermal' && telemetry?.temp_c !== undefined) {
-    heatmapColor = thermalColorFromTemp(telemetry.temp_c)
-  } else if (viewMode === 'tension' && telemetry?.tension_mpa !== undefined) {
-    heatmapColor = tensionColorFromMpa(telemetry.tension_mpa)
-  }
 
   return (
     <group
@@ -509,20 +568,7 @@ export function EquipmentMesh3D({
         procedural
       )}
 
-      {/* Thermal / Tension Volumetric Heatmap Shell (works over both GLB & procedural) */}
-      {heatmapColor && (
-        <mesh position={[0, h / 2, 0]}>
-          <boxGeometry args={[w + 0.14, h + 0.12, d + 0.14]} />
-          <meshStandardMaterial
-            color={heatmapColor}
-            emissive={heatmapColor}
-            emissiveIntensity={0.85}
-            transparent
-            opacity={0.32}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
+      {viewMode !== 'metallic' && <HeatShell node={node} viewMode={viewMode} />}
 
       {(showBounds || selected || alarmActive || warnActive) && (
         <mesh position={[0, h / 2, 0]}>
@@ -535,7 +581,7 @@ export function EquipmentMesh3D({
       )}
 
       {/* Live Telemetry Status Beacon */}
-      {telemetry && (
+      {status && (
         <mesh position={[0, h + 0.25, 0]}>
           <sphereGeometry args={[0.14, 14, 14]} />
           <meshStandardMaterial
@@ -547,19 +593,8 @@ export function EquipmentMesh3D({
       )}
 
       {showLabels && (
-        <Html
-          position={[0, h + 0.65, 0]}
-          center
-          distanceFactor={24}
-          style={{ pointerEvents: 'none' }}
-        >
-          <div className={`eq-tag ${selected ? 'selected' : ''} ${alarmActive ? 'error' : ''}`}>
-            {node.name}
-            {telemetry?.force_kn ? ` • ${(telemetry.force_kn / 1000).toFixed(1)} MN` : ''}
-            {telemetry?.temp_c && !telemetry.force_kn ? ` • ${telemetry.temp_c.toFixed(0)}°C` : ''}
-          </div>
-        </Html>
+        <EquipmentLabel node={node} selected={selected} alarmActive={alarmActive} />
       )}
     </group>
   )
-}
+})

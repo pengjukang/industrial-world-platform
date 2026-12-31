@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
@@ -6,7 +6,8 @@ import {
   type EquipmentNode,
   type FlowEdge,
 } from '@forgeworld/schema'
-import type { EquipmentTelemetry } from '../types/telemetry'
+import { telemetryStore, useTelemetry } from '../live/telemetryStore'
+import type { EquipmentTelemetry, TelemetryFrame } from '../types/telemetry'
 
 export type StudioViewMode = 'metallic' | 'thermal' | 'tension'
 
@@ -25,19 +26,45 @@ export function tensionColorFromMpa(mpa: number): string {
   return `#${c.getHexString()}`
 }
 
+/** Light and dark bands that make strip motion visible. Shared by every flow. */
+let bandCanvas: HTMLCanvasElement | null = null
+function getBandCanvas(): HTMLCanvasElement {
+  if (bandCanvas) return bandCanvas
+  bandCanvas = document.createElement('canvas')
+  bandCanvas.width = 256
+  bandCanvas.height = 64
+  const ctx = bandCanvas.getContext('2d')
+  if (ctx) {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, 256, 64)
+    for (let x = 0; x < 256; x += 32) {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'
+      ctx.fillRect(x, 0, 10, 64)
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'
+      ctx.fillRect(x + 12, 0, 6, 64)
+    }
+  }
+  return bandCanvas
+}
+
+function liveSource(
+  frame: TelemetryFrame | null,
+  flow: FlowEdge
+): EquipmentTelemetry | undefined {
+  return frame?.equipment[flow.from.equipmentId] ?? frame?.equipment[flow.to.equipmentId]
+}
+
 interface FlowEdge3DProps {
   flow: FlowEdge
   equipById: Map<string, EquipmentNode>
   viewMode: StudioViewMode
-  sourceTelemetry?: EquipmentTelemetry
   running: boolean
 }
 
-export function FlowEdge3D({
+export const FlowEdge3D = memo(function FlowEdge3D({
   flow,
   equipById,
   viewMode,
-  sourceTelemetry,
   running,
 }: FlowEdge3DProps) {
   const geomData = useMemo(() => {
@@ -59,37 +86,29 @@ export function FlowEdge3D({
     return { mid, length, yaw }
   }, [flow, equipById])
 
-  // Procedural scrolling grain / thermal streak texture so strip motion is unmistakable in 3D
   const scrollTex = useMemo(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 256
-    canvas.height = 64
-    const ctx = canvas.getContext('2d')
-    if (ctx) {
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, 256, 64)
-      for (let i = 0; i < 8; i++) {
-        const x = i * 32
-        ctx.fillStyle = 'rgba(0,0,0,0.28)'
-        ctx.fillRect(x, 0, 10, 64)
-        ctx.fillStyle = 'rgba(255,255,255,0.45)'
-        ctx.fillRect(x + 12, 0, 6, 64)
-      }
-    }
-    const tex = new THREE.CanvasTexture(canvas)
+    const tex = new THREE.CanvasTexture(getBandCanvas())
     tex.wrapS = THREE.RepeatWrapping
     tex.wrapT = THREE.RepeatWrapping
     tex.repeat.set(Math.max(1.5, (geomData?.length ?? 4) * 0.45), 1)
     return tex
   }, [geomData?.length])
-
-  const texRef = useRef(scrollTex)
-  texRef.current = scrollTex
+  useEffect(() => () => scrollTex.dispose(), [scrollTex])
 
   useFrame((_, delta) => {
     if (!running) return
-    const speedMs = sourceTelemetry?.speed_ms ?? 5.0
-    texRef.current.offset.x -= speedMs * Math.min(delta, 0.05) * 0.18
+    const speedMs = liveSource(telemetryStore.get(), flow)?.speed_ms ?? 5.0
+    scrollTex.offset.x -= speedMs * Math.min(delta, 0.05) * 0.18
+  })
+
+  // Rounded, so small wobbles do not cause a redraw.
+  const tempC = useTelemetry((f) => {
+    const temp = liveSource(f, flow)?.temp_c
+    return temp === undefined ? undefined : Math.round(temp / 5) * 5
+  })
+  const tensionMpa = useTelemetry((f) => {
+    const tension = liveSource(f, flow)?.tension_mpa
+    return tension === undefined ? undefined : Math.round(tension / 2) * 2
   })
 
   if (!geomData) return null
@@ -101,15 +120,15 @@ export function FlowEdge3D({
   let emissive = '#000000'
   let emissiveIntensity = 0
 
-  if (viewMode === 'thermal' && sourceTelemetry?.temp_c !== undefined) {
-    color = thermalColorFromTemp(sourceTelemetry.temp_c)
+  if (viewMode === 'thermal' && tempC !== undefined) {
+    color = thermalColorFromTemp(tempC)
     emissive = color
     emissiveIntensity = 0.85
-  } else if (viewMode === 'tension' && sourceTelemetry?.tension_mpa !== undefined) {
-    color = tensionColorFromMpa(sourceTelemetry.tension_mpa)
+  } else if (viewMode === 'tension' && tensionMpa !== undefined) {
+    color = tensionColorFromMpa(tensionMpa)
     emissive = color
     emissiveIntensity = 0.85
-  } else if (flow.kind === 'strip' && (sourceTelemetry?.temp_c ?? 0) > 650) {
+  } else if (flow.kind === 'strip' && (tempC ?? 0) > 650) {
     emissive = flow.color
     emissiveIntensity = 0.65
   }
@@ -131,4 +150,4 @@ export function FlowEdge3D({
       />
     </mesh>
   )
-}
+})

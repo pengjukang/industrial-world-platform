@@ -459,3 +459,33 @@ body,
     grid-template-columns: 1fr;
   }
 }
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.world-select {
+  max-width: 340px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.world-select option {
+  background: #0f172a;
+}
+
+.card.notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  border-color: var(--warn);
+  font-size: 0.76rem;
+}
