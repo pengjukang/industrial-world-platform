@@ -1673,13 +1673,13 @@
       "id": "reheat_shear",
       "label": "Furnace → RM → Shear",
       "position": [
-        -38,
-        12.5,
-        3.8
+        -20,
+        7.5,
+        -2.6
       ],
       "target": [
-        -38,
-        2.2,
+        -40,
+        0,
         -12
       ]
     },
@@ -1687,13 +1687,13 @@
       "id": "finishing_f1_f7",
       "label": "Finishing F1–F7 (ISC)",
       "position": [
-        -8.5,
-        12,
-        3.8
+        -35,
+        7.5,
+        -2.6
       ],
       "target": [
-        -8.5,
-        2.5,
+        -18,
+        1.5,
         -12
       ]
     },
@@ -1701,13 +1701,13 @@
       "id": "rot_coilers",
       "label": "120m ROT & Coilers",
       "position": [
-        30,
-        12.5,
-        4
+        55,
+        6.5,
+        -4
       ],
       "target": [
-        28,
-        2.2,
+        37,
+        0,
         -12
       ]
     },
