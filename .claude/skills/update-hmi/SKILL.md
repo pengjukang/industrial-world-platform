@@ -7,7 +7,7 @@ description: Replace the hot strip mill HMI in services/hsm-twin/hmi with a newe
 
 The user's original file stays as it is. Work only on the copy in `services/hsm-twin/hmi`.
 
-1. **See what this project changed.** `git log -p --reverse -- services/hsm-twin/hmi/hot_strip_mill_sim_v3_MVP11.html`, without its first commit, which added the file. The README section "Hot Strip Mill Digital Twin" explains why: roll force alarm limits, cooling and coiling while F7 is still rolling, coiling temperature along the whole strip, and thickness from roll gap, force and stiffness (`FM_GaugeModel`).
+1. **See what this project changed.** `git log -p --reverse -- services/hsm-twin/hmi/hot_strip_mill_sim_v3_MVP11.html`, without its first commit, which added the file. The README section "Hot Strip Mill Digital Twin" explains why: roll force alarm limits, cooling and coiling while F7 is still rolling, coiling temperature along the whole strip, and thickness from roll gap, roll eccentricity, tension, force and stiffness, with the loopers (`FM_GaugeModel`).
 2. **Compare the versions.** Diff the original (that file in its first commit) with the new file to see what the user changed. If both sides changed the same function, show the user and ask which behaviour they want.
 3. **Copy the new file in.** Keeping the current file name is simplest. A new name also needs changing in `services/hsm-twin/background.mjs`, `services/sim-bridge/twin.py` and the README.
 4. **Carry over each project change** that the new version lacks, and nothing else.

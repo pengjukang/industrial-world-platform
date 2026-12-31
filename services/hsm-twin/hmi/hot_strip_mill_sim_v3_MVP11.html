@@ -9606,8 +9606,7 @@ const FM_Config = {
                 tensionSetpoint: tensionSetpoints[i],
                 angle: 25,
                 tension: tensionSetpoints[i],
-                loopHeight: 0,
-                speedAdjustment: 0
+                loopHeight: 0
             });
         }
     }
@@ -9817,8 +9816,7 @@ const FM_Physics = {
 const FM_Controls = {
     // PID state storage
     pidStates: {
-        looperAngle: [],   // One per looper
-        looperTension: [],
+        looperTension: [], // One per looper
         crown: [],
         isc: { integral: 0, lastError: 0, filtered: 0 },
         speed: { integral: 0, lastError: 0 },
@@ -9849,7 +9847,6 @@ const FM_Controls = {
     modelHotBias: 0,  // °C - NO artificial offset
     
     init: function(initialISCFlow) {
-        this.pidStates.looperAngle = [];
         this.pidStates.looperTension = [];
         this.pidStates.crown = [];
         this.pidStates.zonePIDs = [];
@@ -9858,7 +9855,6 @@ const FM_Controls = {
             this.pidStates.crown.push({ integral: 0, lastError: 0 });
         }
         for (let i = 0; i < 6; i++) {
-            this.pidStates.looperAngle.push({ integral: 0, lastError: 0 });
             this.pidStates.looperTension.push({ integral: 0, lastError: 0 });
             // Initialize zone PIDs for ISC control
             this.pidStates.zonePIDs.push({ integral: 0, lastError: 0, filtered: 0 });
@@ -10129,22 +10125,6 @@ const FM_Controls = {
         // Use looper angle deviation to adjust upstream stand speed
         const speedAdj = angleError * 0.002;  // Small speed adjustment per degree error
         return clamp(speedAdj, -0.05, 0.05);
-    },
-    
-    // Looper angle control - improved with stronger integral for zero steady-state error
-    looperAngleControl: function(looperIndex, angle, angleSetpoint, dt) {
-        if (!isControlEnabled('ctrlLooper', true)) return 0;
-        
-        const state = this.pidStates.looperAngle[looperIndex];
-        const error = angleSetpoint - angle;
-        
-        // Stronger integral for zero steady-state error
-        state.integral += error * dt;
-        state.integral = clamp(state.integral, -30, 30);
-        
-        // Higher gains for tighter control
-        const Kp = 0.5, Ki = 0.15;
-        return Kp * error + Ki * state.integral;
     },
     
     // Looper tension control (adjusts looper motor torque) - improved
@@ -13118,7 +13098,6 @@ const AdvancedControls = {
         // Mass flow state tracking
         massFlowRef: 0,           // Reference mass flow (kg/s)
         massFlowActual: [],       // Actual mass flow per stand gap
-        thicknessErrors: [],      // Thickness error history per stand
         
         // Gaugemeter AGC gain per stand, used by FM_GaugeModel
         gaugemeterGain: [0.85, 0.82, 0.80, 0.78, 0.76, 0.74, 0.72],
@@ -13129,10 +13108,6 @@ const AdvancedControls = {
         
         init: function() {
             this.massFlowActual = new Array(7).fill(0);
-            this.thicknessErrors = [];
-            for (let i = 0; i < 7; i++) {
-                this.thicknessErrors.push({ recent: [], filtered: 0 });
-            }
             this.initialized = true;
         },
         
@@ -13154,54 +13129,6 @@ const AdvancedControls = {
         calculateBalancedThickness: function(standIndex, entryH, entrySpeed, exitSpeed) {
             if (exitSpeed <= 0) return entryH;
             return entryH * entrySpeed / exitSpeed;
-        },
-        
-        // Combined mass flow AGC - coordinates multiple stands
-        massFlowAGC: function(standIndex, prevH, prevV, currH, currV, targetH, dt) {
-            if (!this.enabled || !this.initialized) return { gapAdj: 0, speedAdj: 0 };
-            
-            // Calculate actual vs expected mass flow
-            const massFlowIn = prevH * prevV;
-            const massFlowOut = currH * currV;
-            const massFlowError = massFlowIn - massFlowOut;
-            
-            // Mass flow should be conserved (within tolerance)
-            const tolerance = massFlowIn * 0.02;  // 2% tolerance
-            
-            let gapAdj = 0;
-            let speedAdj = 0;
-            
-            if (Math.abs(massFlowError) > tolerance) {
-                // Adjust to restore mass balance
-                // Prefer speed adjustment over gap adjustment
-                speedAdj = massFlowError / (currH * 100);  // Speed adjustment factor
-                speedAdj = clamp(speedAdj, -0.02, 0.02);
-            }
-            
-            // Thickness error correction (feedback)
-            const thicknessError = targetH - currH;
-            this.updateErrorHistory(standIndex, thicknessError);
-            
-            // Filtered error for smoother control
-            const filteredError = this.thicknessErrors[standIndex].filtered;
-            gapAdj = 0.6 * filteredError;
-            
-            return {
-                gapAdj: clamp(gapAdj, -0.3, 0.3),
-                speedAdj: speedAdj,
-                massFlowError: massFlowError
-            };
-        },
-        
-        // Update error history with exponential filtering
-        updateErrorHistory: function(standIndex, error) {
-            const state = this.thicknessErrors[standIndex];
-            state.recent.push(error);
-            if (state.recent.length > 10) state.recent.shift();
-            
-            // Exponential moving average
-            const alpha = 0.3;
-            state.filtered = alpha * error + (1 - alpha) * state.filtered;
         }
     },
     
@@ -18738,7 +18665,7 @@ const Coilbox = {
 // ============================================================
 
 const FM_GaugeModel = {
-    // Exit thickness of each stand: h = roll gap + rolling force / stand stiffness.
+    // Exit thickness of each stand: h = roll gap + roll eccentricity + rolling force / stand stiffness.
     // The force depends on h, so both are solved together. Units: mm, MN, kN/mm, m, s.
     
     // Assumed values; no plant data is behind them
@@ -18751,9 +18678,21 @@ const FM_GaugeModel = {
     setupForceError: 0.03,      // Largest force prediction error of a coil
     skidMarks: { amplitude: 0.02, length: 8 },   // Force variation along the entry bar (m)
     drift: { amplitude: 0.01, length: 37 },
+    eccentricity: 0.006,        // mm, of each backup roll
+    rollSizes: [1, 1.01],       // Top and bottom backup roll, relative to the stand's diameter
+    backTensionShare: 0.7,      // How much of each tension lowers the rolling force
+    frontTensionShare: 0.3,
+    looperYield: 0.03,          // m/s of speed mismatch a looper takes up per MPa
+    slipPerTension: 0.0005,     // Relative strip speed change per MPa
+    loopGain: 3,                // 1/s, looper control: upstream speed per metre of loop
+    loopIntegralGain: 1.5,      // 1/s²
+    
+    // Angle of the top and bottom backup roll of each stand; they keep turning from strip to strip
+    rollAngles: [0, 1, 2, 3, 4, 5, 6].map(i => [1.3 * i, 2.1 * i]),
     
     // State of the strip being rolled
     stripId: null,
+    loops: [],                  // Per looper: strip stored beyond the setpoint (m), its integral, speed trim
     setupGap: [], setupForce: [], gapShift: [], lastEntryDeviation: [],
     between: [],                // Strip on its way to the next stand: [distance, thickness]
     arriving: [],               // Thickness reaching the next stand
@@ -18778,22 +18717,36 @@ const FM_GaugeModel = {
         this.toGauge = [];
         this.monitor = 0;
         this.monitorUsed = FM_Config.stands.map(() => 0);
+        this.loops = FM_Config.loopers.map(() => ({ stored: 0, integral: 0, trim: 0 }));
         FM_Config.stands.forEach((stand, i) => {
+            stand.backTension = stand.frontTension = 0;
             const force = this.force(
                 stand, fm.current.material, i ? sch.thicknesses[i] : fm.entryThickness, sch.thicknesses[i + 1],
-                fm.current.width, i ? sch.temperatures[i] : fm.entryTemp, sch.speeds[i], 1
+                fm.current.width, i ? sch.temperatures[i] : fm.entryTemp, sch.speeds[i], 1,
+                FM_Config.loopers[i - 1]?.tensionSetpoint, FM_Config.loopers[i]?.tensionSetpoint
             );
             this.setupForce.push(force);
             this.setupGap.push(sch.thicknesses[i + 1] - force * 1000 / stand.millModulus);
         });
     },
     
-    // Rolling force (MN) of steel that is `hardness` times as hard as the material data says
-    force: function(stand, material, entryH, exitH, width, temp, speed, hardness) {
+    // Rolling force (MN) of steel that is `hardness` times as hard as the material data says.
+    // Strip tension before and after the stand (MPa) lowers it.
+    force: function(stand, material, entryH, exitH, width, temp, speed, hardness, backTension = 0, frontTension = 0) {
         const ideal = FM_Physics.calculateRollingForce(
             { workRollDia: stand.workRollDia, maxForce: Infinity }, material, entryH, exitH, width, temp, speed
         );
-        return Math.min(ideal.force * hardness, stand.maxForce);
+        const pull = this.backTensionShare * backTension + this.frontTensionShare * frontTension;
+        const relief = 1 - pull / (1.15 * ideal.flowStress * hardness);
+        return Math.min(ideal.force * hardness * Math.max(0, relief), stand.maxForce);
+    },
+    
+    // Turn the backup rolls of stand i and return how far they are off-centre now (mm)
+    turnRolls: function(i, speed, dt) {
+        const radius = FM_Config.stands[i].backupRollDia / 2000;
+        this.rollAngles[i] = this.rollAngles[i].map((angle, n) =>
+            (angle + speed * dt / (radius * this.rollSizes[n])) % (2 * Math.PI));
+        return this.eccentricity * this.rollAngles[i].reduce((sum, angle) => sum + Math.sin(angle), 0);
     },
     
     // Natural hardness of the piece of strip that is in a stand now
@@ -18812,15 +18765,17 @@ const FM_GaugeModel = {
     roll: function(fm, i, entryH, temp, width, speed, targetOffset, disturbance, dt) {
         const stand = FM_Config.stands[i];
         const M = stand.millModulus;
+        const eccentricity = this.turnRolls(i, speed, dt);  // Moves the real gap; AGC cannot see it
         const hardness = this.hardness(fm, i) * disturbance;
         const force = (exitH, H = entryH) =>
-            this.force(stand, fm.current.material, H, exitH, width, temp, speed, hardness);
+            this.force(stand, fm.current.material, H, exitH, width, temp, speed, hardness,
+                stand.backTension, stand.frontTension);
         const gap = () => this.setupGap[i] + targetOffset + this.gapShift[i];
         const solve = () => {
             let low = 0.02 * entryH, high = 0.999 * entryH;
             for (let n = 0; n < 40; n++) {
                 const h = (low + high) / 2;
-                if (gap() + force(h) * 1000 / M > h) low = h;
+                if (gap() + eccentricity + force(h) * 1000 / M > h) low = h;
                 else high = h;
             }
             return (low + high) / 2;
@@ -18868,6 +18823,58 @@ const FM_GaugeModel = {
             }
         }
         return { exitH, force: force(exitH) };
+    },
+    
+    // Speed of stand i relative to the schedule. A looper corrects all stands before it, so that
+    // the loops further upstream are left alone.
+    speedTrim: function(i) {
+        return this.loops.slice(i).reduce((product, loop) => product * (1 + loop.trim), 1);
+    },
+    
+    // Extra strip length between two stands (m) when the looper stands at an angle
+    loopLength: function(looper, angle) {
+        const height = looper.armLength / 1000 * Math.sin(angle * Math.PI / 180);
+        return 2 * height * height / FM_Config.standSpacing;
+    },
+    
+    // Tension between the stands follows from how much faster the strip is drawn in than it arrives
+    updateLoopers: function(fm, dt) {
+        for (const stand of FM_Config.stands) stand.backTension = stand.frontTension = 0;
+        FM_Config.loopers.forEach((looper, i) => {
+            const loop = this.loops[i];
+            const upstream = FM_Config.stands[i], downstream = FM_Config.stands[i + 1];
+            if (!fm.activeStands[i] || !fm.activeStands[i + 1]) {
+                Object.assign(loop, { stored: 0, integral: 0, trim: 0 });
+                return;
+            }
+            const drawnIn = downstream.speed * downstream.exitH / downstream.entryH;
+            const pull = drawnIn - upstream.speed;
+            const slip = this.slipPerTension * (drawnIn + upstream.speed);
+            const atSetpoint = this.loopLength(looper, looper.angleSetpoint);
+            
+            // The looper gives way and the strip slips in the rolls until both balance the pull
+            let deviation = pull / (slip + this.looperYield);
+            const wanted = loop.stored - this.looperYield * deviation * dt;
+            const stored = clamp(wanted, this.loopLength(looper, looper.minAngle) - atSetpoint,
+                this.loopLength(looper, looper.maxAngle) - atSetpoint);
+            // At its end stop the looper takes up no more; only slip is left
+            if (stored !== wanted) deviation = (pull + (stored - loop.stored) / dt) / slip;
+            loop.stored = stored;
+            
+            looper.tension = clamp(looper.tensionSetpoint + deviation, 0, 60);
+            looper.loopHeight = 1000 * Math.sqrt((atSetpoint + stored) * FM_Config.standSpacing / 2);
+            // Rounding must not carry it past an end stop, which is where the angle alarm starts
+            looper.angle = clamp(Math.asin(Math.min(1, looper.loopHeight / looper.armLength)) * 180 / Math.PI,
+                looper.minAngle, looper.maxAngle);
+            upstream.frontTension = downstream.backTension = looper.tension;
+            
+            // Looper control: the stand before a loop that is too long runs slower
+            loop.trim = 0;
+            if (isControlEnabled('ctrlLooper', true)) {
+                loop.integral = clamp(loop.integral - this.loopIntegralGain * stored * dt, -0.3, 0.3);
+                loop.trim = clamp((loop.integral - this.loopGain * stored) / upstream.speed, -0.05, 0.05);
+            }
+        });
     },
     
     // Strip leaving stand i keeps its thickness on the way to the next one. Returns the thickness
@@ -19286,9 +19293,6 @@ const FinishingMill = {
             
             // Reset looper control state
             for (let i = 0; i < 6; i++) {
-                if (FM_Controls.pidStates.looperAngle[i]) {
-                    FM_Controls.pidStates.looperAngle[i].integral = 0;
-                }
                 if (FM_Controls.pidStates.looperTension[i]) {
                     FM_Controls.pidStates.looperTension[i].integral = 0;
                 }
@@ -19422,7 +19426,7 @@ const FinishingMill = {
         this.updateStands(dt);
         
         // Update loopers
-        this.updateLoopers(dt);
+        FM_GaugeModel.updateLoopers(this, dt);
         
         // Update ISC/FDT control
         this.updateFDTControl(dt);
@@ -19517,7 +19521,6 @@ const FinishingMill = {
         // For subsequent stands, use the exit temp of the previous stand
         let prevH = this.entryThickness || this.current.thickness;
         let prevT = this.entryTemp || this.current.temp;
-        let prevV = this.schedule.speeds[0] || 3.5;
         
         // Apply entry disturbances from FMControl
         let widthDisturbance = 0;
@@ -19565,16 +19568,8 @@ const FinishingMill = {
                 fgcOffset = AdvancedControls.flyingGaugeChange.getGapAdjustment(i, targetH);
             }
             
-            // === ADVANCED CONTROLS: Mass flow correction of the speed ===
-            let massFlowAdj = { speedAdj: 0 };
-            if (typeof AdvancedControls !== 'undefined' && AdvancedControls.enhancedAGC.enabled) {
-                massFlowAdj = AdvancedControls.enhancedAGC.massFlowAGC(
-                    i, prevH, prevV, stand.exitH, stand.speed, targetH, dt
-                );
-            }
-            
-            // Calculate speed (mass flow conservation) with mass flow AGC adjustment
-            stand.speed = this.schedule.speeds[i] * this.speedMultiplier * (1 + massFlowAdj.speedAdj);
+            // Looper control trims the speed
+            stand.speed = this.schedule.speeds[i] * this.speedMultiplier * FM_GaugeModel.speedTrim(i);
             
             // Exit thickness and force follow from the roll gap, which AGC moves
             const hardnessDisturbance = 1 + (FMControl.disturbances.hardness.current || 0) / 100;
@@ -19705,7 +19700,6 @@ const FinishingMill = {
             // Update for next stand
             prevH = FM_GaugeModel.toNextStand(i, stand.exitH, dt);
             prevT = stand.exitT;
-            prevV = stand.speed;
         }
         
         // Update current strip state from F7 exit
@@ -19738,52 +19732,6 @@ const FinishingMill = {
             this.currentFlatness = f7.flatness || 0;
             // Wedge estimate from DS/WS difference (simplified)
             this.currentWedge = (Math.random() - 0.5) * 10;  // ±5 μm typical wedge
-        }
-    },
-    
-    updateLoopers: function(dt) {
-        for (let i = 0; i < FM_Config.loopers.length; i++) {
-            if (!this.activeStands[i] || !this.activeStands[i + 1]) continue;
-            
-            const looper = FM_Config.loopers[i];
-            const upstreamStand = FM_Config.stands[i];
-            const downstreamStand = FM_Config.stands[i + 1];
-            
-            // Get looper control output first
-            const angleAdj = FM_Controls.looperAngleControl(i, looper.angle, looper.angleSetpoint, dt);
-            
-            // Calculate speed ratio for looper dynamics
-            const speedRatio = upstreamStand.speed / Math.max(0.01, downstreamStand.speed);
-            
-            // Angle perturbation from speed mismatch (small effect)
-            const anglePerturbation = (speedRatio - 1) * 3;  // Reduced from 5
-            
-            // Strong control to maintain setpoint
-            // New angle = current + control output + perturbation + small noise
-            const angleError = looper.angleSetpoint - looper.angle;
-            let newAngle = looper.angle + angleError * 0.3 + angleAdj * 0.5 + anglePerturbation + (Math.random() - 0.5) * 0.2;
-            newAngle = clamp(newAngle, looper.minAngle || 15, looper.maxAngle || 35);
-            looper.angle = newAngle;
-            
-            // Loop height from angle
-            looper.loopHeight = (looper.armLength || 1.5) * Math.sin(newAngle * Math.PI / 180);
-            
-            // Update tension with dynamics (matching standalone)
-            const tensionError = looper.tensionSetpoint - looper.tension;
-            looper.tension += tensionError * 0.15 + (Math.random() - 0.5) * 0.3;
-            looper.tension = clamp(looper.tension, 5, 50);
-            
-            // Set inter-stand tensions
-            upstreamStand.frontTension = looper.tension;
-            downstreamStand.backTension = looper.tension;
-            
-            // Store control adjustment
-            looper.speedAdjustment = angleAdj;
-            
-            // Apply speed adjustment to downstream stand (small effect)
-            if (Math.abs(angleAdj) > 0.001) {
-                downstreamStand.speed *= (1 + angleAdj * 0.005);
-            }
         }
     },
     
