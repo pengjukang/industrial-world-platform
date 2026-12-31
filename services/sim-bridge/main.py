@@ -9,14 +9,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from adapter import ElectricalSteelHsmAdapter, Tcm5PlantAdapter
+
+logger = logging.getLogger("uvicorn.error")
 
 ADAPTERS = {
     "es_hsm_v31": ElectricalSteelHsmAdapter,
@@ -28,10 +31,20 @@ clients: set[WebSocket] = set()
 
 
 async def _sim_loop() -> None:
+    failing = False
     while True:
-        frame = sim.step(0.1)
+        try:
+            frame = sim.step(0.1)
+            payload = json.dumps({"type": "telemetry", "data": frame}, allow_nan=False)
+            failing = False
+        except Exception:
+            # One bad step must not end telemetry. Log only the first of a run.
+            if not failing:
+                logger.exception("Simulation step failed; retrying")
+            failing = True
+            await asyncio.sleep(0.1)
+            continue
         if clients:
-            payload = json.dumps({"type": "telemetry", "data": frame})
             dead: list[WebSocket] = []
             for ws in list(clients):
                 try:
@@ -62,15 +75,19 @@ app.add_middleware(
 
 
 class ControlsPatch(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     running: bool | None = None
-    speed_scale: float | None = None
-    target_exit_gauge_mm: float | None = None
+    speed_scale: float | None = Field(default=None, ge=0, le=5)
+    target_exit_gauge_mm: float | None = Field(default=None, gt=0, le=50)
     agc_enabled: bool | None = None
-    furnace_setpoint_c: float | None = None
+    furnace_setpoint_c: float | None = Field(default=None, ge=0, le=2000)
 
 
 class DisturbanceRequest(BaseModel):
-    delta_mm: float = 0.28
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    delta_mm: float = Field(default=0.28, ge=-10, le=10)
     equipment_id: str | None = None
 
 
@@ -106,6 +123,29 @@ def switch_adapter(name: str) -> dict[str, Any]:
     return {"ok": True, "adapter": active_adapter_name, "state": sim.last_frame}
 
 
+def handle_client_message(raw: str) -> dict[str, Any] | None:
+    """Apply one WebSocket message, with the same checks as the HTTP routes.
+
+    Returns an error to send back, or None when there is nothing to report.
+    """
+    try:
+        msg = json.loads(raw)
+        if not isinstance(msg, dict):
+            raise ValueError("Message must be a JSON object")
+        if msg.get("type") == "controls":
+            set_controls(ControlsPatch.model_validate(msg.get("patch")))
+        elif msg.get("type") == "disturbance":
+            fields = {k: msg[k] for k in ("delta_mm", "equipment_id") if k in msg}
+            trigger_disturbance(DisturbanceRequest.model_validate(fields))
+    except ValidationError as exc:
+        return {"type": "error", "message": "; ".join(
+            f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()
+        )}
+    except ValueError as exc:
+        return {"type": "error", "message": str(exc)}
+    return None
+
+
 @app.websocket("/ws/telemetry")
 async def ws_telemetry(ws: WebSocket) -> None:
     await ws.accept()
@@ -113,17 +153,10 @@ async def ws_telemetry(ws: WebSocket) -> None:
     try:
         await ws.send_text(json.dumps({"type": "telemetry", "data": sim.last_frame}))
         while True:
-            raw = await ws.receive_text()
-            try:
-                msg = json.loads(raw)
-                if msg.get("type") == "controls" and isinstance(msg.get("patch"), dict):
-                    sim.update_controls(msg["patch"])
-                elif msg.get("type") == "disturbance":
-                    sim.inject_disturbance(
-                        delta_mm=float(msg.get("delta_mm", 0.28)),
-                        equipment_id=msg.get("equipment_id"),
-                    )
-            except Exception:
-                pass
+            error = handle_client_message(await ws.receive_text())
+            if error:
+                await ws.send_text(json.dumps(error))
     except WebSocketDisconnect:
+        pass
+    finally:
         clients.discard(ws)
