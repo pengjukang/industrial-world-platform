@@ -1,7 +1,7 @@
 /**
  * Runs the hot strip mill HMI without a browser, so the 3D factory has a live process
  * even when nobody has the HMI open. Started by the simulation bridge:
- *   node background.mjs http://127.0.0.1:4200/hmi
+ *   node background.mjs http://127.0.0.1:4200/hmi <model version>
  */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -40,5 +40,7 @@ export async function loadHmi(url, globals) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await loadHmi(process.argv[2], { HSM_TWIN_BACKGROUND: { closed: () => process.exit(0) } })
+  await loadHmi(process.argv[2], {
+    HSM_TWIN_BACKGROUND: { model: process.argv[3], closed: () => process.exit(0) },
+  })
 }

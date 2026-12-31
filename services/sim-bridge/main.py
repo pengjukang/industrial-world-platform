@@ -23,7 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from adapter import SimulationAdapter, Tcm5PlantAdapter
 from coils import CoilHistory
-from twin import TWIN_DIR, HsmTwin, hmi_page
+from mill_state import MillState
+from twin import MODEL_VERSION, TWIN_DIR, HsmTwin, hmi_page
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -32,7 +33,8 @@ logger = logging.getLogger("uvicorn.error")
 ADAPTERS = {cls.name: cls for cls in (Tcm5PlantAdapter, HsmTwin)}
 sim: SimulationAdapter = Tcm5PlantAdapter()
 # One for the whole run, because the HMI copies connect to it.
-twin = HsmTwin(CoilHistory(Path(__file__).parent / "data" / "coils.jsonl"))
+DATA_DIR = Path(__file__).parent / "data"
+twin = HsmTwin(CoilHistory(DATA_DIR / "coils.jsonl"), MillState(DATA_DIR / "mill_state.json", MODEL_VERSION))
 clients: set[WebSocket] = set()
 
 
@@ -77,6 +79,7 @@ async def lifespan(_: FastAPI):
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        twin.saved.save()
 
 
 app = FastAPI(title="ForgeWorld Simulation Bridge", version="0.1.0", lifespan=lifespan)

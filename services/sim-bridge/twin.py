@@ -10,6 +10,7 @@ the full process state is handed over, so opening or closing the HMI never resta
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import shutil
@@ -21,14 +22,20 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from adapter import SimulationAdapter
 from coils import CoilHistory
+from mill_state import MillState
 
 logger = logging.getLogger("uvicorn.error")
 
 TWIN_DIR = Path(__file__).resolve().parents[1] / "hsm-twin"
 HMI_FILE = TWIN_DIR / "hmi" / "hot_strip_mill_sim_v3_MVP11.html"
+# Copies of the HMI may only exchange their state when they run the same models.
+MODEL_VERSION = hashlib.sha256(
+    HMI_FILE.read_bytes() + (TWIN_DIR / "publisher.js").read_bytes()
+).hexdigest()[:16]
 STALE_AFTER_SEC = 3.0
 HANDOVER_TIMEOUT_SEC = 2.0
 RESTART_DELAY_SEC = 3.0
+FIRST_STATE_TIMEOUT_SEC = 15.0
 FORCE_WARN_RATIO = 0.9
 
 # Which equipment in each world shows which part of the line.
@@ -54,7 +61,7 @@ LAYOUTS: dict[str, dict[str, Any]] = {
 def hmi_page() -> str:
     """The HMI file as provided, plus the script that connects it to this bridge."""
     html = HMI_FILE.read_text(encoding="utf-8")
-    script = '<script src="/hmi/publisher.js"></script>\n'
+    script = f'<script src="/hmi/publisher.js" data-model="{MODEL_VERSION}"></script>\n'
     head, body_end, tail = html.rpartition("</body>")
     return f"{head}{script}{body_end}{tail}" if body_end else html + script
 
@@ -182,14 +189,16 @@ class HsmTwin(SimulationAdapter):
     name = "es_hsm_v31"
     world_ids = tuple(LAYOUTS)
 
-    def __init__(self, history: CoilHistory | None = None) -> None:
+    def __init__(self, history: CoilHistory | None = None, saved: MillState | None = None) -> None:
         self.history = history or CoilHistory()
+        self.saved = saved or MillState()
         self.world_id = self.world_ids[0]
         self.port = 4200
         self.faults: set[str] = set()
         self.snapshot: dict[str, Any] | None = None
         self.snapshot_at = 0.0
-        self.saved_state: dict[str, Any] | None = None
+        self._coil_added = False
+        self._restoring = False  # a background copy got the saved state and has not used it yet
         self.sources: dict[WebSocket, str] = {}
         self.leader: WebSocket | None = None
         self.background: asyncio.Task[None] | None = None
@@ -261,7 +270,8 @@ class HsmTwin(SimulationAdapter):
         self.clear_faults()
         if self.leader and self.sources.get(self.leader) == "hmi":
             raise ValueError("The mill is controlled from the HMI. Use its Reset button")
-        self.saved_state = self.snapshot = None
+        self.saved.discard()
+        self.snapshot = None
         if self.background:
             self.background.cancel()
             self.background = self.leader = None
@@ -287,6 +297,12 @@ class HsmTwin(SimulationAdapter):
             logger.debug("Could not reach a mill HMI copy", exc_info=True)
 
     async def _give_lead(self, ws: WebSocket, own_state: dict[str, Any] | None = None) -> None:
+        if self.sources.get(ws) == "hmi" and not own_state and self.background:
+            # Right after a start there is no process yet. An HMI window would show an idle mill,
+            # so let the background copy begin the campaign first.
+            deadline = time.monotonic() + FIRST_STATE_TIMEOUT_SEC
+            while self.saved.state is None and ws in self.sources and time.monotonic() < deadline:
+                await asyncio.sleep(0.1)
         async with self._handover:
             if ws not in self.sources or ws is self.leader:
                 return
@@ -300,8 +316,10 @@ class HsmTwin(SimulationAdapter):
                     logger.warning("The previous mill HMI did not hand over; using its last saved state")
             self.leader = ws
             if own_state:
-                self.saved_state = own_state
-            await self._send(ws, {"type": "lead", "state": None if own_state else self.saved_state})
+                self.saved.update(own_state)
+            state = None if own_state else self.saved.state
+            self._restoring = state is not None and self.sources[ws] == "background"
+            await self._send(ws, {"type": "lead", "state": state})
 
     async def serve_source(self, ws: WebSocket) -> None:
         """Handle one HMI copy until it disconnects."""
@@ -311,6 +329,11 @@ class HsmTwin(SimulationAdapter):
             kind = hello["source"]
             if hello.get("type") != "hello" or kind not in ("hmi", "background"):
                 raise ValueError("Unexpected first message")
+            if hello.get("model") != MODEL_VERSION:
+                # This page was opened before the HMI changed; its state would bring back the old models.
+                await self._send(ws, {"type": "reload"})
+                await ws.close(code=1000)
+                return
             self.sources[ws] = kind
             if kind == "hmi" or self.leader is None:
                 # Not awaited here, because a handover needs this loop to keep receiving.
@@ -322,18 +345,24 @@ class HsmTwin(SimulationAdapter):
                 elif ws is not self.leader:
                     continue
                 elif message["type"] == "state":
-                    self.saved_state = message["state"]
+                    # At once after a coil, so that a restart cannot roll and record it again.
+                    self.saved.update(message["state"], now=self._coil_added)
+                    self._coil_added = False
                     self._state_received.set()
                 elif message["type"] == "coil":
                     self.history.add(message["data"])
+                    self._coil_added = True
                 elif message["type"] == "snapshot":
                     build_frame(message["data"], self.world_id)  # reject anything unusable
                     self.snapshot, self.snapshot_at = message["data"], time.monotonic()
+                    self._restoring = False
                     self._changed.set()
         except WebSocketDisconnect:
             pass
         except (ValueError, KeyError, TypeError) as exc:
             logger.error("Closing a mill HMI copy that sent a bad message: %r", exc)
+            if ws is self.leader:
+                self._discard_unusable_state()
             await ws.close(code=1008)
         finally:
             self.sources.pop(ws, None)
@@ -345,6 +374,13 @@ class HsmTwin(SimulationAdapter):
                         await self._give_lead(other)
                         break
 
+    def _discard_unusable_state(self) -> None:
+        """Start over if the background copy failed before it could continue the saved process."""
+        if self._restoring:
+            logger.error("The mill could not continue from its saved state; starting a new campaign")
+            self._restoring = False
+            self.saved.discard()
+
     async def _keep_background_running(self) -> None:
         node = shutil.which("node")
         if node is None:
@@ -353,7 +389,7 @@ class HsmTwin(SimulationAdapter):
             return
         while True:
             process = await asyncio.create_subprocess_exec(
-                node, str(TWIN_DIR / "background.mjs"), f"http://127.0.0.1:{self.port}/hmi"
+                node, str(TWIN_DIR / "background.mjs"), f"http://127.0.0.1:{self.port}/hmi", MODEL_VERSION
             )
             try:
                 code = await process.wait()
@@ -363,4 +399,7 @@ class HsmTwin(SimulationAdapter):
                     await process.wait()
             self.problem = "The background mill simulation stopped; restarting it"
             logger.error("Background mill simulation exited with code %s; restarting", code)
+            # It also ends, with code 0 or by a signal, when the bridge itself is being stopped.
+            if code > 0:
+                self._discard_unusable_state()
             await asyncio.sleep(RESTART_DELAY_SEC)

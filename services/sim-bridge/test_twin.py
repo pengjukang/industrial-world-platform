@@ -2,11 +2,13 @@ import asyncio
 import copy
 import json
 import unittest
+from unittest import mock
 
 from fastapi import WebSocketDisconnect
 
 import twin as twin_module
-from twin import LAYOUTS, TWIN_DIR, HsmTwin, build_frame, hmi_page
+from mill_state import MillState
+from twin import LAYOUTS, MODEL_VERSION, TWIN_DIR, HsmTwin, build_frame, hmi_page
 
 SAMPLE = json.loads((TWIN_DIR / "snapshot.sample.json").read_text())
 COIL = json.loads((TWIN_DIR / "coil.sample.json").read_text())
@@ -57,19 +59,20 @@ class FrameTest(unittest.TestCase):
 
     def test_page_is_the_original_plus_one_script(self) -> None:
         original = twin_module.HMI_FILE.read_text(encoding="utf-8")
-        self.assertEqual(hmi_page().replace('<script src="/hmi/publisher.js"></script>\n', ""), original)
+        script = f'<script src="/hmi/publisher.js" data-model="{MODEL_VERSION}"></script>\n'
+        self.assertEqual(hmi_page().replace(script, ""), original)
 
 
 class FakeSocket:
     """An HMI copy that answers a release with its state, like publisher.js."""
 
-    def __init__(self, source: str, own_state=None, answers=True) -> None:
+    def __init__(self, source: str, own_state=None, answers=True, model=MODEL_VERSION) -> None:
         self.incoming: asyncio.Queue = asyncio.Queue()
         self.received: list[dict] = []
         self.state = own_state
         self.answers = answers
         self.closed = False
-        self.say({"type": "hello", "source": source, "state": own_state})
+        self.say({"type": "hello", "source": source, "model": model, "state": own_state})
 
     def say(self, message) -> None:
         self.incoming.put_nowait(json.dumps(message))
@@ -152,7 +155,68 @@ class HandoverTest(unittest.IsolatedAsyncioTestCase):
         await self.join("background")
         hmi = await self.join("hmi", own_state={"coil": 9})
         self.assertEqual(hmi.received, [{"type": "lead", "state": None}])
-        self.assertEqual(self.twin.saved_state, {"coil": 9})
+        self.assertEqual(self.twin.saved.state, {"coil": 9})
+
+    async def test_an_hmi_window_waits_for_the_first_campaign(self) -> None:
+        self.twin.background = asyncio.create_task(asyncio.sleep(60))
+        self.tasks.append(self.twin.background)
+        hmi = await self.join("hmi")
+        self.assertEqual(hmi.received, [])
+        background = await self.join("background")
+        self.assertEqual(background.received, [{"type": "lead", "state": None}])
+        background.state = {"coil": 1}
+        background.say({"type": "state", "state": {"coil": 1}})
+        await asyncio.sleep(0.15)
+        self.assertEqual(hmi.received, [{"type": "lead", "state": {"coil": 1}}])
+
+    async def test_a_page_with_an_older_model_must_reload_first(self) -> None:
+        background = await self.join("background")
+        old_page = await self.join("hmi", own_state={"coil": 9}, model="older")
+        self.assertEqual(old_page.received, [{"type": "reload"}])
+        self.assertTrue(old_page.closed)
+        self.assertIsNone(self.twin.saved.state)
+        self.assertEqual(background.received, [{"type": "lead", "state": None}])
+
+    async def restart_background(self, code: int) -> list:
+        """The states given to a background copy that ends at once, and to the next one."""
+        self.twin.saved.update({"coil": 4})
+        started = []
+
+        class Process:
+            returncode = code
+
+            async def wait(process) -> int:
+                started.append(await self.join("background"))
+                started[-1].leave()
+                await asyncio.sleep(0.02)
+                return code
+
+        with (
+            mock.patch.object(twin_module.asyncio, "create_subprocess_exec", mock.AsyncMock(return_value=Process())),
+            mock.patch.object(twin_module, "RESTART_DELAY_SEC", 0),
+            self.assertLogs("uvicorn.error", "ERROR"),
+        ):
+            self.twin.start()
+            while len(started) < 2:
+                await asyncio.sleep(0.01)
+            self.twin.background.cancel()
+            await asyncio.gather(self.twin.background, return_exceptions=True)
+        return [ws.received[0]["state"] for ws in started[:2]]
+
+    async def test_an_unusable_saved_state_does_not_stop_the_mill(self) -> None:
+        self.assertEqual(await self.restart_background(code=1), [{"coil": 4}, None])
+
+    async def test_an_orderly_or_forced_stop_keeps_the_saved_state(self) -> None:
+        for code in (0, -2, -9):
+            self.assertEqual(await self.restart_background(code), [{"coil": 4}, {"coil": 4}])
+
+    async def test_a_saved_state_that_gives_bad_data_is_dropped(self) -> None:
+        self.twin.saved.update({"coil": 4})
+        with self.assertLogs("uvicorn.error", "ERROR"):
+            background = await self.join("background")
+            background.say({"type": "snapshot", "data": {"time": 1}})
+            await asyncio.sleep(0.02)
+        self.assertIsNone(self.twin.saved.state)
 
     async def test_silent_leader_does_not_block_a_takeover(self) -> None:
         original, twin_module.HANDOVER_TIMEOUT_SEC = twin_module.HANDOVER_TIMEOUT_SEC, 0.05

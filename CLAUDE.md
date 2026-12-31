@@ -18,7 +18,7 @@
 - The HMI in `services/hsm-twin/hmi` is the user's own model with a few recorded changes. Do not change its process behaviour unless asked.
 - Strip thickness comes from roll gap, backup roll eccentricity, strip tension, force and stand stiffness (`FM_GaugeModel` in the HMI copy). Its variation, eccentricity, looper and AGC values are assumptions, not plant data; say so when presenting thickness results.
 - The hub and simulation accept connections from this machine only. Keep it that way, also in Docker (`compose.yaml` uses the host's network, bound to 127.0.0.1).
-- `npm start` runs everything in Docker from a built image: code changes need another `npm start`, which restarts the mill. The `dev:` scripts use the same ports.
+- `npm start` runs everything in Docker from a built image: code changes need another `npm start`. The mill then continues from `services/sim-bridge/data/mill_state.json`, but starts a new campaign when the HMI or `publisher.js` changed. The `dev:` scripts use the same ports.
 
 ## Skills
 

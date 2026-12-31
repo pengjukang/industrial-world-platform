@@ -15,6 +15,7 @@
   const MAX_STEP_SEC = 0.1
   const FAST_FORWARD_STEP_SEC = 0.25
   const isBackground = Boolean(window.HSM_TWIN_BACKGROUND)
+  const model = isBackground ? window.HSM_TWIN_BACKGROUND.model : document.currentScript?.dataset.model
 
   // ---------------------------------------------------------------- coil quality
 
@@ -377,6 +378,9 @@
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
   }
 
+  /** An HMI that nobody has set up yet has no stands, and so no process to show or keep. */
+  const hasProcess = () => FM_Config.stands.length > 0
+
   async function lead(state) {
     leading = true
     showReleased(false)
@@ -421,8 +425,12 @@
       lastT = now
     }
     if (socket?.readyState === WebSocket.OPEN) {
-      for (const coil of CoilQuality.finished.splice(0)) send({ type: 'coil', data: coil })
+      const coils = CoilQuality.finished.splice(0)
+      for (const coil of coils) send({ type: 'coil', data: coil })
+      // The bridge stores this with the coil, so that a restart cannot roll the coil again.
+      if (coils.length) send({ type: 'state', state: save() })
     }
+    if (!hasProcess()) return
     send({ type: 'snapshot', data: snapshot() })
     if (++ticks % SAVE_EVERY_TICKS === 0) send({ type: 'state', state: save() })
     if (isBackground && LineSim.state === 'complete') void prepare()
@@ -433,13 +441,15 @@
     socket.onopen = () => send({
       type: 'hello',
       source: isBackground ? 'background' : 'hmi',
+      model,
       // After a lost connection this page still holds the process, so keep it.
-      state: leading ? save() : null,
+      state: leading && hasProcess() ? save() : null,
     })
     socket.onmessage = ({ data }) => {
       const message = JSON.parse(data)
       if (message.type === 'lead') void lead(message.state)
       else if (message.type === 'release') release()
+      else if (message.type === 'reload') location.reload()
       else if (message.type === 'controls') applyControls(message.patch)
       else if (message.type === 'disturbance') FMControl.applyStep('thickness', message.delta_mm)
     }

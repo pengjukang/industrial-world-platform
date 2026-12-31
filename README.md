@@ -46,7 +46,7 @@ docker compose logs --follow   # see what the services report
 ```
 
 - The services come back by themselves after a crash or a reboot, until you run `npm stop`. Docker itself must start with the machine (`systemctl is-enabled docker`).
-- Run `npm start` again after changing the code or the HMI. The mill then begins a new campaign, as after any restart; finished coils are kept.
+- Run `npm start` again after changing the code or the HMI. The mill continues where it was, unless the HMI or `publisher.js` changed.
 - Worlds, 3D models, screenshots and the coil history stay in this folder, so agents and the Studio keep using the same files.
 - It opens the world `es_hsm_v31`. For another one: `FORGEWORLD_START_WORLD=tcm5_plant npm start`.
 - Stop the `npm run dev:...` terminals first; both use the same ports.
@@ -63,6 +63,7 @@ Open the world `es_hsm_v31` in the Studio. The 3D factory then follows the proce
 - **Mill HMI** in the toolbar opens the HMI beside the 3D factory. It takes over the running process, so both show the same slab. You can also open it on its own at `http://127.0.0.1:4200/hmi`.
 - **Coil Quality** in the toolbar shows thickness, F7 exit temperature and coiling temperature from head to tail of each finished coil, and compares two coils. The limits are the ones the HMI grades coils by. The latest 200 coils are kept in `services/sim-bridge/data/coils.jsonl`, which is not in git; stop the simulation and delete the file to start over.
 - When no HMI is open, a background copy keeps the process running. It uses the HMI's default setup and starts when the first slab leaves the furnace.
+- A restart continues the process, strip in the mill included. The state is saved every 10 seconds, after every coil and at an orderly stop, in `services/sim-bridge/data/mill_state.json`; time does not pass while the simulation is stopped. The state includes the models' constants, so a changed HMI or `publisher.js` starts a new campaign, and HMI windows that are still open reload themselves. To start over yourself, use Reset in the HMI, or stop the simulation and delete the file.
 - To roll another product, press Reset in the HMI, then calculate and apply a schedule in its Setup tab and press Start.
 - To use a newer HMI version, replace the file in `services/hsm-twin/hmi`, carry over these changes if it lacks them (`git log services/hsm-twin/hmi` shows them), and run `npm test`. `publisher.js` reads the HMI's modules by name, so renamed fields need an update there.
 
