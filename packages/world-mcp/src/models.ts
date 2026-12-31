@@ -1,10 +1,11 @@
-/** 3D models uploaded in the Studio, kept in assets/uploads as GLB. */
+/** 3D models and floor drawings uploaded in the Studio, kept in assets/uploads as GLB. */
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { DRAWING_UNITS } from './dxf.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const UPLOADS_DIR =
@@ -15,17 +16,17 @@ const CONVERT_MINUTES = 4
 
 let converting = false
 
-async function convert(source: Buffer, extension: string, up: string): Promise<Buffer> {
-  if (converting) throw new Error('Another CAD file is being converted. Try again when it is done')
+async function convert(source: Buffer, extension: string, option: string) {
+  if (converting) throw new Error('Another file is being converted. Try again when it is done')
   converting = true
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'forgeworld-cad-'))
   try {
     const input = path.join(folder, `model.${extension}`)
     const output = path.join(folder, 'model.glb')
     fs.writeFileSync(input, source)
-    await promisify(execFile)(
+    const { stdout } = await promisify(execFile)(
       process.execPath,
-      ['--max-old-space-size=8192', path.join(HERE, 'convertCad.js'), input, output, up],
+      ['--max-old-space-size=8192', path.join(HERE, 'convertCad.js'), input, output, option],
       { timeout: CONVERT_MINUTES * 60_000, killSignal: 'SIGKILL' }
     ).catch((err) => {
       if (err.killed) throw new Error(`The conversion took more than ${CONVERT_MINUTES} minutes and was stopped`)
@@ -33,7 +34,7 @@ async function convert(source: Buffer, extension: string, up: string): Promise<B
       const known = err.code === 1 && err.stderr && err.stderr.length < 200
       throw new Error(known ? err.stderr : 'The conversion failed. The file may be damaged or too detailed')
     })
-    return fs.readFileSync(output)
+    return { glb: checkGlb(fs.readFileSync(output)), facts: stdout ? JSON.parse(stdout) : undefined }
   } finally {
     converting = false
     fs.rmSync(folder, { recursive: true, force: true })
@@ -65,17 +66,25 @@ function save(stem: string, glb: Buffer): string {
   }
 }
 
-/** Keeps a model from the Studio, converted when it is STEP or IGES. Returns its address there. */
-export async function addModel(fileName: string, data: Buffer, up: string): Promise<{ url: string }> {
+/**
+ * Keeps a model or a floor drawing from the Studio, converted when it is not GLB yet.
+ * Returns its address there, and for a drawing also its size, units and what was left out.
+ */
+export async function addModel(fileName: string, data: Buffer, { up = 'z', units = 'file' }) {
   const [, base, extension] = /^(.*)\.([^.]+)$/.exec(fileName) ?? ['', '', '']
   const type = extension.toLowerCase()
   let glb: Buffer
-  if (['step', 'stp', 'iges', 'igs'].includes(type)) glb = checkGlb(await convert(data, type, up))
+  let facts: object | undefined
+  if (['step', 'stp', 'iges', 'igs'].includes(type)) ({ glb } = await convert(data, type, up))
+  else if (type === 'dxf') {
+    if (!DRAWING_UNITS.includes(units)) throw new Error(`Unknown units "${units}"`)
+    ;({ glb, facts } = await convert(data, type, units))
+  } else if (type === 'dwg') throw new Error('DWG files cannot be read. Save the drawing as DXF in your CAD program')
   else if (type === 'glb') glb = checkGlb(data)
-  else throw new Error('Use a STEP (.step, .stp), IGES (.iges, .igs) or GLB (.glb) file')
+  else throw new Error('Use a STEP (.step, .stp), IGES (.iges, .igs), GLB (.glb) or DXF (.dxf) file')
   const stem = base
     .normalize('NFC')
     .replace(/[^\p{L}\p{N}_-]+/gu, '_')
     .slice(0, 60)
-  return { url: `/uploads/${encodeURIComponent(save(stem || 'model', glb))}` }
+  return { url: `/uploads/${encodeURIComponent(save(stem || 'model', glb))}`, drawing: facts }
 }

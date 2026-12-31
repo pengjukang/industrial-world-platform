@@ -21,7 +21,7 @@
 - `npm start` runs everything in Docker from a built image: code changes need another `npm start`. The mill then continues from `services/sim-bridge/data/mill_state.json`, but starts a new campaign when the HMI or `publisher.js` changed. The `dev:` scripts use the same ports.
 
 - The Studio's agent (`services/agent`) runs every tool that is not in `FREE_TOOLS` only after the person allows it. Add a tool there only if it changes neither a world nor the mill.
-- `assets/uploads` holds the user's uploaded CAD models and stays out of git: this repository is public.
+- `assets/uploads` holds the user's uploaded CAD models and floor drawings, and stays out of git: this repository is public.
 - `services/agent/data/claude_api_key` holds the user's API key. Never read, print or copy it.
 
 ## Skills

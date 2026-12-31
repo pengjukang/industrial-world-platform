@@ -1,4 +1,5 @@
-/** Turns the meshes read from a CAD file into one GLB model. */
+/** Writes what was read from a CAD file or a drawing as one GLB model. */
+import type { Drawing } from './dxf.js'
 
 type Rgb = [number, number, number]
 
@@ -122,7 +123,14 @@ function bounds(positions: Float32Array) {
   return { min, max }
 }
 
-function pack(parts: Part[]): Buffer {
+interface Shape {
+  positions: Float32Array
+  /** Without these the shape is a set of separate lines. */
+  surface?: { normals: Float32Array; indices: Uint32Array }
+  material: object
+}
+
+function pack(shapes: Shape[], extensionsUsed?: string[]): Buffer {
   const chunks: Buffer[] = []
   const bufferViews: object[] = []
   const accessors: object[] = []
@@ -135,16 +143,17 @@ function pack(parts: Part[]): Buffer {
     size += bytes.length
     return accessors.length - 1
   }
-  const primitives = parts.map((p, material) => {
+  const primitives = shapes.map((p, material) => {
     const count = p.positions.length / 3
     const FLOAT = 5126
     const UINT = 5125
+    const POSITION = add(p.positions, { componentType: FLOAT, count, type: 'VEC3', ...bounds(p.positions) }, 34962)
+    if (!p.surface) return { attributes: { POSITION }, mode: 1, material }
+    const { normals, indices } = p.surface
+    const NORMAL = add(normals, { componentType: FLOAT, count, type: 'VEC3' }, 34962)
     return {
-      attributes: {
-        POSITION: add(p.positions, { componentType: FLOAT, count, type: 'VEC3', ...bounds(p.positions) }, 34962),
-        NORMAL: add(p.normals, { componentType: FLOAT, count, type: 'VEC3' }, 34962),
-      },
-      indices: add(p.indices, { componentType: UINT, count: p.indices.length, type: 'SCALAR' }, 34963),
+      attributes: { POSITION, NORMAL },
+      indices: add(indices, { componentType: UINT, count: indices.length, type: 'SCALAR' }, 34963),
       material,
     }
   })
@@ -155,10 +164,8 @@ function pack(parts: Part[]): Buffer {
       scenes: [{ nodes: [0] }],
       nodes: [{ mesh: 0 }],
       meshes: [{ primitives }],
-      materials: parts.map(({ color }) => ({
-        doubleSided: true,
-        pbrMetallicRoughness: { baseColorFactor: [...color, 1], metallicFactor: 0.2, roughnessFactor: 0.6 },
-      })),
+      materials: shapes.map((p) => p.material),
+      extensionsUsed,
       buffers: [{ byteLength: size }],
       bufferViews,
       accessors,
@@ -183,5 +190,36 @@ export function cadToGlb(meshes: CadMesh[], up: 'z' | 'y'): Buffer {
   const parts = meshes.filter((m) => m.index.array.length).flatMap(split)
   if (parts.length === 0) throw new Error('There are no surfaces or solids in this file. If it is an assembly that refers to other files, export it as one file')
   place(parts, up)
-  return pack(join(parts))
+  return pack(
+    join(parts).map(({ color, positions, normals, indices }) => ({
+      positions,
+      surface: { normals, indices },
+      material: {
+        doubleSided: true,
+        pbrMetallicRoughness: { baseColorFactor: [...color, 1], metallicFactor: 0.2, roughnessFactor: 0.6 },
+      },
+    }))
+  )
+}
+
+const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+
+/** The drawing lies flat at height 0. */
+export function drawingToGlb({ lines }: Drawing): Buffer {
+  const unlit = 'KHR_materials_unlit'
+  const shapes = [...lines.values()].map(({ color, points }) => {
+    const positions = new Float32Array((points.length / 2) * 3)
+    for (let i = 0; i < points.length / 2; i++) {
+      positions[i * 3] = points[i * 2]
+      positions[i * 3 + 2] = points[i * 2 + 1]
+    }
+    return {
+      positions,
+      material: {
+        extensions: { [unlit]: {} },
+        pbrMetallicRoughness: { baseColorFactor: [...color.map(linear), 1] },
+      },
+    }
+  })
+  return pack(shapes, [unlit])
 }

@@ -4,10 +4,9 @@ import { Box3, Vector3 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import type { EquipmentNode, Vec3 } from '@forgeworld/schema'
-import { HUB_URL } from '../live/useWorld'
+import { uploadCad } from '../live/upload'
 
 export const MODEL_FILES = '.step,.stp,.iges,.igs,.glb'
-const MAX_MB = 200
 
 export interface ImportedModel {
   name: string
@@ -28,14 +27,8 @@ async function measure(url: string): Promise<Vec3 | null> {
 }
 
 async function upload(file: File, up: 'z' | 'y'): Promise<ImportedModel> {
-  if (file.size > MAX_MB * 1024 * 1024) throw new Error(`The file is larger than ${MAX_MB} MB`)
-  const query = new URLSearchParams({ name: file.name, up })
-  const response = await fetch(`${HUB_URL}/api/models?${query}`, { method: 'POST', body: file }).catch(() => {
-    throw new Error('Could not reach the hub')
-  })
-  const body = await response.json()
-  if (!body.ok) throw new Error(body.error)
-  return { name: file.name.replace(/\.[^.]+$/, ''), url: body.url, size: await measure(body.url) }
+  const { url } = await uploadCad(file, { up })
+  return { name: file.name.replace(/\.[^.]+$/, ''), url, size: await measure(url) }
 }
 
 interface Props {

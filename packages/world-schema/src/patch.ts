@@ -1,4 +1,4 @@
-import type { EquipmentNode, FlowEdge, WorldDocument } from './schema.js'
+import type { EquipmentNode, FloorDrawing, FlowEdge, WorldDocument } from './schema.js'
 
 interface ListPatch<T> {
   upsert: T[]
@@ -13,6 +13,8 @@ export interface WorldPatch {
   worldId: string
   equipment: ListPatch<EquipmentNode>
   flows: ListPatch<FlowEdge>
+  /** Left out when it did not change; null when it was removed. */
+  drawing?: FloorDrawing | null
 }
 
 function diffList<T extends { id: string }>(prev: T[], next: T[]): ListPatch<T> {
@@ -43,11 +45,12 @@ export function diffWorld(prev: WorldDocument, next: WorldDocument): WorldPatch 
     worldId: next.id,
     equipment: diffList(prev.equipment, next.equipment),
     flows: diffList(prev.flows, next.flows),
+    ...(prev.drawing !== next.drawing && { drawing: next.drawing ?? null }),
   }
 }
 
-export function isEmptyPatch({ equipment, flows }: WorldPatch): boolean {
-  return [equipment, flows].every((p) => !p.upsert.length && !p.remove.length)
+export function isEmptyPatch({ equipment, flows, drawing }: WorldPatch): boolean {
+  return drawing === undefined && [equipment, flows].every((p) => !p.upsert.length && !p.remove.length)
 }
 
 export function applyWorldPatch(world: WorldDocument, patch: WorldPatch): WorldDocument {
@@ -58,5 +61,6 @@ export function applyWorldPatch(world: WorldDocument, patch: WorldPatch): WorldD
     ...world,
     equipment: applyList(world.equipment, patch.equipment),
     flows: applyList(world.flows, patch.flows),
+    drawing: patch.drawing === undefined ? world.drawing : (patch.drawing ?? undefined),
   }
 }

@@ -240,6 +240,34 @@ body,
   overflow-wrap: anywhere;
 }
 
+.floor-drawing {
+  display: grid;
+  gap: 8px;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.floor-drawing .card-title {
+  margin: 0;
+}
+
+.floor-fields {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.floor-fields span {
+  display: block;
+  color: var(--muted);
+}
+
+.floor-fields input {
+  width: 100%;
+}
+
+.floor-fields input,
+.floor-drawing select,
 .model-import select {
   padding: 4px 6px;
   border-radius: 6px;

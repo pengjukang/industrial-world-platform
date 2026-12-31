@@ -199,3 +199,17 @@ test('building containment follows the building rotation', () => {
   assert.deepEqual(issues(0), ['OUTSIDE_BUILDING'])
   assert.deepEqual(issues(Math.PI / 2), [])
 })
+
+test('a floor drawing can be added, moved and removed without touching other edits', () => {
+  const base = WorldDocumentSchema.parse({ id: 'w', name: 'W' })
+  assert.equal(base.drawing, undefined)
+  const drawing = { name: 'hall.dxf', url: '/uploads/hall.glb', position: [1, 2] as [number, number], rotationY: 0 }
+  const added = { ...base, drawing }
+  assert.deepEqual(applyWorldPatch(base, diffWorld(base, added)).drawing, drawing)
+  // An edit of something else must not bring back an old drawing.
+  assert.equal('drawing' in diffWorld(base, { ...base, equipment: [] }), false)
+  // As sent over the wire, where a missing value and null are different things.
+  const removal = JSON.parse(JSON.stringify(diffWorld(added, base)))
+  assert.equal(isEmptyPatch(removal), false)
+  assert.equal(applyWorldPatch(added, removal).drawing, undefined)
+})

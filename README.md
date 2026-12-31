@@ -68,11 +68,22 @@ docker compose logs --follow   # see what the services report
 
 The conversion uses [occt-import-js](https://github.com/kovacsv/occt-import-js) (Open CASCADE, LGPL 2.1) and runs on this machine.
 
+## Floor drawings
+
+**Import DXF** in the **Floor Drawing** card shows a 2D layout drawing on the floor, so you can place machines on it. DWG files must be saved as DXF (ASCII) first.
+
+- The size comes from the units in the file. If the size shown after the import is wrong, or the file names no units, choose them and import it again.
+- The middle of the drawing starts at the middle of the plant. To line it up, click **Align**, then a point on the drawing, then the place where that point belongs. **Plan View** is the easiest view for this. You can also type the position and turn it.
+- Layers that are off or frozen are not shown. To hide something, turn its layer off in your CAD program before saving. Hatches, images and external references are left out, and the card names what it could not show.
+- Text uses a plain font without Chinese characters; those appear as empty boxes. A drawing with more than 3 million lines loses its text first, and is refused if that is not enough.
+- The drawing's position is saved with the plant and can be undone. The lines are kept in `assets/uploads`, like CAD models. A replaced drawing keeps the position of its middle, so check it again when the outline has changed.
+- The drawing is not part of **Export 3D Plant**.
+
 ## Exporting the plant
 
 **Export 3D Plant** in the toolbar saves everything in the 3D view as one GLB file, for Blender and other programs that read glTF 2.0. It is a still copy of this moment: buildings, machines, imported models, and the steel and water in the mill. Machines keep their names, and sizes are in metres.
 
-Labels, status lights, selection boxes, the floor grid and the heat colours of the Thermal and Tension views are left out. Lights are too, so add your own. The file cannot be loaded back as a plant; **Export World JSON** saves the layout itself.
+Labels, status lights, selection boxes, the floor grid, the floor drawing and the heat colours of the Thermal and Tension views are left out. Lights are too, so add your own. The file cannot be loaded back as a plant; **Export World JSON** saves the layout itself.
 
 ## Agent in the Studio
 

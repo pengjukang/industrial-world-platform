@@ -410,9 +410,9 @@ function readGlb(url: string) {
   }
 }
 
-function upload(name: string, body: Buffer, up = 'z'): Promise<{ status: number; body: any }> {
+function upload(name: string, body: Buffer, options: Record<string, string> = {}): Promise<{ status: number; body: any }> {
   return new Promise((resolve, reject) => {
-    const query = new URLSearchParams({ name, up })
+    const query = new URLSearchParams({ name, ...options })
     const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: `/api/models?${query}` }, (res) => {
       let text = ''
       res.on('data', (c) => (text += c))
@@ -436,7 +436,7 @@ test('a STEP assembly becomes a model in metres that stands on the floor', async
 
   // The same file again is the same model. Another one never replaces it.
   assert.equal((await upload('Mill frame.STEP', sample('frame.step'))).body.url, body.url)
-  const yUp = (await upload('Mill frame.STEP', sample('frame.step'), 'y')).body.url
+  const yUp = (await upload('Mill frame.STEP', sample('frame.step'), { up: 'y' })).body.url
   assert.equal(yUp, '/uploads/Mill_frame-2.glb')
   assert.deepEqual(readGlb(yUp).max, [1, 1, 1])
   assert.deepEqual(readGlb(body.url).max, [1, 2, 0.5])
@@ -464,4 +464,52 @@ test('files that are not models are refused and leave nothing behind', async () 
   }
   assert.deepEqual(fs.readdirSync(uploadsDir).sort(), before)
   assert.equal((await request('POST', '/api/models?name=a.glb', undefined, { Origin: 'https://evil.example' })).status, 403)
+})
+
+test('a DXF drawing becomes lines on the floor, in metres', async () => {
+  // Drawn in mm, 350 km from the origin: a 40 x 20 m hall, machines in nested and mirrored blocks,
+  // curves, text and a dimension 2 m below the hall. Layers that are off or frozen reach 500 m out.
+  const { body } = await upload('Hall 1.dxf', sample('hall.dxf'))
+  assert.equal(body.url, '/uploads/Hall_1.glb')
+  assert.equal(body.drawing.units, 'mm')
+  assert.deepEqual(body.drawing.skipped, {})
+  assert.equal(body.drawing.unreadableTexts, 0)
+  const [width, depth] = body.drawing.size
+  assert.ok(Math.abs(width - 40.5) < 0.1 && Math.abs(depth - 22.25) < 0.1, `${width} x ${depth}`)
+  const { min, max } = readGlb(body.url)
+  assert.ok(Math.abs(max[0] - width / 2) < 0.002 && Math.abs(min[0] + width / 2) < 0.002)
+  assert.equal(max[1], 0)
+})
+
+const dxf = (...rows: (string | number)[]) =>
+  Buffer.from([0, 'SECTION', 2, 'ENTITIES', ...rows, 0, 'ENDSEC', 0, 'EOF'].join('\r\n'))
+
+test('drawings without units ask for them, and other files are refused', async () => {
+  const line = dxf(0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 3, 21, 4)
+  const unknown = await upload('line.dxf', line)
+  assert.equal(unknown.status, 422)
+  assert.match(unknown.body.error, /does not say which units/)
+  assert.deepEqual((await upload('line.dxf', line, { units: 'm' })).body.drawing.size, [3, 4])
+  for (const [name, data, reason] of [
+    ['a.dxf', Buffer.from('not a drawing'), /not a DXF/],
+    ['b.dxf', dxf(), /no visible lines/],
+    ['c.dwg', Buffer.from('AC1032'), /Save the drawing as DXF/],
+  ] as const) {
+    assert.match((await upload(name, data, { units: 'm' })).body.error, reason)
+  }
+})
+
+test('parts of a drawing point the right way', async () => {
+  const at = async (...rows: (string | number)[]) => {
+    const { body } = await upload('part.dxf', dxf(...rows), { units: 'm' })
+    return body.drawing.size.map((v: number) => Number(v.toFixed(1)))
+  }
+  // A quarter circle, over the 0 degree line and with the long way round.
+  assert.deepEqual(await at(0, 'ARC', 10, 0, 20, 0, 40, 10, 50, 315, 51, 45), [2.9, 14.1])
+  assert.deepEqual(await at(0, 'ARC', 10, 0, 20, 0, 40, 10, 50, 45, 51, 315), [17.1, 20])
+  // A polyline side with bulge 1 is half a circle.
+  assert.deepEqual(await at(0, 'LWPOLYLINE', 70, 0, 10, 0, 20, 0, 42, 1, 10, 10, 20, 0), [10, 5])
+  // An old polyline keeps its points in entities of their own.
+  const vertex = (x: number, y: number) => [0, 'VERTEX', 10, x, 20, y]
+  assert.deepEqual(await at(0, 'POLYLINE', 66, 1, 70, 1, ...vertex(0, 0), ...vertex(6, 0), ...vertex(6, 2), 0, 'SEQEND'), [6, 2])
 })

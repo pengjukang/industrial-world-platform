@@ -144,6 +144,16 @@ export const TelemetryBindingSchema = z.object({
 })
 export type TelemetryBinding = z.infer<typeof TelemetryBindingSchema>
 
+/** A layout drawing on the floor, converted from DXF to a GLB of lines in metres. */
+export const FloorDrawingSchema = z.object({
+  name: z.string(),
+  url: z.string(),
+  /** Where the middle of the drawing lies: x and z in metres. */
+  position: z.tuple([z.number(), z.number()]).default([0, 0]),
+  rotationY: z.number().default(0),
+})
+export type FloorDrawing = z.infer<typeof FloorDrawingSchema>
+
 export const WorldDocumentSchema = z.object({
   version: z.literal('1.0').default('1.0'),
   id: z.string().min(1),
@@ -158,6 +168,7 @@ export const WorldDocumentSchema = z.object({
       fogFar: z.number().default(135),
     })
     .prefault({}),
+  drawing: FloorDrawingSchema.optional(),
   buildings: z.array(BuildingBaySchema).default([]),
   equipment: z.array(EquipmentNodeSchema).default([]),
   flows: z.array(FlowEdgeSchema).default([]),

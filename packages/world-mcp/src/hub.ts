@@ -179,13 +179,13 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     return
   }
 
-  // The body is the file itself: /api/models?name=stand.step&up=z
+  // The body is the file itself: /api/models?name=stand.step&up=z or ?name=hall.dxf&units=mm
   if (req.method === 'POST' && req.url?.startsWith('/api/models?')) {
     const query = new URL(req.url, HUB_URL).searchParams
     const data = await readBytes(req, MAX_MODEL_BYTES)
     try {
-      const { url } = await addModel(query.get('name') ?? '', data, query.get('up') ?? 'z')
-      sendJson(res, 200, { ok: true, url })
+      const { name = '', ...options } = Object.fromEntries(query)
+      sendJson(res, 200, { ok: true, ...(await addModel(name, data, options)) })
     } catch (err) {
       sendJson(res, 422, { ok: false, error: (err as Error).message })
     }

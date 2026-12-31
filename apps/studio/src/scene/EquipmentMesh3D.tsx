@@ -24,7 +24,7 @@ interface EquipmentMesh3DProps {
 }
 
 /** Shows the fallback when a model is missing or broken, instead of losing the whole page. */
-class GlbErrorBoundary extends Component<
+export class GlbErrorBoundary extends Component<
   { fallback: ReactNode; children: ReactNode },
   { failed: boolean }
 > {

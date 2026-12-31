@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import {
   Environment,
@@ -18,6 +18,7 @@ import type {
 } from '@forgeworld/schema'
 import { BuildingBay3D } from './BuildingBay3D'
 import { EquipmentMesh3D } from './EquipmentMesh3D'
+import { FloorDrawing3D, FloorPicker } from './FloorDrawing3D'
 import { FlowEdge3D, type StudioViewMode } from './FlowEdge3D'
 import { useIsTwin } from '../live/telemetryStore'
 import { LabelLayout } from './LabelLayout'
@@ -39,6 +40,9 @@ interface WorldSceneProps {
   running: boolean
   showLabels: boolean
   showBounds: boolean
+  showDrawing: boolean
+  /** When set, the next click picks a point on the floor instead of selecting a machine. */
+  onPickFloor: ((x: number, z: number) => void) | null
   /** Scales every light; 1 is normal. */
   brightness: number
   onSelect: (id: string | null) => void
@@ -68,10 +72,14 @@ export const WorldScene = memo(function WorldScene({
   running,
   showLabels,
   showBounds,
+  showDrawing,
+  onPickFloor,
   brightness,
-  onSelect,
+  onSelect: select,
   onTransformEquipment,
 }: WorldSceneProps) {
+  const picking = Boolean(onPickFloor)
+  const onSelect = useCallback((id: string | null) => void (picking || select(id)), [picking, select])
   const orbitRef = useRef<OrbitControlsImpl>(null)
   const { camera, scene, gl } = useThree()
   const isTwin = useIsTwin()
@@ -204,6 +212,9 @@ export const WorldScene = memo(function WorldScene({
         fadeDistance={85}
         fadeStrength={1.5}
       />
+
+      {showDrawing && world.drawing && <FloorDrawing3D drawing={world.drawing} />}
+      {onPickFloor && <FloorPicker onPick={onPickFloor} />}
 
       {/* Everything in here is part of the exported plant */}
       <group name={PLANT}>

@@ -40,6 +40,7 @@ import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import { PLANT, plantToGlb } from './scene/plantExport'
 import type { StudioViewMode } from './scene/FlowEdge3D'
 import { MODEL_FILES, ModelImport, type ImportedModel } from './components/ModelImport'
+import { FloorDrawingCard, type PickFloor } from './components/FloorDrawingCard'
 import { AgentPanel } from './components/AgentPanel'
 import { CoilQuality } from './components/CoilQuality'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
@@ -326,6 +327,13 @@ export default function App() {
       new Blob([JSON.stringify(world, null, 2)], { type: 'application/json' })
     )
 
+  const [showDrawing, setShowDrawing] = useState(true)
+  const [floorPick, setFloorPick] = useState<Parameters<PickFloor>[0]>(null)
+  const pickFloor = useCallback<PickFloor>((onPick) => {
+    if (onPick) setSelectedId(null)
+    setFloorPick(() => onPick)
+  }, [])
+
   const [exporting, setExporting] = useState(false)
   const handleExportPlant = async () => {
     setExporting(true)
@@ -365,6 +373,8 @@ export default function App() {
             running={running}
             showLabels={showLabels}
             showBounds={showBounds}
+            showDrawing={showDrawing}
+            onPickFloor={floorPick}
             brightness={brightness}
             onSelect={setSelectedId}
             onTransformEquipment={handleTransformEquipment}
@@ -646,6 +656,14 @@ export default function App() {
               ))}
             </div>
           </section>
+
+          <FloorDrawingCard
+            world={world}
+            shown={showDrawing}
+            onShow={setShowDrawing}
+            onChange={(drawing) => updateWorld((prev) => ({ ...prev, drawing }))}
+            pickFloor={pickFloor}
+          />
 
           <section className="card">
             <div className="card-title">
