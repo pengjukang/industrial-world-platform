@@ -9,6 +9,7 @@ import twin as twin_module
 from twin import LAYOUTS, TWIN_DIR, HsmTwin, build_frame, hmi_page
 
 SAMPLE = json.loads((TWIN_DIR / "snapshot.sample.json").read_text())
+COIL = json.loads((TWIN_DIR / "coil.sample.json").read_text())
 
 
 class FrameTest(unittest.TestCase):
@@ -136,6 +137,16 @@ class HandoverTest(unittest.IsolatedAsyncioTestCase):
         hmi.say({"type": "snapshot", "data": SAMPLE})
         await asyncio.wait_for(self.twin.wait(), 1)
         self.assertEqual(self.twin.step(0)["time_sec"], SAMPLE["time"])
+
+    async def test_finished_coils_enter_the_history_once(self) -> None:
+        background = await self.join("background")
+        self.assertIsNone(self.twin.step(0)["latest_coil"])
+        background.say({"type": "coil", "data": COIL})
+        background.say({"type": "coil", "data": COIL})
+        await asyncio.sleep(0.02)
+        self.assertEqual(len(self.twin.history.coils), 1)
+        self.assertEqual(self.twin.step(0)["latest_coil"], self.twin.history.latest)
+        self.assertFalse(background.closed)
 
     async def test_reconnecting_hmi_keeps_its_own_process(self) -> None:
         await self.join("background")

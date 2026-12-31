@@ -174,3 +174,49 @@ test('coiling temperature follows the whole strip, not only its head', async () 
   assert.ok(w.eval('ROT.ctCount * ROT.pieceLength / ROT.stripLength') > 0.99)
   w.close()
 })
+
+test('each coil records its thickness and temperatures from head to tail', async () => {
+  const first = await open()
+  await startLine(first)
+  until(first, 'Coiler.lengthWound > 100')
+
+  // The recording continues when another copy takes over halfway.
+  const w = await open()
+  w.HANDOVER = first.eval('JSON.stringify(HSMTwin.save())')
+  w.eval('HSMTwin.restore(JSON.parse(HANDOVER))')
+  w.eval('FMControl.applyStep("thickness", 0.3)')
+  until(w, 'HSMTwin.coils.finished.length === 1')
+  const [coil] = JSON.parse(w.eval('JSON.stringify(HSMTwin.coils.finished)'))
+  if (process.env.UPDATE_SAMPLE) {
+    await writeFile(new URL('./coil.sample.json', import.meta.url), JSON.stringify(coil) + '\n')
+  }
+
+  const { thickness_mm, fdt_c, ct_c } = coil.profile
+  assert.equal(thickness_mm.length, Math.floor(coil.length_m / coil.spacing_m) + 1)
+  assert.equal(fdt_c.length, thickness_mm.length)
+  assert.ok(ct_c.length >= thickness_mm.length - 1)
+  for (const [values, target, range] of [[thickness_mm, coil.targets.thickness_mm, 0.4],
+    [fdt_c, coil.targets.fdt_c, 60], [ct_c, coil.targets.ct_c, 60]]) {
+    assert.ok(values.every((v) => v === null || Math.abs(v - target) < range), `${values}`)
+  }
+  // F7 readings end where the tail leaves F7; nothing is made up after that.
+  for (const values of [thickness_mm, fdt_c]) {
+    const end = values.indexOf(null)
+    assert.ok(end > values.length * 0.9)
+    assert.ok(values.slice(end).every((v) => v === null))
+    assert.notEqual(values[end - 1], values[end - 8])
+  }
+  assert.ok(!ct_c.includes(null))
+  // The recorded coiling temperatures are the ones the model averages for the coil.
+  const mean = ct_c.reduce((a, b) => a + b, 0) / ct_c.length
+  assert.ok(Math.abs(mean - w.eval('Coiler.completedCoils[0].ct')) < 0.01)
+  assert.equal(coil.coil, 1)
+
+  // The next strip starts a record of its own.
+  until(w, 'HSMTwin.coils.finished.length === 2')
+  const second = JSON.parse(w.eval('JSON.stringify(HSMTwin.coils.finished[1])'))
+  assert.equal(second.coil, 2)
+  assert.ok(second.profile.ct_c.every((v) => v !== null))
+  first.close()
+  w.close()
+})

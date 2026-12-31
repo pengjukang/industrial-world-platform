@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Box,
   Camera,
+  ChartLine,
   CheckCircle2,
   Download,
   Eye,
@@ -35,6 +36,7 @@ import {
 } from '@forgeworld/schema'
 import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import type { StudioViewMode } from './scene/FlowEdge3D'
+import { CoilQuality } from './components/CoilQuality'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
 import { HMI_URL, useSimulation } from './live/useSimulation'
@@ -70,9 +72,9 @@ export default function App() {
   const [showBounds, setShowBounds] = useState(false)
   const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [showHmi, setShowHmi] = useState(false)
+  const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | null>(null)
   const isTwin = useIsTwin()
-  const hmiOpen = showHmi && isTwin
+  const openPanel = isTwin ? sidePanel : null
   const glbInputRef = useRef<HTMLInputElement | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
   const canvasStateRef = useRef<RootState | null>(null)
@@ -280,7 +282,7 @@ export default function App() {
   }, [world])
 
   return (
-    <div className={`studio-shell ${hmiOpen ? 'with-hmi' : ''}`}>
+    <div className={`studio-shell ${openPanel ? 'with-side-panel' : ''}`}>
       <div className="studio-canvas">
         <Canvas
           shadows
@@ -395,14 +397,24 @@ export default function App() {
               {running ? 'Pause' : 'Play'}
             </button>
             {isTwin && (
-              <button
-                type="button"
-                className={`btn ${hmiOpen ? 'active' : ''}`}
-                onClick={() => setShowHmi((v) => !v)}
-                title="Open the mill HMI beside the 3D factory. Both show the same process"
-              >
-                <MonitorCog size={14} /> Mill HMI
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={`btn ${openPanel === 'hmi' ? 'active' : ''}`}
+                  onClick={() => setSidePanel((p) => (p === 'hmi' ? null : 'hmi'))}
+                  title="Open the mill HMI beside the 3D factory. Both show the same process"
+                >
+                  <MonitorCog size={14} /> Mill HMI
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${openPanel === 'coils' ? 'active' : ''}`}
+                  onClick={() => setSidePanel((p) => (p === 'coils' ? null : 'coils'))}
+                  title="Thickness and temperatures along each finished coil"
+                >
+                  <ChartLine size={14} /> Coil Quality
+                </button>
+              </>
             )}
             <div className="segmented" role="group" aria-label="3D overlay mode">
               {VIEW_MODES.map((m) => (
@@ -601,7 +613,8 @@ export default function App() {
         />
       </div>
 
-      {hmiOpen && <iframe className="hmi-panel" src={HMI_URL} title="Hot strip mill HMI" />}
+      {openPanel === 'hmi' && <iframe className="side-panel" src={HMI_URL} title="Hot strip mill HMI" />}
+      {openPanel === 'coils' && <CoilQuality onClose={() => setSidePanel(null)} />}
     </div>
   )
 }

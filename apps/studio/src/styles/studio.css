@@ -533,14 +533,14 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* The HMI beside the 3D factory: both stay fully usable. */
-.with-hmi .studio-canvas,
-.with-hmi .studio-hud {
+/* The HMI or the coil history beside the 3D factory: both sides stay fully usable. */
+.with-side-panel .studio-canvas,
+.with-side-panel .studio-hud {
   right: 50%;
   width: 50%;
 }
 
-.hmi-panel {
+.side-panel {
   position: absolute;
   inset: 0 0 0 50%;
   width: 50%;
@@ -548,4 +548,218 @@ body,
   border: 0;
   border-left: 1px solid var(--border);
   background: #0f0f1a;
+}
+
+/* Coil quality history, beside the 3D factory. */
+.coil-panel {
+  --series-own: #338ced;
+  --series-other: #e76624;
+  --outside: #dc3c3d;
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: #0f172a;
+  font-size: 0.75rem;
+}
+
+.coil-panel header,
+.coil-filters,
+.coil-legend,
+.coil-chart figcaption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.coil-panel header {
+  justify-content: space-between;
+}
+
+.coil-panel h2 {
+  font-size: 0.96rem;
+}
+
+.coil-panel h3 {
+  margin: 16px 0 4px;
+  font-size: 0.8rem;
+}
+
+.coil-filters {
+  margin: 10px 0;
+}
+
+.coil-filters select {
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #1e293b;
+  color: var(--text);
+}
+
+.coil-legend {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.coil-legend .at {
+  margin-left: auto;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.coil-legend i,
+.coil-chart i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 14px;
+  height: 2px;
+}
+
+.line-key.own {
+  background: var(--series-own);
+}
+
+.line-key.other {
+  background: var(--series-other);
+}
+
+.coil-legend .tolerance-key {
+  height: 10px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.coil-legend .outside-key {
+  height: 4px;
+  background: var(--outside);
+}
+
+.coil-chart {
+  margin-top: 8px;
+}
+
+.coil-chart figcaption {
+  min-height: 1.4em;
+  gap: 2px 8px;
+}
+
+.coil-chart figcaption span {
+  color: var(--muted);
+}
+
+.coil-chart output {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.coil-chart svg,
+.coil-axis {
+  display: block;
+}
+
+.coil-chart svg:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+.coil-chart text,
+.coil-axis text {
+  fill: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coil-chart .tolerance {
+  fill: rgba(148, 163, 184, 0.1);
+}
+
+.coil-chart .grid {
+  stroke: rgba(148, 163, 184, 0.22);
+}
+
+.coil-chart .series {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.coil-chart .series.own {
+  stroke: var(--series-own);
+}
+
+.coil-chart .series.other {
+  stroke: var(--series-other);
+}
+
+.coil-chart .outside {
+  fill: var(--outside);
+}
+
+.coil-chart .crosshair {
+  stroke: var(--text);
+  opacity: 0.6;
+}
+
+.coil-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.coil-panel th,
+.coil-panel td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.coil-panel th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.coil-results {
+  margin-top: 8px;
+}
+
+.coil-readings {
+  margin-top: 8px;
+}
+
+.coil-readings summary {
+  cursor: pointer;
+}
+
+.coil-readings > div {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.coil-list tr.selected {
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.coil-list button {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.coil-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coil-quality.good svg {
+  color: #0aac23;
+}
+
+.coil-quality.marginal svg {
+  color: #fbb315;
+}
+
+.coil-quality.reject svg {
+  color: var(--outside);
 }

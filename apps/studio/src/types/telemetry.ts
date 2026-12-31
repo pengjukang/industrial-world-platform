@@ -115,6 +115,8 @@ export interface TelemetryFrame {
   alarms: TelemetryAlarm[]
   /** Which copy of the mill HMI is running the process. */
   source?: 'hmi' | 'background' | null
+  /** Changes when a coil joins the quality history. */
+  latest_coil?: string | null
   process?: MillProcess
 }
 

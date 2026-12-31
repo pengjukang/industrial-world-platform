@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import WebSocket, WebSocketDisconnect
 
 from adapter import SimulationAdapter
+from coils import CoilHistory
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -181,7 +182,8 @@ class HsmTwin(SimulationAdapter):
     name = "es_hsm_v31"
     world_ids = tuple(LAYOUTS)
 
-    def __init__(self) -> None:
+    def __init__(self, history: CoilHistory | None = None) -> None:
+        self.history = history or CoilHistory()
         self.world_id = self.world_ids[0]
         self.port = 4200
         self.faults: set[str] = set()
@@ -212,6 +214,7 @@ class HsmTwin(SimulationAdapter):
             "adapter": self.name,
             "world_ids": list(self.world_ids),
             "source": self.sources.get(self.leader) if self.leader else None,
+            "latest_coil": self.history.latest,
         }
         if self.snapshot is None or time.monotonic() - self.snapshot_at > STALE_AFTER_SEC:
             waiting = self.problem or "Starting the mill simulation…"
@@ -321,6 +324,8 @@ class HsmTwin(SimulationAdapter):
                 elif message["type"] == "state":
                     self.saved_state = message["state"]
                     self._state_received.set()
+                elif message["type"] == "coil":
+                    self.history.add(message["data"])
                 elif message["type"] == "snapshot":
                     build_frame(message["data"], self.world_id)  # reject anything unusable
                     self.snapshot, self.snapshot_at = message["data"], time.monotonic()

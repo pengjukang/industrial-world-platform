@@ -16,12 +16,76 @@
   const FAST_FORWARD_STEP_SEC = 0.25
   const isBackground = Boolean(window.HSM_TWIN_BACKGROUND)
 
+  // ---------------------------------------------------------------- coil quality
+
+  /**
+   * Thickness and temperatures along each strip, read from the models without changing
+   * them. ROT follows the strip in short pieces, so each piece gets the values it had when
+   * it left F7 and the coiling temperature it had when it reached the coiler.
+   */
+  const CoilQuality = { strips: {}, finished: [] }
+
+  const updateROT = ROT.update
+  ROT.update = function (...args) {
+    const id = this.current?.id
+    const before = this.state === 'cooling' && id !== undefined ? [...this.pieces] : null
+    const result = updateROT.apply(this, args)
+    if (!before) return result
+
+    if (before.length === 1 && before[0].s === 0 && before[0].bank === 0) {
+      CoilQuality.strips[id] = { spacing_m: this.pieceLength, thickness_mm: [], fdt_c: [], ct_c: [] }
+    }
+    const strip = CoilQuality.strips[id]
+    if (!strip) return result // its head passed before recording began
+    const left = new Set(this.pieces)
+    // In the model the tail leaves F7 about 5 % before the calculated length has come out.
+    // F7 rolls nothing then, so those readings stay empty instead of repeating the last one.
+    const inF7 = FinishingMill.isRollingStrip(this.current) && FinishingMill.activeStands[6]
+    for (const piece of [...before, ...this.pieces]) {
+      const i = Math.round(piece.s / strip.spacing_m)
+      if (i in strip.fdt_c) continue
+      strip.thickness_mm[i] = inF7 ? round(FinishingMill.current.thickness, 4) : null
+      strip.fdt_c[i] = inF7 ? round(this.entryTemp, 2) : null
+    }
+    for (const piece of before) {
+      if (!left.has(piece)) strip.ct_c[Math.round(piece.s / strip.spacing_m)] = round(piece.temp, 2)
+    }
+    return result
+  }
+
+  const updateCoiler = Coiler.update
+  Coiler.update = function (...args) {
+    const id = this.current?.id
+    const coil = updateCoiler.apply(this, args)
+    const strip = CoilQuality.strips[id]
+    if (coil && strip) {
+      CoilQuality.finished.push({
+        coil: coil.id,
+        finished_at: coil.timestamp,
+        grade: coil.material,
+        width_mm: round(coil.width),
+        length_m: round(coil.length / 1000),
+        weight_t: round(coil.weight, 2),
+        targets: {
+          thickness_mm: LineSim.config.targetThickness,
+          fdt_c: FinishingMill.targetFDT ?? LineSim.config.targetFDT,
+          ct_c: ROT.effectiveTargetCT ?? ROT.targetCT,
+        },
+        spacing_m: strip.spacing_m,
+        profile: { thickness_mm: strip.thickness_mm, fdt_c: strip.fdt_c, ct_c: strip.ct_c },
+      })
+      delete CoilQuality.strips[id]
+    }
+    return coil
+  }
+
   // ---------------------------------------------------------------- saved state
 
   const MODULES = {
     FM_Config, FM_Controls, ScheduleOptimizer, ROT_CONSTANTS, ISC_CoolingModel,
     AdvancedPhysics, AdvancedControls, Analytics, Operations, Furnace, Descaler,
     RoughingMill, SecondaryDescaler, Coilbox, FinishingMill, ROT, Coiler, FMControl, LineSim,
+    CoilQuality,
   }
 
   const isPlain = (v) =>
@@ -356,6 +420,9 @@
       advance(elapsed * Number($('simSpeed').value))
       lastT = now
     }
+    if (socket?.readyState === WebSocket.OPEN) {
+      for (const coil of CoilQuality.finished.splice(0)) send({ type: 'coil', data: coil })
+    }
     send({ type: 'snapshot', data: snapshot() })
     if (++ticks % SAVE_EVERY_TICKS === 0) send({ type: 'state', state: save() })
     if (isBackground && LineSim.state === 'complete') void prepare()
@@ -405,7 +472,7 @@
     new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))).onmessage = tick
   }
 
-  window.HSMTwin = { snapshot, save, restore, advance }
+  window.HSMTwin = { snapshot, save, restore, advance, coils: CoilQuality }
   const noteDrawing = () => {
     lastDrawn = performance.now()
     requestAnimationFrame(noteDrawing)

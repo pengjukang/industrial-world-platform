@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -20,6 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from adapter import SimulationAdapter, Tcm5PlantAdapter
+from coils import CoilHistory
 from twin import TWIN_DIR, HsmTwin, hmi_page
 
 logger = logging.getLogger("uvicorn.error")
@@ -27,7 +29,8 @@ logger = logging.getLogger("uvicorn.error")
 # The hub also opens the TCM-5 world by default, so start on its simulation.
 ADAPTERS = {cls.name: cls for cls in (Tcm5PlantAdapter, HsmTwin)}
 sim: SimulationAdapter = Tcm5PlantAdapter()
-twin = HsmTwin()  # one for the whole run, because the HMI copies connect to it
+# One for the whole run, because the HMI copies connect to it.
+twin = HsmTwin(CoilHistory(Path(__file__).parent / "data" / "coils.jsonl"))
 clients: set[WebSocket] = set()
 
 
@@ -246,6 +249,21 @@ async def ws_telemetry(ws: WebSocket) -> None:
         pass
     finally:
         clients.discard(ws)
+
+
+@app.get("/api/coils")
+def list_coils() -> list[dict[str, Any]]:
+    """The finished coils of the hot strip mill, newest first."""
+    return twin.history.summaries()
+
+
+@app.get("/api/coils/{key}")
+def get_coil(key: str) -> dict[str, Any]:
+    """One coil with its thickness and temperatures from head to tail."""
+    coil = twin.history.coils.get(key)
+    if coil is None:
+        raise HTTPException(404, f"No coil '{key}' in the history")
+    return coil
 
 
 @app.get("/hmi")
