@@ -35,3 +35,13 @@ test('material only ever moves downstream as its position grows', () => {
 test('other plants have no mill layout', () => {
   assert.equal(millLayout(world('tcm5_plant'), 5.5), null)
 })
+
+test('the line runs through the machines in the order of the model', () => {
+  const w = world('es_hsm_v31')
+  const layout = millLayout(w, 5.5)!
+  const order = ['hsm_furnace_1', 'hsm_descaler', 'hsm_rougher_rm', 'hsm_scale_breaker', 'hsm_coilbox', 'hsm_f1']
+  const xs = order.map((id) => x(w, id))
+  assert.deepEqual(xs, [...xs].sort((a, b) => a - b))
+  assert.equal(layout.xCoilbox, x(w, 'hsm_coilbox'))
+  assert.deepEqual(layout.descalers, [x(w, 'hsm_descaler'), x(w, 'hsm_scale_breaker')])
+})

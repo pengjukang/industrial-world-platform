@@ -48,6 +48,8 @@ const SPAWN_ARCHETYPES: { type: EquipmentArchetype; label: string }[] = [
   { type: 'mill_stand_6hi', label: '6-Hi Mill Stand' },
   { type: 'coiler', label: 'Coiler / Reel' },
   { type: 'furnace', label: 'Furnace' },
+  { type: 'descaler', label: 'Descaler' },
+  { type: 'coilbox', label: 'Coilbox' },
   { type: 'crop_shear', label: 'Crop Shear' },
   { type: 'laminar_cooling', label: 'Laminar Cooling' },
   { type: 'conveyor', label: 'Conveyor' },

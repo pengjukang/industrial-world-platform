@@ -24,6 +24,17 @@ class FrameTest(unittest.TestCase):
         # Nothing is coiling yet, so no coil temperature is claimed.
         self.assertNotIn("temp_c", frame["equipment"]["hsm_coiler_1"])
 
+    def test_descalers_and_coilbox_show_a_temperature_only_while_they_hold_steel(self) -> None:
+        snap = copy.deepcopy(SAMPLE)
+        machines = {"descaler": "hsm_descaler", "bar_descaler": "hsm_scale_breaker", "coilbox": "hsm_coilbox"}
+        for stage in machines:
+            snap[stage] = None
+        idle = build_frame(snap, "es_hsm_v31")["equipment"]
+        for stage, equipment_id in machines.items():
+            self.assertNotIn("temp_c", idle[equipment_id])
+            snap[stage] = {"slab": 1, "temp_c": 1100}
+            self.assertEqual(build_frame(snap, "es_hsm_v31")["equipment"][equipment_id]["temp_c"], 1100)
+
     def test_every_mapped_equipment_exists_in_its_world(self) -> None:
         for world_id in LAYOUTS:
             world = json.loads((TWIN_DIR.parents[1] / f"worlds/{world_id}.world.json").read_text())

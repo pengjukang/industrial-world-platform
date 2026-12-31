@@ -312,6 +312,76 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         </group>
       )
 
+    case 'descaler':
+      // A portal over the roller table with one spray header above the strip and one below.
+      return (
+        <group>
+          <mesh position={[0, 0.17, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, 0.34, d]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.6} metalness={0.75} />
+          </mesh>
+          {[-d * 0.42, d * 0.42].map((z) => (
+            <mesh key={z} position={[0, h * 0.48, z]} castShadow>
+              <boxGeometry args={[w * 0.8, h * 0.88, 0.3]} />
+              <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+            </mesh>
+          ))}
+          <mesh position={[0, h * 0.94, 0]} castShadow>
+            <boxGeometry args={[w, 0.24, d]} />
+            <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+          </mesh>
+          {[1.45, 2.62].map((y) => (
+            <group key={y}>
+              <mesh position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.12, 0.12, d * 0.8, 16]} />
+                <meshStandardMaterial color="#0284c7" roughness={0.32} metalness={0.68} />
+              </mesh>
+              {[-0.6, -0.3, 0, 0.3, 0.6].map((z) => (
+                <mesh key={z} position={[0, y + (y > 2 ? -0.17 : 0.17), z]}>
+                  <boxGeometry args={[0.1, 0.12, 0.08]} />
+                  <meshStandardMaterial color="#e2e8f0" roughness={0.2} metalness={0.9} />
+                </mesh>
+              ))}
+            </group>
+          ))}
+        </group>
+      )
+
+    case 'coilbox':
+      // Side frames around a cradle; the coil itself comes from the live process.
+      return (
+        <group>
+          <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, 0.36, d]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.6} metalness={0.75} />
+          </mesh>
+          {[-d * 0.44, d * 0.44].map((z) => (
+            <group key={z} position={[0, 0, z]}>
+              {[-w * 0.42, w * 0.42].map((x) => (
+                <mesh key={x} position={[x, h * 0.5, 0]} castShadow>
+                  <boxGeometry args={[0.28, h * 0.94, 0.3]} />
+                  <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+                </mesh>
+              ))}
+              <mesh position={[0, 1.35, 0]} castShadow>
+                <boxGeometry args={[w * 0.86, 0.5, 0.26]} />
+                <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+              </mesh>
+              <mesh position={[0, h * 0.96, 0]} castShadow>
+                <boxGeometry args={[w * 0.96, 0.24, 0.3]} />
+                <meshStandardMaterial color="#d97706" roughness={0.35} metalness={0.55} />
+              </mesh>
+            </group>
+          ))}
+          {[-0.62, 0.62].map((x) => (
+            <mesh key={x} position={[x, 1.72, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.15, 0.15, d * 0.8, 18]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.22} metalness={0.92} />
+            </mesh>
+          ))}
+        </group>
+      )
+
     case 'crop_shear':
       return (
         <group>

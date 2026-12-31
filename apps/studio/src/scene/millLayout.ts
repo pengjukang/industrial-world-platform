@@ -42,7 +42,8 @@ export function millLayout(world: WorldDocument, standSpacingM: number) {
 
   const shear = find('hsm_crop_shear')
   const xRougher = rougher.position[0]
-  const xCoilbox = shear ? shear.position[0] - 2.6 : (xRougher + stands[0]) / 2
+  const coilbox = find('hsm_coilbox')
+  const xCoilbox = coilbox ? coilbox.position[0] : shear ? shear.position[0] - 2.6 : (xRougher + stands[0]) / 2
   const xDelivery = coolers[0].position[0] - coolers[0].dimensions[0] / 2 - 0.3
   const banksPerCooler = Math.ceil(BANKS / coolers.length)
 
@@ -63,6 +64,8 @@ export function millLayout(world: WorldDocument, standSpacingM: number) {
     [RUNOUT_LENGTH_M, coiler.position[0]],
   ]
 
+  const descaler = find('hsm_descaler')
+  const barDescaler = find('hsm_scale_breaker')
   return {
     z: furnace.position[2],
     xFurnace: furnace.position[0],
@@ -71,6 +74,10 @@ export function millLayout(world: WorldDocument, standSpacingM: number) {
     xRougher,
     rougherReach: (xCoilbox - xRougher) * 0.72,
     xCoilbox,
+    /** Where a bar stops on the table before it enters the coilbox. */
+    xCoilboxEntry: xCoilbox - (coilbox ? coilbox.dimensions[0] / 2 : 0),
+    /** Spray headers of the primary descaler and the finishing scale breaker, if drawn. */
+    descalers: [descaler, barDescaler].map((e) => (e ? e.position[0] : null)),
     stands,
     finishing,
     runout,

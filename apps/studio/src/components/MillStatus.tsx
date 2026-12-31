@@ -26,9 +26,11 @@ function stages(p: MillProcess) {
             `${rougher.thickness_mm.toFixed(0)} mm`,
             celsius(rougher.temp_c)
           )
-        : descaler || bar_descaler
-          ? 'descaling'
-          : 'empty',
+        : descaler
+          ? join('DESC descaling', celsius(descaler.temp_c))
+          : bar_descaler
+            ? join('FSB descaling', celsius(bar_descaler.temp_c))
+            : 'empty',
     },
     {
       name: 'Coilbox',

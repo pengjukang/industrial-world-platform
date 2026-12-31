@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "es_hsm_v31",
   "name": "Electrical Steel Hot Strip Mill v3.1 (50W800 / Hi-B)",
-  "description": "3D Digital Twin of Hot Strip Mill Line Simulator v3.1: 3-Zone Reheating Furnace -> 7-Pass Reversing Rougher -> Rotary Crop Shear -> 7-Stand Finishing Mill (F1-F7 + 6 ISC Zones, FDT 880°C) -> 120m ROT Laminar Cooling (12 Banks, CT 550°C) -> Downcoilers.",
+  "description": "3D Digital Twin of Hot Strip Mill Line Simulator v3.1: 3-Zone Reheating Furnace -> Primary Descaler -> 7-Pass Reversing Rougher -> Finishing Scale Breaker -> Coilbox -> Rotary Crop Shear -> 7-Stand Finishing Mill (F1-F7 + 6 ISC Zones, FDT 880°C) -> 120m ROT Laminar Cooling (12 Banks, CT 550°C) -> Downcoilers.",
   "units": "meters",
   "campus": {
     "size": [
@@ -156,6 +156,57 @@
       }
     },
     {
+      "id": "hsm_descaler",
+      "name": "Primary Descaler (DESC)",
+      "archetype": "descaler",
+      "buildingId": "bay_es_hsm",
+      "lineId": "es_hsm_v31",
+      "position": [
+        -43.3,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        1.4,
+        3.2,
+        3
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -0.7,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            0.7,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Descaling"
+      }
+    },
+    {
       "id": "hsm_rougher_rm",
       "name": "7-Pass Reversing Roughing Mill (RM)",
       "archetype": "mill_stand_4hi",
@@ -206,6 +257,108 @@
       },
       "metadata": {
         "zone": "Roughing"
+      }
+    },
+    {
+      "id": "hsm_scale_breaker",
+      "name": "Finishing Scale Breaker (FSB)",
+      "archetype": "descaler",
+      "buildingId": "bay_es_hsm",
+      "lineId": "es_hsm_v31",
+      "position": [
+        -34.9,
+        5.6,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        1.4,
+        3.2,
+        3
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -0.7,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            0.7,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Descaling"
+      }
+    },
+    {
+      "id": "hsm_coilbox",
+      "name": "Coilbox",
+      "archetype": "coilbox",
+      "buildingId": "bay_es_hsm",
+      "lineId": "es_hsm_v31",
+      "position": [
+        -32.2,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.4,
+        4.4,
+        3.2
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.2,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.2,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Coilbox"
       }
     },
     {
@@ -1246,11 +1399,26 @@
   ],
   "flows": [
     {
-      "id": "es_flow_furnace_rm",
-      "name": "Furnace → 7-Pass Roughing Mill",
+      "id": "es_flow_furnace_desc",
+      "name": "Furnace → Primary Descaler",
       "kind": "strip",
       "from": {
         "equipmentId": "hsm_furnace_1",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_descaler",
+        "portId": "in"
+      },
+      "width": 1.75,
+      "color": "#ef4444"
+    },
+    {
+      "id": "es_flow_desc_rm",
+      "name": "Primary Descaler → 7-Pass Roughing Mill",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_descaler",
         "portId": "out"
       },
       "to": {
@@ -1261,11 +1429,41 @@
       "color": "#ef4444"
     },
     {
-      "id": "es_flow_rm_shear",
-      "name": "Rougher → Rotary Crop Shear (Transfer Bar)",
+      "id": "es_flow_rm_fsb",
+      "name": "Rougher → Finishing Scale Breaker (Transfer Bar)",
       "kind": "strip",
       "from": {
         "equipmentId": "hsm_rougher_rm",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_scale_breaker",
+        "portId": "in"
+      },
+      "width": 1.7,
+      "color": "#f97316"
+    },
+    {
+      "id": "es_flow_fsb_coilbox",
+      "name": "Finishing Scale Breaker → Coilbox",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_scale_breaker",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_coilbox",
+        "portId": "in"
+      },
+      "width": 1.7,
+      "color": "#f97316"
+    },
+    {
+      "id": "es_flow_coilbox_shear",
+      "name": "Coilbox → Rotary Crop Shear",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_coilbox",
         "portId": "out"
       },
       "to": {

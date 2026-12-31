@@ -34,6 +34,9 @@ FORCE_WARN_RATIO = 0.9
 LAYOUTS: dict[str, dict[str, Any]] = {
     "es_hsm_v31": {
         "rougher": "hsm_rougher_rm",
+        "descaler": "hsm_descaler",
+        "bar_descaler": "hsm_scale_breaker",
+        "coilbox": "hsm_coilbox",
         "stands": 7,
         "runout": ["hsm_rot_bank_1", "hsm_rot_bank_2", "hsm_rot_bank_3"],
         "coiler": "hsm_coiler_1",
@@ -88,6 +91,9 @@ def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
             "tension_mpa": coiler["tension_mpa"],
         },
     }
+    for stage in ("descaler", "bar_descaler", "coilbox"):
+        if stage in layout:
+            equipment[layout[stage]] = {"temp_c": snap[stage]["temp_c"] if snap[stage] else None}
     if rougher:
         equipment[layout["rougher"]] = {
             "temp_c": rougher["temp_c"],

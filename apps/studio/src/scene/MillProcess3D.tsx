@@ -80,6 +80,7 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
   const runout = useRef<(THREE.Mesh | null)[]>([])
   const water = useRef<(THREE.Mesh | null)[]>([])
   const coil = useRef<THREE.Mesh>(null)
+  const jets = useRef<(THREE.Mesh | null)[]>([])
   const label = useRef<HTMLDivElement>(null)
 
   const { z, xCoilbox, stands } = layout
@@ -90,7 +91,7 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
     const running = telemetryStore.get()?.controls.running ?? false
     if (!live) {
       const all = [...slabs.current, bar.current, boxCoil.current, feed.current, ...strip.current]
-      for (const mesh of [...all, ...sprays.current, ...runout.current, ...water.current, coil.current]) {
+      for (const mesh of [...all, ...sprays.current, ...runout.current, ...water.current, ...jets.current, coil.current]) {
         hide(mesh)
       }
       if (label.current) label.current.textContent = telemetryStore.waiting() ?? ''
@@ -120,7 +121,7 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
       const position = between(from.rougher?.position, now.position, blend, from.rougher?.slab === now.slab)
       const length = lerp(minLength, layout.rougherReach * 1.35, clamp((now.length_m - 10) / 61, 0, 1))
       const x = lerp(xEntry, xExit, position)
-      lay(bar.current, x - length / 2, x + length / 2, now.thickness_mm, now.temp_c)
+      lay(bar.current, x - length / 2, Math.min(x + length / 2, layout.xCoilboxEntry), now.thickness_mm, now.temp_c)
     } else if (to.descaler) {
       const now = to.descaler
       const position = between(from.descaler?.position, now.position, blend, from.descaler?.slab === now.slab)
@@ -129,9 +130,9 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
     } else if (to.bar_descaler) {
       const now = to.bar_descaler
       const position = between(from.bar_descaler?.position, now.position, blend, from.bar_descaler?.slab === now.slab)
-      const x = lerp(xExit, xCoilbox, clamp(position, 0, 1))
       const half = (layout.rougherReach * 1.35) / 2
-      lay(bar.current, x - half, Math.min(x + half, xCoilbox), 35, now.temp_c)
+      const x = lerp(xExit, layout.xCoilboxEntry + half, clamp(position, 0, 1))
+      lay(bar.current, x - half, Math.min(x + half, layout.xCoilboxEntry), 35, now.temp_c)
     } else {
       hide(bar.current)
     }
@@ -187,6 +188,15 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
       material.opacity = (0.12 + (flowPct / 100) * 0.45) * (running ? ripple : 1)
     }
     sprays.current.forEach((mesh, i) => showWater(mesh, fm.spray_pct[i] ?? 0))
+    // Each descaler sprays only while its own bar is under the headers.
+    const descaling = [to.descaler, to.bar_descaler]
+    jets.current.forEach((mesh, i) => {
+      const x = layout.descalers[i]
+      const steel = bar.current
+      const covered = x !== null && steel?.visible &&
+        Math.abs(steel.position.x - x) <= steel.scale.x / 2
+      showWater(mesh, descaling[i] && covered ? 100 : 0)
+    })
 
     // Runout table and laminar cooling, bank by bank.
     const rot = to.runout
@@ -264,6 +274,14 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
           meshRef={(el) => { sprays.current[i] = el }}
           position={[(stands[i] + stands[i + 1]) / 2, PASS_Y + 0.75, z]}
           size={[0.48, 1.4, 1.75]}
+        />
+      ))}
+      {layout.descalers.map((x, i) => (
+        <Water
+          key={i}
+          meshRef={(el) => { jets.current[i] = el }}
+          position={[x ?? 0, PASS_Y + 0.16, z]}
+          size={[0.5, 1.05, 1.75]}
         />
       ))}
       {layout.banks.map(([x0, x1], i) => (
