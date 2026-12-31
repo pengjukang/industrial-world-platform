@@ -82,7 +82,7 @@
   // ---------------------------------------------------------------- saved state
 
   const MODULES = {
-    FM_Config, FM_Controls, ScheduleOptimizer, ROT_CONSTANTS, ISC_CoolingModel,
+    FM_Config, FM_Controls, FM_GaugeModel, ScheduleOptimizer, ROT_CONSTANTS, ISC_CoolingModel,
     AdvancedPhysics, AdvancedControls, Analytics, Operations, Furnace, Descaler,
     RoughingMill, SecondaryDescaler, Coilbox, FinishingMill, ROT, Coiler, FMControl, LineSim,
     CoilQuality,

@@ -9817,7 +9817,6 @@ const FM_Physics = {
 const FM_Controls = {
     // PID state storage
     pidStates: {
-        agcMonitor: [],    // One per stand
         looperAngle: [],   // One per looper
         looperTension: [],
         crown: [],
@@ -9850,14 +9849,12 @@ const FM_Controls = {
     modelHotBias: 0,  // °C - NO artificial offset
     
     init: function(initialISCFlow) {
-        this.pidStates.agcMonitor = [];
         this.pidStates.looperAngle = [];
         this.pidStates.looperTension = [];
         this.pidStates.crown = [];
         this.pidStates.zonePIDs = [];
         
         for (let i = 0; i < 7; i++) {
-            this.pidStates.agcMonitor.push({ integral: 0, lastError: 0 });
             this.pidStates.crown.push({ integral: 0, lastError: 0 });
         }
         for (let i = 0; i < 6; i++) {
@@ -10123,32 +10120,6 @@ const FM_Controls = {
             flows.push(this.zoneISCControl(i, dt));
         }
         return flows;
-    },
-    
-    // AGC Feedforward - anticipate thickness changes
-    feedforwardAGC: function(standIndex, thicknessDeviation, millModulus) {
-        if (!isControlEnabled('ctrlAGCFeedforward', true)) return 0;
-        
-        const gain = FM_Config.stands[standIndex]?.agcGain || 0.5;
-        const stiffnessCorrection = thicknessDeviation * (millModulus / 5000);
-        return -gain * stiffnessCorrection;
-    },
-    
-    // AGC Monitor - feedback control based on measured exit thickness
-    monitorAGC: function(standIndex, targetH, actualH, dt) {
-        if (!isControlEnabled('ctrlAGCMonitor', true)) return 0;
-        
-        const state = this.pidStates.agcMonitor[standIndex];
-        const error = targetH - actualH;
-        
-        state.integral += error * dt;
-        state.integral = clamp(state.integral, -0.5, 0.5);
-        
-        const derivative = (error - state.lastError) / Math.max(dt, 0.001);
-        state.lastError = error;
-        
-        const Kp = 0.8, Ki = 0.2, Kd = 0.05;
-        return Kp * error + Ki * state.integral + Kd * derivative;
     },
     
     // Mass Flow AGC - maintain constant mass flow through loopers
@@ -13149,9 +13120,8 @@ const AdvancedControls = {
         massFlowActual: [],       // Actual mass flow per stand gap
         thicknessErrors: [],      // Thickness error history per stand
         
-        // Gaugemeter model parameters (per stand)
+        // Gaugemeter AGC gain per stand, used by FM_GaugeModel
         gaugemeterGain: [0.85, 0.82, 0.80, 0.78, 0.76, 0.74, 0.72],
-        millModulus: [4500, 4800, 5000, 5200, 5400, 5600, 5800],  // kN/mm
         
         // State
         enabled: true,
@@ -13184,28 +13154,6 @@ const AdvancedControls = {
         calculateBalancedThickness: function(standIndex, entryH, entrySpeed, exitSpeed) {
             if (exitSpeed <= 0) return entryH;
             return entryH * entrySpeed / exitSpeed;
-        },
-        
-        // Gaugemeter AGC - uses roll force to estimate exit thickness
-        // h_exit = h_gap + F/M where M is mill modulus
-        gaugemeterAGC: function(standIndex, rollGap, force, targetH) {
-            const M = this.millModulus[standIndex] || 5000;
-            const gain = this.gaugemeterGain[standIndex] || 0.8;
-            
-            // Estimated exit thickness from gaugemeter equation
-            const h_estimated = rollGap + force / M;
-            
-            // Error from target
-            const error = targetH - h_estimated;
-            
-            // Gap correction
-            const correction = gain * error;
-            
-            return {
-                estimatedH: h_estimated,
-                error: error,
-                gapCorrection: clamp(correction, -0.5, 0.5)
-            };
         },
         
         // Combined mass flow AGC - coordinates multiple stands
@@ -18789,6 +18737,157 @@ const Coilbox = {
 // 7 stands rolling simultaneously with full control systems
 // ============================================================
 
+const FM_GaugeModel = {
+    // Exit thickness of each stand: h = roll gap + rolling force / stand stiffness.
+    // The force depends on h, so both are solved together. Units: mm, MN, kN/mm, m, s.
+    
+    // Assumed values; no plant data is behind them
+    stiffnessError: 0.03,       // AGC takes the stands to be this much stiffer than they are
+    gapTimeConstant: 0.1,       // s, hydraulic gap response
+    maxGapSpeed: 3,             // mm/s
+    monitorTime: 1.5,           // s, reaction time of the F7 gauge correction
+    monitorShare: [0, 0, 0, 0, 0.3, 0.6, 1],  // Part of that correction taken by each stand
+    gaugeDistance: 2.5,         // m from F7 to the thickness gauge
+    setupForceError: 0.03,      // Largest force prediction error of a coil
+    skidMarks: { amplitude: 0.02, length: 8 },   // Force variation along the entry bar (m)
+    drift: { amplitude: 0.01, length: 37 },
+    
+    // State of the strip being rolled
+    stripId: null,
+    setupGap: [], setupForce: [], gapShift: [], lastEntryDeviation: [],
+    between: [],                // Strip on its way to the next stand: [distance, thickness]
+    arriving: [],               // Thickness reaching the next stand
+    toGauge: [],                // Strip between F7 and the gauge
+    monitor: 0,                 // F7 gauge correction (mm)
+    monitorUsed: [],            // The part of it each stand has already acted on
+    coilHardness: 1, skidPhase: 0, driftPhase: 0,
+    
+    // Set the gaps before the strip arrives, from the forces the schedule predicts
+    setup: function(fm) {
+        const sch = fm.schedule;
+        this.stripId = fm.current.id;
+        this.coilHardness = 1 + this.setupForceError * (2 * Math.random() - 1);
+        this.skidPhase = 2 * Math.PI * Math.random();
+        this.driftPhase = 2 * Math.PI * Math.random();
+        this.setupGap = [];
+        this.setupForce = [];
+        this.gapShift = FM_Config.stands.map(() => 0);
+        this.lastEntryDeviation = FM_Config.stands.map(() => 0);
+        this.between = FM_Config.stands.map(() => []);
+        this.arriving = sch.thicknesses.slice(1);
+        this.toGauge = [];
+        this.monitor = 0;
+        this.monitorUsed = FM_Config.stands.map(() => 0);
+        FM_Config.stands.forEach((stand, i) => {
+            const force = this.force(
+                stand, fm.current.material, i ? sch.thicknesses[i] : fm.entryThickness, sch.thicknesses[i + 1],
+                fm.current.width, i ? sch.temperatures[i] : fm.entryTemp, sch.speeds[i], 1
+            );
+            this.setupForce.push(force);
+            this.setupGap.push(sch.thicknesses[i + 1] - force * 1000 / stand.millModulus);
+        });
+    },
+    
+    // Rolling force (MN) of steel that is `hardness` times as hard as the material data says
+    force: function(stand, material, entryH, exitH, width, temp, speed, hardness) {
+        const ideal = FM_Physics.calculateRollingForce(
+            { workRollDia: stand.workRollDia, maxForce: Infinity }, material, entryH, exitH, width, temp, speed
+        );
+        return Math.min(ideal.force * hardness, stand.maxForce);
+    },
+    
+    // Natural hardness of the piece of strip that is in a stand now
+    hardness: function(fm, i) {
+        const sch = fm.schedule;
+        // Where that piece was on the entry bar
+        let position = fm.entryLength + fm.tailPosition;
+        for (let j = 1; j <= i; j++) {
+            position -= FM_Config.standSpacing * sch.thicknesses[j] / fm.entryThickness;
+        }
+        const wave = (w, phase) => w.amplitude * Math.sin(2 * Math.PI * position / w.length + phase);
+        return this.coilHardness * (1 + wave(this.skidMarks, this.skidPhase) + wave(this.drift, this.driftPhase));
+    },
+    
+    // Roll in stand i for dt seconds: moves its gap and returns { exitH, force }
+    roll: function(fm, i, entryH, temp, width, speed, targetOffset, disturbance, dt) {
+        const stand = FM_Config.stands[i];
+        const M = stand.millModulus;
+        const hardness = this.hardness(fm, i) * disturbance;
+        const force = (exitH, H = entryH) =>
+            this.force(stand, fm.current.material, H, exitH, width, temp, speed, hardness);
+        const gap = () => this.setupGap[i] + targetOffset + this.gapShift[i];
+        const solve = () => {
+            let low = 0.02 * entryH, high = 0.999 * entryH;
+            for (let n = 0; n < 40; n++) {
+                const h = (low + high) / 2;
+                if (gap() + force(h) * 1000 / M > h) low = h;
+                else high = h;
+            }
+            return (low + high) / 2;
+        };
+        
+        const feedforward = isControlEnabled('ctrlAGCFeedforward', true);
+        const monitor = isControlEnabled('ctrlAGCMonitor', true);
+        const enhanced = AdvancedControls.enhancedAGC;
+        const gaugemeter = enhanced.enabled &&
+            (feedforward || monitor || isControlEnabled('ctrlMassFlowAGC', true));
+        
+        let exitH = solve();
+        const entryDeviation = entryH - (i ? fm.schedule.thicknesses[i] : fm.entryThickness);
+        const slope = (f, x) => (f(x * 1.01) - f(x * 0.99)) * 1000 / (0.02 * x);  // kN/mm
+        let move = 0;
+        if (gaugemeter) {
+            // Thickness as AGC sees it: from the force, with a stiffness that is slightly wrong
+            const estimate = gap() + (force(exitH) - this.setupForce[i]) * 1000 / (M * (1 + this.stiffnessError))
+                - this.setupGap[i];
+            const wanted = targetOffset + this.monitor * this.monitorShare[i];
+            const plastic = Math.max(0, -slope(force, exitH));
+            move -= enhanced.gaugemeterGain[i] * (estimate - wanted) * (M + plastic) / M;
+        } else if (monitor) {
+            move += (this.monitor - this.monitorUsed[i]) * this.monitorShare[i];
+        }
+        if (feedforward && i > 0) {
+            // The thickness left by the previous stand is known before it arrives here
+            const change = entryDeviation - this.lastEntryDeviation[i];
+            move -= stand.agcGain * change * slope(H => force(exitH, H), entryH) / M;
+        }
+        this.lastEntryDeviation[i] = entryDeviation;
+        this.monitorUsed[i] = this.monitor;
+        if (move !== 0) {
+            const limit = this.maxGapSpeed * dt;
+            this.gapShift[i] += clamp(move * (1 - Math.exp(-dt / this.gapTimeConstant)), -limit, limit);
+            exitH = solve();
+        }
+        stand.rollGap = gap();
+        
+        if (i === FM_Config.numStands - 1) {
+            const measured = this.travel(this.toGauge, exitH, speed * dt, this.gaugeDistance);
+            if (monitor && measured !== null) {
+                const error = measured - fm.schedule.thicknesses[i + 1] - targetOffset;
+                this.monitor = clamp(this.monitor - error * (1 - Math.exp(-dt / this.monitorTime)), -0.3, 0.3);
+            }
+        }
+        return { exitH, force: force(exitH) };
+    },
+    
+    // Strip leaving stand i keeps its thickness on the way to the next one. Returns the thickness
+    // arriving there. Leave exitH out once the tail has left stand i.
+    toNextStand: function(i, exitH, dt) {
+        const out = this.travel(this.between[i], exitH, FM_Config.stands[i].speed * dt, FM_Config.standSpacing);
+        if (out !== null) this.arriving[i] = out;
+        return this.arriving[i];
+    },
+    
+    // Move strip along a path; returns the thickness that reached its end, or null
+    travel: function(path, exitH, advance, length) {
+        if (exitH !== undefined) path.push([0, exitH]);
+        for (const piece of path) piece[0] += advance;
+        let out = null;
+        while (path.length && path[0][0] >= length) out = path.shift()[1];
+        return out;
+    }
+};
+
 const FinishingMill = {
     numStands: 7,
     targetFDT: 880,
@@ -19237,6 +19336,7 @@ const FinishingMill = {
         
         // Initialize stand entry conditions
         this.initializeStands(bar);
+        FM_GaugeModel.setup(this);
         
         // Update ISC display to show initial values
         this.updateISCZoneDisplay();
@@ -19411,6 +19511,8 @@ const FinishingMill = {
         // During tail-out, some upstream stands become inactive
         // We need to track which stands are active and use their stored temperatures
         
+        if (FM_GaugeModel.stripId !== this.current.id) FM_GaugeModel.setup(this);
+        
         // For the first active stand, use entry conditions
         // For subsequent stands, use the exit temp of the previous stand
         let prevH = this.entryThickness || this.current.thickness;
@@ -19439,7 +19541,7 @@ const FinishingMill = {
                 // Use this stand's stored exit values as entry for next active stand
                 if (stand.exitT && stand.exitT > 500) {
                     prevT = stand.exitT;
-                    prevH = stand.exitH;
+                    prevH = FM_GaugeModel.toNextStand(i, undefined, dt);
                 }
                 continue;
             }
@@ -19451,7 +19553,6 @@ const FinishingMill = {
                 // - Previous stand's exit temp if tail is partway through
                 if (i > 0 && FM_Config.stands[i-1].exitT > 500) {
                     prevT = FM_Config.stands[i-1].exitT;
-                    prevH = FM_Config.stands[i-1].exitH;
                 }
                 firstActiveFound = true;
             }
@@ -19464,40 +19565,25 @@ const FinishingMill = {
                 fgcOffset = AdvancedControls.flyingGaugeChange.getGapAdjustment(i, targetH);
             }
             
-            // AGC corrections (basic)
-            const ffAdj = FM_Controls.feedforwardAGC(i, prevH - stand.entryH, stand.millModulus);
-            const monAdj = FM_Controls.monitorAGC(i, targetH, stand.exitH, dt);
-            
-            // === ADVANCED CONTROLS: Enhanced AGC with Mass Flow ===
-            let massFlowAdj = { gapAdj: 0, speedAdj: 0 };
-            let gaugemeterAdj = { gapCorrection: 0 };
+            // === ADVANCED CONTROLS: Mass flow correction of the speed ===
+            let massFlowAdj = { speedAdj: 0 };
             if (typeof AdvancedControls !== 'undefined' && AdvancedControls.enhancedAGC.enabled) {
-                // Mass flow AGC
                 massFlowAdj = AdvancedControls.enhancedAGC.massFlowAGC(
                     i, prevH, prevV, stand.exitH, stand.speed, targetH, dt
                 );
-                
-                // Gaugemeter AGC (uses force feedback)
-                if (stand.force > 0) {
-                    gaugemeterAdj = AdvancedControls.enhancedAGC.gaugemeterAGC(
-                        i, stand.rollGap, stand.force, targetH
-                    );
-                }
             }
-            
-            // Combined gap adjustment
-            const totalGapAdj = ffAdj + monAdj + massFlowAdj.gapAdj + gaugemeterAdj.gapCorrection + fgcOffset;
-            
-            // Apply corrections to roll gap
-            stand.rollGap = Math.max(targetH * 0.1, targetH + totalGapAdj);
-            
-            // Calculate actual exit thickness (with small noise)
-            stand.exitH = targetH + fgcOffset + (Math.random() - 0.5) * 0.01;
-            stand.entryH = prevH;
-            stand.reduction = (stand.entryH - stand.exitH) / stand.entryH;
             
             // Calculate speed (mass flow conservation) with mass flow AGC adjustment
             stand.speed = this.schedule.speeds[i] * this.speedMultiplier * (1 + massFlowAdj.speedAdj);
+            
+            // Exit thickness and force follow from the roll gap, which AGC moves
+            const hardnessDisturbance = 1 + (FMControl.disturbances.hardness.current || 0) / 100;
+            const rolled = FM_GaugeModel.roll(
+                this, i, prevH, prevT, effectiveWidth, stand.speed, fgcOffset, hardnessDisturbance, dt
+            );
+            stand.exitH = rolled.exitH;
+            stand.entryH = prevH;
+            stand.reduction = (stand.entryH - stand.exitH) / stand.entryH;
             
             // Forward slip and roll speed
             let flowStress = FM_MaterialDB.getFlowStress(this.current.material, prevT, 0.2, 10);
@@ -19514,18 +19600,12 @@ const FinishingMill = {
             );
             stand.rollSpeed = stand.speed / (1 + forwardSlip);
             
-            // Calculate force (hardness affects this through material model)
             const forceResult = FM_Physics.calculateRollingForce(
                 stand, this.current.material, stand.entryH, stand.exitH,
                 effectiveWidth, prevT, stand.speed
             );
             
-            // Apply hardness disturbance to force
-            let forceMultiplier = 1.0;
-            if (typeof FMControl !== 'undefined' && FMControl.disturbances?.hardness?.current) {
-                forceMultiplier = 1 + FMControl.disturbances.hardness.current / 100;
-            }
-            stand.force = forceResult.force * forceMultiplier;
+            stand.force = rolled.force;
             stand.contactLength = forceResult.contactLength;
             
             // === ADVANCED PHYSICS: Thermal Crown Evolution ===
@@ -19623,7 +19703,7 @@ const FinishingMill = {
             stand.cvcShift = clamp(stand.cvcShift + crownAdj.cvc, -stand.maxCVCShift, stand.maxCVCShift);
             
             // Update for next stand
-            prevH = stand.exitH;
+            prevH = FM_GaugeModel.toNextStand(i, stand.exitH, dt);
             prevT = stand.exitT;
             prevV = stand.speed;
         }
@@ -19632,12 +19712,8 @@ const FinishingMill = {
         if (this.activeStands[6]) {
             const f7 = FM_Config.stands[6];
             
-            // Add realistic thickness variation (gaugemeter noise + AGC response)
-            // Typical thickness tolerance: ±0.5-1% of nominal, plus random noise ±10μm
-            const targetH = LineSim.config?.targetThickness || 2.0;
-            const agcError = (Math.random() - 0.5) * 0.015 * targetH;  // ±0.75% AGC variation
             const measurementNoise = (Math.random() - 0.5) * 0.010;    // ±5μm measurement noise
-            const measuredThickness = f7.exitH + agcError + measurementNoise;
+            const measuredThickness = f7.exitH + measurementNoise;
             
             this.current.thickness = measuredThickness;
             this.current.temp = f7.exitT;

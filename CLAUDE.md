@@ -16,7 +16,7 @@
 - The twin finds machines by id (`hsm_f1`–`hsm_f7`, `hsm_rougher_rm`, `hsm_coiler_1`, ... in `services/sim-bridge/twin.py`). Renaming or removing one breaks its live data.
 - Lengths are metres, rotations are radians, y is up. The mill runs along +x, and its strip is 1.82 m above the floor.
 - The HMI in `services/hsm-twin/hmi` is the user's own model with a few recorded changes. Do not change its process behaviour unless asked.
-- In that model the F7 exit thickness is the target plus random noise, so AGC and disturbances do not change it. Do not present thickness results as a control effect.
+- Strip thickness comes from roll gap, force and stand stiffness (`FM_GaugeModel` in the HMI copy). Its variation and AGC values are assumptions, not plant data, and eccentricity and tension are left out; say so when presenting thickness results.
 - The hub and simulation accept connections from this machine only. Keep it that way.
 
 ## Skills
