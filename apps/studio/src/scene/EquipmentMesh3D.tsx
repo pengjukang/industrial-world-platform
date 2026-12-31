@@ -1,4 +1,4 @@
-import { Suspense, useRef } from 'react'
+import { Component, Suspense, useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
@@ -12,6 +12,7 @@ import {
 
 interface EquipmentMesh3DProps {
   node: EquipmentNode
+  glbUrl?: string
   selected: boolean
   hasError: boolean
   telemetry?: EquipmentTelemetry
@@ -20,6 +21,22 @@ interface EquipmentMesh3DProps {
   showLabels: boolean
   showBounds: boolean
   onSelect: (id: string) => void
+}
+
+/** Shows the fallback when a model is missing or broken, instead of losing the whole page. */
+class GlbErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
 }
 
 function GlbEquipment({ url }: { url: string }) {
@@ -445,6 +462,7 @@ function ProceduralArchetype({
 
 export function EquipmentMesh3D({
   node,
+  glbUrl,
   selected,
   hasError,
   telemetry,
@@ -458,6 +476,10 @@ export function EquipmentMesh3D({
   const alarmActive = hasError || telemetry?.status === 'alarm'
   const warnActive = telemetry?.status === 'warning'
   const beaconColor = alarmActive ? '#ef4444' : warnActive ? '#f59e0b' : '#22c55e'
+
+  const procedural = (
+    <ProceduralArchetype node={node} selected={selected} running={running} />
+  )
 
   let heatmapColor: string | null = null
   if (viewMode === 'thermal' && telemetry?.temp_c !== undefined) {
@@ -477,16 +499,14 @@ export function EquipmentMesh3D({
         onSelect(node.id)
       }}
     >
-      {node.asset?.glbUrl ? (
-        <Suspense
-          fallback={
-            <ProceduralArchetype node={node} selected={selected} running={running} />
-          }
-        >
-          <GlbEquipment url={node.asset.glbUrl} />
-        </Suspense>
+      {glbUrl ? (
+        <GlbErrorBoundary key={glbUrl} fallback={procedural}>
+          <Suspense fallback={procedural}>
+            <GlbEquipment url={glbUrl} />
+          </Suspense>
+        </GlbErrorBoundary>
       ) : (
-        <ProceduralArchetype node={node} selected={selected} running={running} />
+        procedural
       )}
 
       {/* Thermal / Tension Volumetric Heatmap Shell (works over both GLB & procedural) */}

@@ -51,7 +51,11 @@ export const EquipmentNodeSchema = z.object({
   dimensions: Vec3Schema.default([2.2, 3.0, 2.2]), // [width X, height Y, depth Z] in meters
   asset: z
     .object({
-      glbUrl: z.string().optional(),
+      // blob: links die with the browser tab that made them, so never keep one.
+      glbUrl: z
+        .string()
+        .optional()
+        .transform((url) => (url?.startsWith('blob:') ? undefined : url)),
       generator: z.string().optional(),
     })
     .optional(),

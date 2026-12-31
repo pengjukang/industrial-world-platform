@@ -69,6 +69,20 @@ test('validateWorld detects overlapping equipment collisions', () => {
   assert.ok(report.issues.some((i) => i.code === 'COLLISION'))
 })
 
+test('temporary blob: model links are dropped from world documents', () => {
+  const parseUrl = (glbUrl: string) =>
+    WorldDocumentSchema.parse({
+      id: 'w',
+      name: 'W',
+      equipment: [
+        { id: 'a', name: 'A', archetype: 'tank', position: [0, 0, 0], asset: { glbUrl } },
+      ],
+    }).equipment[0].asset?.glbUrl
+
+  assert.equal(parseUrl('blob:http://localhost:5174/dead'), undefined)
+  assert.equal(parseUrl('/models/tank.glb'), '/models/tank.glb')
+})
+
 test('importEquipmentCsv parses equipment schedule rows', () => {
   const csv = `id,name,archetype,x,y,z,lineId
 f1,Annealing Furnace,furnace,0,0,12,anneal

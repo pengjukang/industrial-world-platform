@@ -26,6 +26,7 @@ export type GizmoMode = 'off' | 'translate' | 'rotate'
 
 interface WorldSceneProps {
   world: WorldDocument
+  localGlbs: Record<string, string>
   validation: ValidationReport
   telemetry: TelemetryFrame | null
   viewMode: StudioViewMode
@@ -41,6 +42,7 @@ interface WorldSceneProps {
 
 export function WorldScene({
   world,
+  localGlbs,
   validation,
   telemetry,
   viewMode,
@@ -189,6 +191,7 @@ export function WorldScene({
         <EquipmentMesh3D
           key={node.id}
           node={node}
+          glbUrl={localGlbs[`${world.id}/${node.id}`] ?? node.asset?.glbUrl}
           selected={node.id === selectedId}
           hasError={errorIds.has(node.id)}
           telemetry={telemetry?.equipment[node.id]}

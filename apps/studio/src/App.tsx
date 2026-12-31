@@ -82,12 +82,18 @@ export default function App() {
   const csvInputRef = useRef<HTMLInputElement | null>(null)
   const canvasHostRef = useRef<HTMLDivElement | null>(null)
   const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
+  // Models picked from disk, keyed by world and equipment. Their blob: links only
+  // work in this tab, so they stay out of the shared world document.
+  const [localGlbs, setLocalGlbs] = useState<Record<string, string>>({})
 
   const validation = useMemo(() => validateWorld(world), [world])
   const selectedEquip = useMemo(
     () => world.equipment.find((e) => e.id === selectedId) ?? null,
     [world.equipment, selectedId]
   )
+  const selectedGlbUrl =
+    selectedEquip &&
+    (localGlbs[`${world.id}/${selectedEquip.id}`] ?? selectedEquip.asset?.glbUrl)
 
   // Connect to live ForgeWorld Hub WebSocket (auto-falls back to standalone local mode)
   useEffect(() => {
@@ -285,6 +291,7 @@ export default function App() {
   }, [selectedId, updateWorld])
 
   const handleToggleAllBlenderGlbs = useCallback(() => {
+    setLocalGlbs({})
     setUseBlenderGlbs((prevFlag) => {
       const nextFlag = !prevFlag
       updateWorld((prev) => ({
@@ -304,15 +311,29 @@ export default function App() {
     (file: File) => {
       if (!selectedId) return
       const url = URL.createObjectURL(file)
-      updateWorld((prev) => ({
-        ...prev,
-        equipment: prev.equipment.map((e) =>
-          e.id === selectedId ? { ...e, asset: { glbUrl: url } } : e
-        ),
-      }))
+      setLocalGlbs((prev) => ({ ...prev, [`${world.id}/${selectedId}`]: url }))
     },
-    [selectedId, updateWorld]
+    [selectedId, world.id]
   )
+
+  const handleToggleSelectedGlb = useCallback(() => {
+    if (!selectedId) return
+    const showProcedural = Boolean(selectedGlbUrl)
+    setLocalGlbs(({ [`${world.id}/${selectedId}`]: _removed, ...rest }) => rest)
+    updateWorld((prev) => ({
+      ...prev,
+      equipment: prev.equipment.map((e) =>
+        e.id === selectedId
+          ? {
+              ...e,
+              asset: showProcedural
+                ? undefined
+                : { glbUrl: `/models/${e.archetype}.glb` },
+            }
+          : e
+      ),
+    }))
+  }, [selectedId, selectedGlbUrl, updateWorld, world.id])
 
   const handleImportCsv = useCallback(
     async (file: File) => {
@@ -354,6 +375,7 @@ export default function App() {
         >
           <WorldScene
             world={world}
+            localGlbs={localGlbs}
             validation={validation}
             telemetry={telemetry}
             viewMode={viewMode}
@@ -644,29 +666,16 @@ export default function App() {
                 />
                 <button
                   type="button"
-                  className={`chip ${selectedEquip.asset?.glbUrl ? 'active' : ''}`}
-                  onClick={() =>
-                    updateWorld((prev) => ({
-                      ...prev,
-                      equipment: prev.equipment.map((e) =>
-                        e.id === selectedEquip.id
-                          ? {
-                              ...e,
-                              asset: e.asset?.glbUrl
-                                ? undefined
-                                : { glbUrl: `/models/${e.archetype}.glb` },
-                            }
-                          : e
-                      ),
-                    }))
-                  }
+                  className={`chip ${selectedGlbUrl ? 'active' : ''}`}
+                  onClick={handleToggleSelectedGlb}
                 >
-                  {selectedEquip.asset?.glbUrl ? 'Use Procedural' : 'Load Catalog .glb'}
+                  {selectedGlbUrl ? 'Use Procedural' : 'Load Catalog .glb'}
                 </button>
                 <button
                   type="button"
                   className="chip"
                   onClick={() => glbInputRef.current?.click()}
+                  title="Preview a model from disk. It is not saved with the world; to keep it, put it in assets/models"
                 >
                   <Upload size={11} style={{ marginRight: 4 }} />
                   Custom .glb
