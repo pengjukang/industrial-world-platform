@@ -12,3 +12,5 @@ services/sim-bridge/data/
 assets/uploads/
 # Holds the Claude API key
 services/agent/data/
+# Who may use the Studio from other machines
+services/gateway/data/

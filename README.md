@@ -14,6 +14,7 @@ An agent-native platform for authoring, simulating, visualizing, and rendering i
 | **Simulation MCP** | `mcp-servers/sim-mcp` | Agent tools to read telemetry, alarms and finished coils, tune setpoints, and inject disturbances/faults |
 | **Viewer MCP (Visual QA)** | `mcp-servers/viewer-mcp` | Remote camera control, overlay toggling, and live viewport PNG screenshot capture |
 | **Studio Agent** | `services/agent` | The chat in the Studio: Claude or a local LM Studio model, using the world, simulation and viewer tools (`ws://127.0.0.1:4300`) |
+| **Gateway** | `services/gateway` | The only entrance for other machines: Tailscale login, with separate rights to view and to operate |
 | **3D Co-Design Studio** | `apps/studio` | React Three Fiber 3D editor & live SCADA dashboard (`http://localhost:5174`) |
 
 ## Quick Start
@@ -54,7 +55,38 @@ docker compose logs --follow   # see what the services report
 - Worlds, 3D models, screenshots and the coil history stay in this folder, so agents and the Studio keep using the same files.
 - It opens the world `es_hsm_v31`. For another one: `FORGEWORLD_START_WORLD=tcm5_plant npm start`.
 - Stop the `npm run dev:...` terminals first; both use the same ports.
-- It can be reached from this machine only, because the services have no login.
+- It can be reached from this machine only, because the services have no login. For other machines, see below.
+
+## Using the Studio from other machines
+
+[Tailscale](https://tailscale.com) provides HTTPS and the login, and `services/gateway` decides what each person may do. The other services keep accepting this machine only. Nobody gets in until you have done all of this:
+
+1. Copy `services/gateway/access.example.json` to `services/gateway/data/access.json`. That folder is not in git, because the repository is public. `host` is this machine's full Tailscale name (`tailscale status --json | jq -r .Self.DNSName`, without the dot at the end). `operators` and `viewers` are the login names people use for Tailscale.
+2. In the Tailscale admin page, under DNS, turn on MagicDNS and HTTPS certificates. This writes the name of this machine into a public list of certificates.
+3. Run `npm start`, then open the entrance:
+
+```bash
+sudo tailscale serve --bg --https=443 http://127.0.0.1:4400
+```
+
+People then open `https://<host>` on a computer with Tailscale. To close the entrance again:
+
+```bash
+sudo tailscale serve --https=443 off
+```
+
+| | View | Operate |
+|---|---|---|
+| 3D view, live values, alarms, coil quality | yes | yes |
+| Layout, model and drawing imports, exports | no | yes |
+| Pause, speed, AGC, faults, mill HMI | no | yes |
+| Switching the world, or between simulation and plant | no | yes |
+| Agent chat | no | yes |
+
+- Changes to `access.json` work within a few seconds, also for pages that are open. With a mistake in the file nobody gets in; `docker compose logs gateway` says why.
+- Viewers can download what the 3D view shows, which includes uploaded models and floor drawings.
+- An HMI opened on another machine runs the mill on that machine while it is open, as on this one.
+- Never use `tailscale funnel`: it would open the page to the whole internet. The gateway refuses such visitors.
 
 ## Importing CAD models
 

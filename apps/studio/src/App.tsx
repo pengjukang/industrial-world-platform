@@ -49,6 +49,7 @@ import { TelemetryCard } from './components/TelemetryCard'
 import { HMI_URL, useSimulation } from './live/useSimulation'
 import { useIsTwin, useLiveSource, useWaitingMessage } from './live/telemetryStore'
 import { useWorld } from './live/useWorld'
+import { canOperate, visitor } from './live/access'
 import { download } from './download'
 
 const VIEW_MODES: StudioViewMode[] = ['metallic', 'thermal', 'tension']
@@ -76,7 +77,7 @@ const BRIGHTNESS_KEY = 'forgeworld.brightness'
 export default function App() {
   const [viewMode, setViewMode] = useState<StudioViewMode>('metallic')
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate')
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>(canOperate ? 'translate' : 'off')
   const [activeCamera, setActiveCamera] = useState<CameraBookmark | null>(null)
   const [showLabels, setShowLabels] = useState(true)
   const [showBounds, setShowBounds] = useState(false)
@@ -158,6 +159,7 @@ export default function App() {
   }, [world.id, world.cameras])
 
   useEffect(() => {
+    if (!canOperate) return
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault()
@@ -396,7 +398,7 @@ export default function App() {
               <Box size={18} />
             </div>
             <div>
-              {worldIds.length > 1 ? (
+              {canOperate && worldIds.length > 1 ? (
                 <select
                   className="world-select"
                   aria-label="Open world"
@@ -426,7 +428,12 @@ export default function App() {
               <Activity size={12} />
               {simConnected ? (plantSilent ? 'No Plant Data' : isPlant ? 'Plant Live' : 'Sim Live') : 'Sim Offline'}
             </span>
-            {simConnected && liveSource && (
+            {visitor && (
+              <span className="sync-pill online" title={`Signed in as ${visitor.login}`}>
+                <Eye size={12} /> {canOperate ? 'Remote' : 'View Only'}
+              </span>
+            )}
+            {canOperate && simConnected && liveSource && (
               <div className="segmented" role="group" aria-label="Source of the live values">
                 {(['simulation', 'plant'] as const).map((source) => (
                   <button
@@ -448,6 +455,7 @@ export default function App() {
           </div>
 
           <div className="toolbar">
+            {canOperate && <>
             <button
               type="button"
               className="btn"
@@ -475,6 +483,7 @@ export default function App() {
             >
               <RotateCw size={14} /> Rotate
             </button>
+            </>}
             <button
               type="button"
               className={`btn ${showBounds ? 'active' : ''}`}
@@ -504,7 +513,7 @@ export default function App() {
                 }}
               />
             </label>
-            {!isPlant && (
+            {canOperate && !isPlant && (
               <button type="button" className="btn" onClick={toggleRunning}>
                 {running ? <Pause size={14} /> : <Play size={14} />}
                 {running ? 'Pause' : 'Play'}
@@ -512,14 +521,14 @@ export default function App() {
             )}
             {isTwin && !isPlant && (
               <>
-                <button
+                {canOperate && <button
                   type="button"
                   className={`btn ${openPanel === 'hmi' ? 'active' : ''}`}
                   onClick={() => setSidePanel((p) => (p === 'hmi' ? null : 'hmi'))}
                   title="Open the mill HMI beside the 3D factory. Both show the same process"
                 >
                   <MonitorCog size={14} /> Mill HMI
-                </button>
+                </button>}
                 <button
                   type="button"
                   className={`btn ${openPanel === 'coils' ? 'active' : ''}`}
@@ -530,7 +539,7 @@ export default function App() {
                 </button>
               </>
             )}
-            <button
+            {canOperate && <button
               type="button"
               className={`btn ${openPanel === 'agent' ? 'active' : ''}`}
               onClick={() => {
@@ -540,7 +549,7 @@ export default function App() {
               title="Ask questions or request changes in plain language"
             >
               <Bot size={14} /> Agent
-            </button>
+            </button>}
             <div className="segmented" role="group" aria-label="3D overlay mode">
               {VIEW_MODES.map((m) => (
                 <button
@@ -562,6 +571,7 @@ export default function App() {
             >
               <Sparkles size={14} /> {useBlenderGlbs ? 'Blender GLB: ON' : 'Use Blender GLBs'}
             </button>
+            {canOperate && <>
             <input
               ref={csvInputRef}
               type="file"
@@ -613,6 +623,7 @@ export default function App() {
             <button type="button" className="btn primary" onClick={handleExportJson}>
               <Download size={14} /> Export World JSON
             </button>
+            </>}
           </div>
         </header>
 
@@ -685,15 +696,15 @@ export default function App() {
             </div>
           </section>
 
-          <FloorDrawingCard
+          {canOperate && <FloorDrawingCard
             world={world}
             shown={showDrawing}
             onShow={setShowDrawing}
             onChange={(drawing) => updateWorld((prev) => ({ ...prev, drawing }))}
             pickFloor={pickFloor}
-          />
+          />}
 
-          <section className="card">
+          {canOperate && <section className="card">
             <div className="card-title">
               <Plus size={14} />
               <span>Spawn Equipment Archetype</span>
@@ -710,20 +721,20 @@ export default function App() {
                 </button>
               ))}
             </div>
-          </section>
+          </section>}
 
           {selectedEquip && (
             <section className="card">
               <div className="card-title space-between">
                 <span>Selected: {selectedEquip.name}</span>
-                <button
+                {canOperate && <button
                   type="button"
                   className="btn danger-icon"
                   onClick={handleDeleteSelected}
                   title="Delete equipment"
                 >
                   <Trash2 size={13} />
-                </button>
+                </button>}
               </div>
               <div className="kv-grid">
                 <div>
@@ -745,7 +756,7 @@ export default function App() {
                   <strong>{selectedEquip.dimensions.join('×')} m</strong>
                 </div>
               </div>
-              <div className="chip-grid" style={{ marginTop: 8 }}>
+              {canOperate && <div className="chip-grid" style={{ marginTop: 8 }}>
                 <button
                   type="button"
                   className={`chip ${selectedGlbUrl ? 'active' : ''}`}
@@ -762,7 +773,7 @@ export default function App() {
                   <Upload size={11} style={{ marginRight: 4 }} />
                   Upload model
                 </button>
-              </div>
+              </div>}
             </section>
           )}
         </aside>

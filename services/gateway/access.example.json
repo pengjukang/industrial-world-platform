@@ -1,0 +1,5 @@
+{
+  "host": "my-machine.my-network.ts.net",
+  "operators": ["me@example.com"],
+  "viewers": ["colleague@example.com"]
+}

@@ -6,7 +6,7 @@
 
 - `npm install` once; it also builds the hub and the world MCP server.
 - `npm run dev:hub` (port 4100), `npm run dev:sim` (4200), `npm run dev:studio` (5174), `npm run dev:agent` (4300). They are often already running: check before starting another, and never stop one you did not start.
-- `npm test` runs everything. One part: `npm test --workspace=@forgeworld/<schema|world-mcp|studio|hsm-twin|agent>`, `npm run test:sim`, `npm run test:sim-mcp`, `npm run test:assets`. GitHub runs the same tests on every push.
+- `npm test` runs everything. One part: `npm test --workspace=@forgeworld/<schema|world-mcp|studio|hsm-twin|agent|gateway>`, `npm run test:sim`, `npm run test:sim-mcp`, `npm run test:assets`. GitHub runs the same tests on every push.
 - After changing `packages/world-mcp` or `packages/world-schema`, run `npm run prepare`. The hub, and MCP servers already connected to Claude, use the new code only after a restart.
 
 ## Rules
@@ -18,6 +18,7 @@
 - The HMI in `services/hsm-twin/hmi` is the user's own model with a few recorded changes. Do not change its process behaviour unless asked.
 - Strip thickness comes from roll gap, backup roll eccentricity, strip tension, force and stand stiffness (`FM_GaugeModel` in the HMI copy). Its variation, eccentricity, looper and AGC values are assumptions, not plant data; say so when presenting thickness results.
 - The hub and simulation accept connections from this machine only. Keep it that way, also in Docker (`compose.yaml` uses the host's network, bound to 127.0.0.1).
+- Other machines come in only through `services/gateway`, behind Tailscale Serve. It passes on nothing that is not listed in `gateway.mjs`; a new route or message that changes something needs the role `operate`. Never run `tailscale serve` or `tailscale funnel` without the user's go-ahead. `services/gateway/data/access.json` is private.
 - `npm start` runs everything in Docker from a built image: code changes need another `npm start`. The mill then continues from `services/sim-bridge/data/mill_state.json`, but starts a new campaign when the HMI or `publisher.js` changed. The `dev:` scripts use the same ports.
 
 - The connection to the real plant (`services/sim-bridge/plant_client.py`) may only read. Never add code that writes to it, and never fill its missing values from the simulation. `plant_password`, `plant_client.pem` and `plant.json` in `services/sim-bridge/data` are private: do not print or copy them.

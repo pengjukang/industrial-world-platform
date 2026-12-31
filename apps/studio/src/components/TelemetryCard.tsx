@@ -1,4 +1,5 @@
 import { Activity, Zap } from 'lucide-react'
+import { canOperate } from '../live/access'
 import { useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
 import type { TelemetryFrame } from '../types/telemetry'
 
@@ -98,7 +99,7 @@ export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
           )}
         </>
       )}
-      {!isPlant && <div className="chip-grid">
+      {!isPlant && canOperate && <div className="chip-grid">
         {controls.sim_speed !== undefined && (
           <select
             className="chip"

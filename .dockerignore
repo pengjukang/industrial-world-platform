@@ -10,6 +10,7 @@
 **/.env.*
 services/sim-bridge/data
 services/agent/data
+services/gateway/data
 assets/previews
 assets/uploads
 mcp-servers/asset-pipeline-mcp

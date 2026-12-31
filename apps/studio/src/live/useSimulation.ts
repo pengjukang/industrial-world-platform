@@ -2,9 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { checkThresholds, type WorldDocument } from '@forgeworld/schema'
 import type { LiveSource, TelemetryFrame, TelemetryWaiting } from '../types/telemetry'
 import { telemetryStore, useTelemetry } from './telemetryStore'
+import { canOperate, serviceUrl } from './access'
 import { useSocket } from './useSocket'
 
-const SIM_URL: string = import.meta.env.VITE_SIM_URL ?? 'ws://127.0.0.1:4200/ws/telemetry'
+const SIM_URL = new URL(
+  '/ws/telemetry',
+  serviceUrl(import.meta.env.VITE_SIM_URL ?? 'ws://127.0.0.1:4200').replace(/^http/, 'ws')
+).href
 /** The hot strip mill HMI, served by the simulation bridge. */
 export const HMI_URL = new URL('/hmi', SIM_URL.replace(/^ws/, 'http')).href
 
@@ -45,8 +49,8 @@ export function useSimulation(world: WorldDocument, onError: (message: string) =
   })
 
   useEffect(() => {
-    if (connected) send({ type: 'select_world', world_id: world.id })
-    else telemetryStore.set(null)
+    if (!connected) telemetryStore.set(null)
+    else if (canOperate) send({ type: 'select_world', world_id: world.id })
   }, [connected, send, world.id])
 
   const setControls = useCallback(

@@ -8,9 +8,10 @@ import {
   type WorldPatch,
 } from '@forgeworld/schema'
 import defaultWorldJson from '../../../../worlds/tcm5_plant.world.json'
+import { serviceUrl } from './access'
 import { useSocket } from './useSocket'
 
-export const HUB_URL: string = import.meta.env.VITE_HUB_URL ?? 'http://127.0.0.1:4100'
+export const HUB_URL = serviceUrl(import.meta.env.VITE_HUB_URL ?? 'http://127.0.0.1:4100')
 const MAX_UNDO = 50
 
 /** The shared world: kept in step with the hub, edited as small patches, undoable. */
@@ -35,7 +36,7 @@ export function useWorld(
     setWorld(next)
   }, [])
 
-  const { connected, send } = useSocket(HUB_URL.replace(/^http/, 'ws'), (msg) => {
+  const { connected, send } = useSocket(`${HUB_URL.replace(/^http/, 'ws')}/ws/hub`, (msg) => {
     if (msg.type === 'world_update') show(WorldDocumentSchema.parse(msg.world))
     else if (msg.type === 'viewer_command') onViewerCommand(msg, send)
     else if (msg.type === 'error') onError(msg.message)

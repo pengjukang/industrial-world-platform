@@ -8,6 +8,7 @@ x-service: &service
   # `npm start` sets this, so that saved files belong to you
   user: ${FORGEWORLD_USER:-1000:1000}
   # The services listen on 127.0.0.1 only, and must stay that way: they have no login.
+  # Other machines come in through the gateway, which needs Tailscale in front.
   network_mode: host
   restart: unless-stopped
   init: true
@@ -68,6 +69,16 @@ services:
     healthcheck:
       <<: *healthcheck
       test: [CMD, node, -e, "fetch('http://127.0.0.1:4300/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+
+  # The entrance for other machines. Until services/gateway/data/access.json exists, nobody gets in.
+  gateway:
+    <<: *service
+    command: [node, services/gateway/server.mjs]
+    volumes:
+      - ./services/gateway/data:/app/services/gateway/data:ro
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4400/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 
   studio:
     <<: *service

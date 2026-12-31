@@ -21,6 +21,7 @@ COPY packages/world-mcp/package.json packages/world-mcp/
 COPY apps/studio/package.json apps/studio/
 COPY services/hsm-twin/package.json services/hsm-twin/
 COPY services/agent/package.json services/agent/
+COPY services/gateway/package.json services/gateway/
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm cache clean --force
 
 COPY . .

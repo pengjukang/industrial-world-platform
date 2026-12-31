@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Ban, Check, Loader2, Plus, Send, Square, X, XCircle } from 'lucide-react'
+import { serviceUrl } from '../live/access'
 import { useSocket } from '../live/useSocket'
 import { addEvent, inputLines, toolTitle, type LogItem, type ToolState } from './agentLog'
 
-const AGENT_URL: string = import.meta.env.VITE_AGENT_URL ?? 'ws://127.0.0.1:4300'
+const AGENT_URL = `${serviceUrl(import.meta.env.VITE_AGENT_URL ?? 'ws://127.0.0.1:4300').replace(/^http/, 'ws')}/ws/agent`
 const MODEL_KEY = 'forgeworld.agentModel'
 const MODELS_EVERY_MS = 5000
 const EXAMPLES = [
