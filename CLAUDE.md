@@ -6,7 +6,7 @@
 
 - `npm install` once; it also builds the hub and the world MCP server.
 - `npm run dev:hub` (port 4100), `npm run dev:sim` (4200), `npm run dev:studio` (5174). They are often already running: check before starting another, and never stop one you did not start.
-- `npm test` runs everything. One part: `npm test --workspace=@forgeworld/<schema|world-mcp|studio|hsm-twin>`, `npm run test:sim`, `npm run test:assets`.
+- `npm test` runs everything. One part: `npm test --workspace=@forgeworld/<schema|world-mcp|studio|hsm-twin>`, `npm run test:sim`, `npm run test:sim-mcp`, `npm run test:assets`. GitHub runs the same tests on every push.
 - After changing `packages/world-mcp` or `packages/world-schema`, run `npm run prepare`. The hub, and MCP servers already connected to Claude, use the new code only after a restart.
 
 ## Rules

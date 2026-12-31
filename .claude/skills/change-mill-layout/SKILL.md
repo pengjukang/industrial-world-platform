@@ -10,8 +10,8 @@ Use the `forgeworld-world` tools. If they are missing, say so and ask the user t
 1. **Look.** Call `get_world_summary` with the world's id (normally `es_hsm_v31`), then `validate_world`. Note the existing errors and warnings and the exact position, including y, of every machine you will touch. `git status worlds` shows whether the user has uncommitted edits; keep them.
 2. **Check the ids.** The twin finds machines by id, listed in `LAYOUTS` and the functions below it in `services/sim-bridge/twin.py`. Before removing one of those, tell the user which live data will disappear and ask.
 3. **Change one machine at a time.**
-   - `add_equipment` replaces a machine that already has the same id, so make sure the id is new.
-   - `move_equipment` sets y to 0 when it is left out. Always pass the current y.
+   - `add_equipment` needs a new id. To move an existing machine, use `move_equipment`, which keeps its other settings.
+   - `move_equipment` keeps the height and rotation when they are left out.
    - `remove_equipment` also removes the flows connected to it. Reconnect the neighbours with `connect_flow`.
    - Strip passes at 1.82 m. Machines on the line stand at z = -12, and both ends of a flow should be at the same height.
    - `import_floorplan_json` with `overwrite` replaces a whole world. Never set it unless the user asked to replace that world.

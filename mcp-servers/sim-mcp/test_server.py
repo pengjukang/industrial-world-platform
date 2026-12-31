@@ -1,0 +1,57 @@
+"""Run with: uv --directory mcp-servers/sim-mcp run python -m unittest"""
+
+import json
+import unittest
+from unittest import mock
+
+import server
+
+COIL = {"coil": 2, "key": "b-2", "spacing_m": 2, "limits": {"ct_c": {"marginal": 20}}}
+OLDER = {**COIL, "coil": 1, "key": "a-1"}
+
+
+class CoilToolsTest(unittest.TestCase):
+    def ask(self, tool, replies, **args):
+        asked = []
+
+        def fetch(method, path, body=None):
+            asked.append(path)
+            return json.loads(json.dumps(replies[path]))
+
+        with mock.patch.object(server, "_fetch", fetch):
+            return json.loads(tool(**args)), asked
+
+    def test_lists_the_newest_coils(self):
+        result, _ = self.ask(server.list_coils, {"/api/coils": [COIL, OLDER]}, limit=1)
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(result["limits"], COIL["limits"])
+        self.assertEqual(result["coils"], [{"coil": 2, "key": "b-2"}])
+
+    def test_the_latest_coil_is_the_default(self):
+        profile = {"ct_c": [550, 552, None, 540, 541]}
+        replies = {"/api/coils": [COIL, OLDER], "/api/coils/b-2": {**COIL, "profile": profile}}
+        result, asked = self.ask(server.get_coil, replies, sections=2)
+        self.assertEqual(asked, ["/api/coils", "/api/coils/b-2"])
+        self.assertEqual(
+            result["profile"]["ct_c"],
+            [
+                {"from_m": 0, "to_m": 4, "mean": 551, "min": 550, "max": 552},
+                {"from_m": 4, "to_m": 10, "mean": 540.5, "min": 540, "max": 541},
+            ],
+        )
+
+    def test_sections_without_readings_and_short_coils(self):
+        self.assertEqual(server._sections([], 2, 5), [])
+        self.assertEqual([s["mean"] for s in server._sections([1, None], 2, 5)], [1, None])
+
+    def test_problems_are_reported(self):
+        down = {"ok": False, "error": "connection refused"}
+        for tool in (server.list_coils, server.get_coil):
+            self.assertEqual(self.ask(tool, {"/api/coils": down})[0], down)
+        self.assertIn("No coil", self.ask(server.get_coil, {"/api/coils": []})[0]["error"])
+        missing = {"ok": False, "status": 404, "error": "No coil"}
+        self.assertEqual(self.ask(server.get_coil, {"/api/coils/x%2Fy": missing}, key="x/y")[0], missing)
+
+
+if __name__ == "__main__":
+    unittest.main()

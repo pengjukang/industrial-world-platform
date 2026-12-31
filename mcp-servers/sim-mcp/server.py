@@ -25,28 +25,83 @@ SIM_URL = os.environ.get("FORGEWORLD_SIM_URL", "http://127.0.0.1:4200")
 mcp = FastMCP("forgeworld-sim-mcp")
 
 
-def _req(method: str, path: str, body: dict | None = None) -> str:
+def _fetch(method: str, path: str, body: dict | None = None):
+    """The parsed reply, or {"ok": False, ...} when the simulation refused or is not running."""
     try:
         with httpx.Client(timeout=5.0) as client:
             r = client.request(method, f"{SIM_URL}{path}", json=body)
             if r.is_error:
-                return json.dumps({"ok": False, "status": r.status_code, "error": r.text}, indent=2)
-            return json.dumps(r.json(), indent=2)
+                return {"ok": False, "status": r.status_code, "error": r.text}
+            return r.json()
     except Exception as exc:
-        return json.dumps(
-            {
-                "ok": False,
-                "error": str(exc),
-                "hint": f"Ensure sim-bridge is running at {SIM_URL}",
-            },
-            indent=2,
+        return {
+            "ok": False,
+            "error": str(exc),
+            "hint": f"Ensure sim-bridge is running at {SIM_URL}",
+        }
+
+
+def _req(method: str, path: str, body: dict | None = None) -> str:
+    return json.dumps(_fetch(method, path, body), indent=2)
+
+
+def _sections(values: list[float | None], spacing_m: float, count: int) -> list[dict]:
+    """Mean, min and max of up to `count` equal lengths of strip, from head to tail."""
+    count = min(count, len(values))
+    result = []
+    for n in range(count):
+        start, end = n * len(values) // count, (n + 1) * len(values) // count
+        part = [v for v in values[start:end] if v is not None]
+        stats = (
+            {"mean": round(sum(part) / len(part), 4), "min": min(part), "max": max(part)}
+            if part
+            else {"mean": None, "min": None, "max": None}
         )
+        result.append({"from_m": round(start * spacing_m, 1), "to_m": round(end * spacing_m, 1), **stats})
+    return result
 
 
 @mcp.tool()
 def get_sim_state() -> str:
     """Get the latest live telemetry snapshot, KPIs, equipment metrics, and alarms."""
     return _req("GET", "/api/state")
+
+
+@mcp.tool()
+def list_coils(limit: int = 10) -> str:
+    """List the latest finished coils of the hot strip mill, newest first: steel grade, size,
+    targets, quality, and the mean, min, max and share within limits of the thickness, F7 exit
+    temperature (fdt_c) and coiling temperature (ct_c). The history keeps the latest 200."""
+    coils = _fetch("GET", "/api/coils")
+    if isinstance(coils, dict):
+        return json.dumps(coils, indent=2)
+    shown = coils[: max(1, limit)]
+    limits = shown[0]["limits"] if shown else None
+    shown = [{k: v for k, v in c.items() if k not in ("limits", "spacing_m")} for c in shown]
+    return json.dumps({"total": len(coils), "limits": limits, "coils": shown}, indent=1)
+
+
+@mcp.tool()
+def get_coil(key: str | None = None, sections: int = 20) -> str:
+    """Get one finished coil's thickness, F7 exit temperature (fdt_c) and coiling temperature
+    (ct_c) along its length. The strip is split from head to tail into equal sections (at most
+    100), each with its mean, min and max. key comes from list_coils; leave it out for the
+    latest coil."""
+    if key is None:
+        coils = _fetch("GET", "/api/coils")
+        if isinstance(coils, dict):
+            return json.dumps(coils, indent=2)
+        if not coils:
+            return json.dumps({"ok": False, "error": "No coil has been finished yet"}, indent=2)
+        key = coils[0]["key"]
+    coil = _fetch("GET", f"/api/coils/{quote(key, safe='')}")
+    if "profile" in coil:
+        count = min(max(1, sections), 100)
+        coil["profile"] = {
+            name: _sections(values, coil["spacing_m"], count)
+            for name, values in coil["profile"].items()
+        }
+    return json.dumps(coil, separators=(",", ":"))
 
 
 @mcp.tool()

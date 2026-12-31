@@ -275,6 +275,43 @@ test('an invalid MCP edit fails alone and changes nothing', async () => {
   }
 })
 
+test('equipment tools never replace, drop or pretend', async () => {
+  const saved = readSaved('tcm5_plant')
+  const at = (id: string) => readSaved('tcm5_plant').equipment.find((e: any) => e.id === id)?.position
+  const line = (lineId: string, id: string) =>
+    call('layout_process_line', {
+      lineId, startX: 200, startZ: 0, items: [{ id, name: id, archetype: 'tank' }],
+    })
+  const refusals: [Promise<{ isError: boolean; text: string }>, RegExp][] = [
+    [call('add_equipment', { id: 't1', name: 'x', archetype: 'tank', x: 90, z: 0 }), /already exists/],
+    [line('new_line', 't1'), /outside line "new_line": t1/],
+    [call('remove_equipment', { id: 'nope' }), /not found/],
+  ]
+  for (const [result, reason] of refusals) {
+    const { isError, text } = await result
+    assert.equal(isError, true)
+    assert.match(text, reason)
+  }
+  assert.deepEqual(readSaved('tcm5_plant').equipment, saved.equipment)
+
+  const bay = { id: 'bay', name: 'bay', x: 0, z: 0 }
+  assert.equal((await call('add_building', bay)).isError, false)
+  assert.equal((await call('add_building', bay)).isError, true)
+  assert.equal((await call('add_building', { ...bay, overwrite: true })).isError, false)
+
+  await call('add_equipment', { id: 'high', name: 'high', archetype: 'tank', x: 300, y: 4, z: 0 })
+  await call('move_equipment', { id: 'high', x: 310, z: 1 })
+  assert.deepEqual(at('high'), [310, 4, 1])
+  await call('move_equipment', { id: 'high', x: 310, y: 0, z: 1 })
+  assert.deepEqual(at('high'), [310, 0, 1])
+  assert.equal((await call('remove_equipment', { id: 'high' })).isError, false)
+  assert.equal(at('high'), undefined)
+
+  // A line can be laid out again.
+  assert.equal((await line('new_line', 'l1')).isError, false)
+  assert.equal((await line('new_line', 'l1')).isError, false)
+})
+
 test('MCP starts on the open world and stays on its world after a hub restart', async () => {
   await request('PUT', '/api/world', readSaved('other'))
   assert.equal(JSON.parse((await call('get_world_summary')).text).id, 'other')

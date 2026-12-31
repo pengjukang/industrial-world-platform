@@ -11,7 +11,7 @@ An agent-native platform for authoring, simulating, visualizing, and rendering i
 | **Blender Asset Pipeline MCP** | `mcp-servers/asset-pipeline-mcp` | Headless Blender `bpy` parametric generators, CAD-to-GLB import, `gltf-transform` optimization, Cycles preview rendering |
 | **Simulation Bridge** | `services/sim-bridge` | FastAPI + WebSocket 10 Hz physics/telemetry bus (`ws://127.0.0.1:4200/ws/telemetry`) with pluggable `SimulationAdapter` |
 | **Hot Strip Mill Twin** | `services/hsm-twin` | The mill HMI and its process models, connected to the 3D factory (see below) |
-| **Simulation MCP** | `mcp-servers/sim-mcp` | Agent tools to read telemetry/alarms, tune setpoints, and inject disturbances/faults |
+| **Simulation MCP** | `mcp-servers/sim-mcp` | Agent tools to read telemetry, alarms and finished coils, tune setpoints, and inject disturbances/faults |
 | **Viewer MCP (Visual QA)** | `mcp-servers/viewer-mcp` | Remote camera control, overlay toggling, and live viewport PNG screenshot capture |
 | **3D Co-Design Studio** | `apps/studio` | React Three Fiber 3D editor & live SCADA dashboard (`http://localhost:5174`) |
 

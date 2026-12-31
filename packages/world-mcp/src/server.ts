@@ -23,6 +23,13 @@ function summarize({ world, savedPath, syncedToHub, shownInStudio }: CommitResul
   return { next: world, res: { worldId: world.id, savedPath, syncedToHub, shownInStudio } }
 }
 
+/** Agents pick ids themselves, so an add must never quietly replace something. */
+function assertNew(items: { id: string }[], id: string, kind: string, hint: string) {
+  if (items.some((item) => item.id === id)) {
+    throw new Error(`${kind} "${id}" already exists. ${hint}`)
+  }
+}
+
 const server = new McpServer({
   name: 'forgeworld-world-mcp',
   version: '0.1.0',
@@ -117,7 +124,7 @@ server.tool(
 
 server.tool(
   'add_building',
-  'Add a new industrial building bay to the active world',
+  'Add a new industrial building bay to the active world. An id that exists is refused unless overwrite is true',
   {
     id: z.string(),
     name: z.string(),
@@ -127,29 +134,35 @@ server.tool(
     heightY: z.number().default(11),
     widthZ: z.number().default(18),
     hasCrane: z.boolean().default(true),
+    overwrite: z.boolean().default(false),
   },
-  async ({ id, name, x, z: zPos, lengthX, heightY, widthZ, hasCrane }) => {
-    const { res } = await commitWorld((currentWorld) => ({
-      ...currentWorld,
-      buildings: [
-        ...currentWorld.buildings.filter((b) => b.id !== id),
-        {
-          id,
-          name,
-          position: [x, 0, zPos],
-          rotationY: 0,
-          dimensions: [lengthX, heightY, widthZ],
-          crane: hasCrane
-            ? { enabled: true, capacityTons: 40, railHeight: heightY - 2.2 }
-            : undefined,
-          style: {
-            floorColor: '#111827',
-            structureColor: '#1f2937',
-            accentColor: '#eab308',
+  async ({ id, name, x, z: zPos, lengthX, heightY, widthZ, hasCrane, overwrite }) => {
+    const { res } = await commitWorld((currentWorld) => {
+      if (!overwrite) {
+        assertNew(currentWorld.buildings, id, 'Building', 'Use another id, or set overwrite to true')
+      }
+      return {
+        ...currentWorld,
+        buildings: [
+          ...currentWorld.buildings.filter((b) => b.id !== id),
+          {
+            id,
+            name,
+            position: [x, 0, zPos],
+            rotationY: 0,
+            dimensions: [lengthX, heightY, widthZ],
+            crane: hasCrane
+              ? { enabled: true, capacityTons: 40, railHeight: heightY - 2.2 }
+              : undefined,
+            style: {
+              floorColor: '#111827',
+              structureColor: '#1f2937',
+              accentColor: '#eab308',
+            },
           },
-        },
-      ],
-    }))
+        ],
+      }
+    })
     return {
       content: [{ type: 'text', text: JSON.stringify({ added: id, ...res }, null, 2) }],
     }
@@ -158,7 +171,7 @@ server.tool(
 
 server.tool(
   'add_equipment',
-  'Add a single piece of industrial equipment to the active world',
+  'Add a single new piece of industrial equipment to the active world. An id that exists is refused',
   {
     id: z.string(),
     name: z.string(),
@@ -173,30 +186,38 @@ server.tool(
   },
   async ({ id, name, archetype, x, y, z: zPos, rotationY, buildingId, lineId, glbUrl }) => {
     const dims = ARCHETYPE_DEFAULT_DIMENSIONS[archetype]
-    const { next, res } = await commitWorld((currentWorld) => ({
-      ...currentWorld,
-      equipment: [
-        ...currentWorld.equipment.filter((e) => e.id !== id),
-        {
-          id,
-          name,
-          archetype,
-          buildingId,
-          lineId,
-          position: [x, y, zPos],
-          rotation: [0, rotationY, 0],
-          scale: [1, 1, 1],
-          dimensions: [...dims] as [number, number, number],
-          asset: glbUrl ? { glbUrl } : undefined,
-          ports: [
-            { id: 'in', kind: 'passline_in', localOffset: [-dims[0] / 2, 1.82, 0] },
-            { id: 'out', kind: 'passline_out', localOffset: [dims[0] / 2, 1.82, 0] },
-          ],
-          params: {},
-          metadata: {},
-        },
-      ],
-    }))
+    const { next, res } = await commitWorld((currentWorld) => {
+      assertNew(
+        currentWorld.equipment,
+        id,
+        'Equipment',
+        'Use another id, move_equipment to move it, or remove_equipment first to replace it'
+      )
+      return {
+        ...currentWorld,
+        equipment: [
+          ...currentWorld.equipment,
+          {
+            id,
+            name,
+            archetype,
+            buildingId,
+            lineId,
+            position: [x, y, zPos],
+            rotation: [0, rotationY, 0],
+            scale: [1, 1, 1],
+            dimensions: [...dims] as [number, number, number],
+            asset: glbUrl ? { glbUrl } : undefined,
+            ports: [
+              { id: 'in', kind: 'passline_in', localOffset: [-dims[0] / 2, 1.82, 0] },
+              { id: 'out', kind: 'passline_out', localOffset: [dims[0] / 2, 1.82, 0] },
+            ],
+            params: {},
+            metadata: {},
+          },
+        ],
+      }
+    })
     return {
       content: [
         {
@@ -214,11 +235,11 @@ server.tool(
 
 server.tool(
   'move_equipment',
-  'Move or rotate an existing equipment node in the active world',
+  'Move or rotate an existing equipment node in the active world. Height and rotation stay as they are when left out',
   {
     id: z.string(),
     x: z.number(),
-    y: z.number().default(0),
+    y: z.number().optional(),
     z: z.number(),
     rotationY: z.number().optional(),
   },
@@ -233,7 +254,7 @@ server.tool(
           e.id === id
             ? {
                 ...e,
-                position: [x, y, zPos],
+                position: [x, y ?? e.position[1], zPos],
                 rotation: [e.rotation[0], rotationY ?? e.rotation[1], e.rotation[2]],
               }
             : e
@@ -260,13 +281,18 @@ server.tool(
   'Remove an equipment node and any connected flow edges',
   { id: z.string() },
   async ({ id }) => {
-    const { res } = await commitWorld((currentWorld) => ({
-      ...currentWorld,
-      equipment: currentWorld.equipment.filter((e) => e.id !== id),
-      flows: currentWorld.flows.filter(
-        (f) => f.from.equipmentId !== id && f.to.equipmentId !== id
-      ),
-    }))
+    const { res } = await commitWorld((currentWorld) => {
+      if (!currentWorld.equipment.some((e) => e.id === id)) {
+        throw new Error(`Equipment "${id}" not found.`)
+      }
+      return {
+        ...currentWorld,
+        equipment: currentWorld.equipment.filter((e) => e.id !== id),
+        flows: currentWorld.flows.filter(
+          (f) => f.from.equipmentId !== id && f.to.equipmentId !== id
+        ),
+      }
+    })
     return {
       content: [{ type: 'text', text: JSON.stringify({ removed: id, ...res }, null, 2) }],
     }
@@ -275,7 +301,7 @@ server.tool(
 
 server.tool(
   'layout_process_line',
-  'Auto-layout an aligned industrial process line with connected flow edges along a passline',
+  'Auto-layout an aligned industrial process line with connected flow edges along a passline. Repeating a lineId lays that line out again; ids used outside the line are refused',
   {
     lineId: z.string(),
     buildingId: z.string().optional(),
@@ -303,17 +329,23 @@ server.tool(
       items,
     })
     const newIds = new Set(laid.equipment.map((e) => e.id))
-    const { next, res } = await commitWorld((currentWorld) => ({
-      ...currentWorld,
-      equipment: [
-        ...currentWorld.equipment.filter((e) => !newIds.has(e.id)),
-        ...laid.equipment,
-      ],
-      flows: [
-        ...currentWorld.flows.filter((f) => !f.id.startsWith(`${lineId}_flow_`)),
-        ...laid.flows,
-      ],
-    }))
+    const { next, res } = await commitWorld((currentWorld) => {
+      const taken = currentWorld.equipment.filter((e) => newIds.has(e.id) && e.lineId !== lineId)
+      if (taken.length) {
+        throw new Error(`Already used outside line "${lineId}": ${taken.map((e) => e.id).join(', ')}`)
+      }
+      return {
+        ...currentWorld,
+        equipment: [
+          ...currentWorld.equipment.filter((e) => !newIds.has(e.id)),
+          ...laid.equipment,
+        ],
+        flows: [
+          ...currentWorld.flows.filter((f) => !f.id.startsWith(`${lineId}_flow_`)),
+          ...laid.flows,
+        ],
+      }
+    })
     return {
       content: [
         {
