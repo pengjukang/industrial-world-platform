@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "es_hsm_v31",
   "name": "Electrical Steel Hot Strip Mill v3.1 (50W800 / Hi-B)",
-  "description": "3D Digital Twin of Hot Strip Mill Line Simulator v3.1: 3-Zone Reheating Furnace -> 5-Pass Reversing Rougher -> Rotary Crop Shear -> 7-Stand Finishing Mill (F1-F7 + 6 ISC Zones, FDT 880°C) -> 120m ROT Laminar Cooling (15 Banks, CT 580°C) -> Downcoilers.",
+  "description": "3D Digital Twin of Hot Strip Mill Line Simulator v3.1: 3-Zone Reheating Furnace -> 5-Pass Reversing Rougher -> Rotary Crop Shear -> 7-Stand Finishing Mill (F1-F7 + 6 ISC Zones, FDT 880°C) -> 120m ROT Laminar Cooling (12 Banks, CT 580°C) -> Downcoilers.",
   "units": "meters",
   "campus": {
     "size": [
@@ -618,7 +618,7 @@
     },
     {
       "id": "hsm_rot_bank_1",
-      "name": "ROT Laminar Cooling Zone 1 (Banks 1-5)",
+      "name": "ROT Laminar Cooling Zone 1 (Banks 1-4)",
       "archetype": "laminar_cooling",
       "buildingId": "bay_es_hsm",
       "lineId": "es_hsm_rot",
@@ -669,7 +669,7 @@
     },
     {
       "id": "hsm_rot_bank_2",
-      "name": "ROT Laminar Cooling Zone 2 (Banks 6-10)",
+      "name": "ROT Laminar Cooling Zone 2 (Banks 5-8)",
       "archetype": "laminar_cooling",
       "buildingId": "bay_es_hsm",
       "lineId": "es_hsm_rot",
@@ -720,7 +720,7 @@
     },
     {
       "id": "hsm_rot_bank_3",
-      "name": "ROT Laminar Cooling Zone 3 (Banks 11-15)",
+      "name": "ROT Laminar Cooling Zone 3 (Banks 9-12)",
       "archetype": "laminar_cooling",
       "buildingId": "bay_es_hsm",
       "lineId": "es_hsm_rot",
