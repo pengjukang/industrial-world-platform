@@ -225,4 +225,4 @@ Single HTML file (~25,000 lines) containing:
 
 ## License
 
-Internal use only. Developed for electrical steel hot strip mill simulation and training.
+Developed for electrical steel hot strip mill simulation and training. The source is public to view, but no open-source license has been granted: all rights reserved.
