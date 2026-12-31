@@ -57,6 +57,31 @@ docker compose logs --follow   # see what the services report
 - Stop the `npm run dev:...` terminals first; both use the same ports.
 - It can be reached from this machine only, because the services have no login. For other machines, see below.
 
+## Backup
+
+GitHub holds the code. The coil history, mill state, plant settings, access list and uploaded models exist only on the machine that runs ForgeWorld. To copy them, and the plant layouts, every day:
+
+```bash
+scripts/backup.py schedule my-pc
+```
+
+`my-pc` is a computer of yours in Tailscale (`tailscale file cp --targets` lists them). It gets each copy through Tailscale's file sharing, on Windows normally in Downloads. Without a name, copies stay on this machine only, which does not help when its disk fails.
+
+| Command | What it does |
+|---|---|
+| `scripts/backup.py status` | When the last copy was made and sent, and any problem |
+| `scripts/backup.py now` | Make and send a copy now |
+| `scripts/backup.py restore [FILE]` | Put a copy back, the newest unless you name one. The services stop for a moment, and what is there now is saved first |
+| `scripts/backup.py unpack DIR [FILE]` | Unpack a copy into an empty folder, to look at it |
+| `scripts/backup.py unschedule` | Stop the daily copies |
+
+- A copy is due every day from noon. A missed one is made within the hour after the machine is on again, and sending is repeated every hour until it works. After 3 days without success a desktop notification appears.
+- The last 30 copies stay in `~/forgeworld-backups`. Old ones on the other computer are yours to delete.
+- The plant password, the Claude API key and the private key of the plant connection are never copied. On a new machine, set those up again. The copies do contain login names and the plant's address, so keep them out of shared folders.
+- A new kind of data file is only saved once it is listed in `scripts/backup.py`.
+
+To move to a new machine: install ForgeWorld, copy the newest file there, run `scripts/backup.py restore FILE`, then `npm start`.
+
 ## Using the Studio from other machines
 
 [Tailscale](https://tailscale.com) provides HTTPS and the login, and `services/gateway` decides what each person may do. The other services keep accepting this machine only. Nobody gets in until you have done all of this:
