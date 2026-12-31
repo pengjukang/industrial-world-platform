@@ -38,6 +38,7 @@ import {
 } from '@forgeworld/schema'
 import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import type { StudioViewMode } from './scene/FlowEdge3D'
+import { MODEL_FILES, ModelImport, type ImportedModel } from './components/ModelImport'
 import { AgentPanel } from './components/AgentPanel'
 import { CoilQuality } from './components/CoilQuality'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
@@ -85,7 +86,8 @@ export default function App() {
   const [agentUsed, setAgentUsed] = useState(false)
   const isTwin = useIsTwin()
   const openPanel = isTwin || sidePanel === 'agent' ? sidePanel : null
-  const glbInputRef = useRef<HTMLInputElement | null>(null)
+  const modelInputRef = useRef<HTMLInputElement | null>(null)
+  const [modelImport, setModelImport] = useState<{ file: File; worldId: string } | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
   const canvasStateRef = useRef<RootState | null>(null)
 
@@ -157,18 +159,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [undo])
 
-  // Models picked from disk, keyed by world and equipment. Their blob: links only
-  // work in this tab, so they stay out of the shared world document.
-  const [localGlbs, setLocalGlbs] = useState<Record<string, string>>({})
-
   const validation = useMemo(() => validateWorld(world), [world])
   const selectedEquip = useMemo(
     () => world.equipment.find((e) => e.id === selectedId) ?? null,
     [world.equipment, selectedId]
   )
-  const selectedGlbUrl =
-    selectedEquip &&
-    (localGlbs[`${world.id}/${selectedEquip.id}`] ?? selectedEquip.asset?.glbUrl)
+  const selectedGlbUrl = selectedEquip?.asset?.glbUrl
 
   const handleTransformEquipment = useCallback(
     (id: string, position: Vec3, rotation: Vec3) => {
@@ -225,19 +221,62 @@ export default function App() {
     setSelectedId(null)
   }, [selectedId, updateWorld])
 
-  const handleAssignLocalGlb = useCallback(
-    (file: File) => {
-      if (!selectedId) return
-      const url = URL.createObjectURL(file)
-      setLocalGlbs((prev) => ({ ...prev, [`${world.id}/${selectedId}`]: url }))
-    },
-    [selectedId, world.id]
-  )
+  const handleModelImported = (model: ImportedModel, target: string | null) => {
+    const { worldId } = modelImport!
+    setModelImport(null)
+    if (worldId !== world.id) {
+      setNotice(`"${model.name}" was not added, because another world was opened meanwhile. Import it again.`)
+      return
+    }
+    const size = model.size && `${model.size.map((v) => v.toFixed(2)).join(' × ')} m`
+    if (target) {
+      const machine = world.equipment.find((e) => e.id === target)
+      if (!machine) {
+        setNotice(`"${model.name}" was saved, but the machine it was for is no longer in this world.`)
+        return
+      }
+      updateWorld((prev) => ({
+        ...prev,
+        equipment: prev.equipment.map((e) =>
+          e.id === target ? { ...e, asset: { ...e.asset, glbUrl: model.url } } : e
+        ),
+      }))
+      setNotice(
+        `${machine.name} now shows "${model.name}"${size ? ` (${size})` : ''}. Its own size, used for collisions, is still ${machine.dimensions.join(' × ')} m.`
+      )
+      return
+    }
+    const id = `model_${Date.now()}`
+    updateWorld((prev) => ({
+      ...prev,
+      equipment: [
+        ...prev.equipment,
+        {
+          id,
+          name: model.name,
+          archetype: 'generic_machine',
+          position: [0, 0, 2],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          dimensions: model.size ?? [...ARCHETYPE_DEFAULT_DIMENSIONS.generic_machine],
+          ports: [],
+          asset: { glbUrl: model.url },
+          params: {},
+          metadata: { createdIn: 'studio' },
+        },
+      ],
+    }))
+    setSelectedId(id)
+    setNotice(
+      size
+        ? `Added "${model.name}", ${size} (width × height × depth). Check the size, then move it into place.`
+        : `Added "${model.name}", but its size could not be read, so its box is only a guess.`
+    )
+  }
 
   const handleToggleSelectedGlb = useCallback(() => {
     if (!selectedId) return
     const showProcedural = Boolean(selectedGlbUrl)
-    setLocalGlbs(({ [`${world.id}/${selectedId}`]: _removed, ...rest }) => rest)
     updateWorld((prev) => ({
       ...prev,
       equipment: prev.equipment.map((e) =>
@@ -251,7 +290,7 @@ export default function App() {
           : e
       ),
     }))
-  }, [selectedId, selectedGlbUrl, updateWorld, world.id])
+  }, [selectedId, selectedGlbUrl, updateWorld])
 
   const handleImportCsv = useCallback(
     async (file: File) => {
@@ -304,7 +343,6 @@ export default function App() {
         >
           <WorldScene
             world={world}
-            localGlbs={localGlbs}
             validation={validation}
             useBlenderGlbs={useBlenderGlbs}
             viewMode={viewMode}
@@ -492,6 +530,26 @@ export default function App() {
             >
               <Upload size={14} /> Import CSV
             </button>
+            <input
+              ref={modelInputRef}
+              type="file"
+              accept={MODEL_FILES}
+              aria-label="3D model file"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) setModelImport({ file: f, worldId: world.id })
+                e.target.value = ''
+              }}
+            />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => modelInputRef.current?.click()}
+              title="Add a STEP, IGES or GLB model as a new machine, or use it for the selected one"
+            >
+              <Box size={14} /> Import 3D Model
+            </button>
             <button type="button" className="btn primary" onClick={handleExportJson}>
               <Download size={14} /> Export World JSON
             </button>
@@ -512,6 +570,15 @@ export default function App() {
                 <X size={13} />
               </button>
             </section>
+          )}
+          {modelImport && (
+            <ModelImport
+              key={`${modelImport.file.name}/${modelImport.file.lastModified}`}
+              file={modelImport.file}
+              selected={selectedEquip}
+              onDone={handleModelImported}
+              onClose={() => setModelImport(null)}
+            />
           )}
           <TelemetryCard setControls={setControls} send={sendToSim} />
           <section className="card">
@@ -611,17 +678,6 @@ export default function App() {
                 </div>
               </div>
               <div className="chip-grid" style={{ marginTop: 8 }}>
-                <input
-                  ref={glbInputRef}
-                  type="file"
-                  accept=".glb,.gltf"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) handleAssignLocalGlb(f)
-                    e.target.value = ''
-                  }}
-                />
                 <button
                   type="button"
                   className={`chip ${selectedGlbUrl ? 'active' : ''}`}
@@ -632,11 +688,11 @@ export default function App() {
                 <button
                   type="button"
                   className="chip"
-                  onClick={() => glbInputRef.current?.click()}
-                  title="Preview a model from disk. It is not saved with the world; to keep it, put it in assets/models"
+                  onClick={() => modelInputRef.current?.click()}
+                  title="Show a STEP, IGES or GLB model for this machine"
                 >
                   <Upload size={11} style={{ marginRight: 4 }} />
-                  Custom .glb
+                  Upload model
                 </button>
               </div>
             </section>

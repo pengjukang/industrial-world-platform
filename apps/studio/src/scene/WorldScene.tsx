@@ -29,7 +29,6 @@ export type GizmoMode = 'off' | 'translate' | 'rotate'
 
 interface WorldSceneProps {
   world: WorldDocument
-  localGlbs: Record<string, string>
   validation: ValidationReport
   useBlenderGlbs: boolean
   viewMode: StudioViewMode
@@ -59,7 +58,6 @@ function panelInsets(canvas: HTMLElement): Insets {
 
 export const WorldScene = memo(function WorldScene({
   world,
-  localGlbs,
   validation,
   useBlenderGlbs,
   viewMode,
@@ -233,7 +231,6 @@ export const WorldScene = memo(function WorldScene({
           key={node.id}
           node={node}
           glbUrl={
-            localGlbs[`${world.id}/${node.id}`] ??
             node.asset?.glbUrl ??
             (useBlenderGlbs && node.archetype !== 'generic_machine'
               ? `/models/${node.archetype}.glb`

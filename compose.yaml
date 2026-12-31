@@ -33,6 +33,7 @@ services:
       FORGEWORLD_PREVIEWS_DIR: ${PWD}/assets/previews
     volumes:
       - ./worlds:/app/worlds
+      - ./assets/uploads:/app/assets/uploads
       - ./assets/previews:${PWD}/assets/previews
     healthcheck:
       <<: *healthcheck
@@ -74,6 +75,7 @@ services:
     command: [node, ../../node_modules/vite/bin/vite.js, preview, --host, 127.0.0.1, --port, "5174", --strictPort, --configLoader, native]
     volumes:
       - ./assets/models:/app/assets/models:ro
+      - ./assets/uploads:/app/assets/uploads:ro
     healthcheck:
       <<: *healthcheck
       test: [CMD, node, -e, "fetch('http://127.0.0.1:5174/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

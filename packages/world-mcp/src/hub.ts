@@ -10,9 +10,11 @@ import {
   validateWorld,
   type WorldDocument,
 } from '@forgeworld/schema'
+import { MAX_MODEL_BYTES, addModel } from './models.js'
 import {
   DEFAULT_WORLD_ID,
   HUB_PORT,
+  HUB_URL,
   listWorldFiles,
   loadWorldFromDisk,
   saveWorldToDisk,
@@ -69,16 +71,19 @@ function safePngName(requested: unknown, fallback: string): string {
   return `${stem || fallback}.png`
 }
 
-async function readBody(req: http.IncomingMessage): Promise<string> {
+async function readBytes(req: http.IncomingMessage, limit: number): Promise<Buffer> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > MAX_BODY_BYTES) throw new Error('Request body too large')
+    if (size > limit) throw new Error('Request body too large')
     chunks.push(chunk)
   }
-  return Buffer.concat(chunks).toString('utf-8')
+  return Buffer.concat(chunks)
 }
+
+const readBody = async (req: http.IncomingMessage) =>
+  (await readBytes(req, MAX_BODY_BYTES)).toString('utf-8')
 
 function sendJson(res: http.ServerResponse, status: number, payload: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json' })
@@ -171,6 +176,19 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     if (shown) setWorld(parsed, true)
     else saveInBackground(parsed)
     sendJson(res, 200, { ok: true, id: parsed.id, shown, revision })
+    return
+  }
+
+  // The body is the file itself: /api/models?name=stand.step&up=z
+  if (req.method === 'POST' && req.url?.startsWith('/api/models?')) {
+    const query = new URL(req.url, HUB_URL).searchParams
+    const data = await readBytes(req, MAX_MODEL_BYTES)
+    try {
+      const { url } = await addModel(query.get('name') ?? '', data, query.get('up') ?? 'z')
+      sendJson(res, 200, { ok: true, url })
+    } catch (err) {
+      sendJson(res, 422, { ok: false, error: (err as Error).message })
+    }
     return
   }
 

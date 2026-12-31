@@ -19,6 +19,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forgeworld-test-'))
 const worldsDir = path.join(root, 'worlds')
 const previewsDir = path.join(root, 'assets', 'previews')
+const uploadsDir = path.join(root, 'assets', 'uploads')
 let port = 0
 let env: Record<string, string>
 let hub: ChildProcess
@@ -107,6 +108,7 @@ before(async () => {
     PATH: process.env.PATH ?? '',
     FORGEWORLD_WORLDS_DIR: worldsDir,
     FORGEWORLD_PREVIEWS_DIR: previewsDir,
+    FORGEWORLD_UPLOADS_DIR: uploadsDir,
     FORGEWORLD_HUB_PORT: String(port),
   }
 })
@@ -390,4 +392,76 @@ test('a camera bookmark or machine that does not exist is refused, not ignored',
   assert.equal((await send({ action: 'set_camera', bookmarkId: 'overview' })).body.ok, true)
   assert.equal((await send({ action: 'set_camera', bookmarkId: null, position: [0, 1, 2] })).body.ok, true)
   assert.equal((await send({ action: 'set_overlays', selectedId: '' })).body.ok, true)
+})
+
+/** The parts of a GLB that say where the model is and what colours it has. */
+function readGlb(url: string) {
+  const file = fs.readFileSync(path.join(uploadsDir, decodeURIComponent(path.basename(url))))
+  const gltf = JSON.parse(file.toString('utf-8', 20, 20 + file.readUInt32LE(12)))
+  const boxes = gltf.meshes[0].primitives.map((p: any) => gltf.accessors[p.attributes.POSITION])
+  const edge = (pick: (...v: number[]) => number, side: 'min' | 'max') =>
+    [0, 1, 2].map((k) => Number(pick(...boxes.map((b: any) => b[side][k])).toFixed(3)) + 0)
+  return {
+    min: edge(Math.min, 'min'),
+    max: edge(Math.max, 'max'),
+    colors: gltf.materials.map((m: any) =>
+      m.pbrMetallicRoughness.baseColorFactor.map((c: number) => Number(c.toFixed(2)))
+    ),
+  }
+}
+
+function upload(name: string, body: Buffer, up = 'z'): Promise<{ status: number; body: any }> {
+  return new Promise((resolve, reject) => {
+    const query = new URLSearchParams({ name, up })
+    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: `/api/models?${query}` }, (res) => {
+      let text = ''
+      res.on('data', (c) => (text += c))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(text) }))
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+const sample = (name: string) => fs.readFileSync(path.resolve(DIST, '..', 'test', name))
+
+test('a STEP assembly becomes a model in metres that stands on the floor', async () => {
+  // A 2 x 1 x 0.5 m grey base with two red posts, 1.5 m high, drawn in mm away from the origin.
+  const { body } = await upload('Mill frame.STEP', sample('frame.step'))
+  assert.equal(body.url, '/uploads/Mill_frame.glb')
+  const model = readGlb(body.url)
+  assert.deepEqual(model.min, [-1, 0, -0.5])
+  assert.deepEqual(model.max, [1, 2, 0.5])
+  assert.deepEqual(model.colors, [[0.21, 0.21, 0.21, 1], [1, 0, 0, 1]])
+
+  // The same file again is the same model. Another one never replaces it.
+  assert.equal((await upload('Mill frame.STEP', sample('frame.step'))).body.url, body.url)
+  const yUp = (await upload('Mill frame.STEP', sample('frame.step'), 'y')).body.url
+  assert.equal(yUp, '/uploads/Mill_frame-2.glb')
+  assert.deepEqual(readGlb(yUp).max, [1, 1, 1])
+  assert.deepEqual(readGlb(body.url).max, [1, 2, 0.5])
+})
+
+test('IGES and GLB files work, and names stay inside the folder', async () => {
+  const { body } = await upload('../../轧机.igs', sample('box.igs'))
+  assert.equal(decodeURIComponent(body.url), '/uploads/_轧机.glb')
+  assert.deepEqual(readGlb(body.url).max, [1, 0.5, 0.5])
+  const glb = fs.readFileSync(path.join(uploadsDir, '_轧机.glb'))
+  assert.equal((await upload('copy.glb', glb)).body.url, '/uploads/copy.glb')
+})
+
+test('files that are not models are refused and leave nothing behind', async () => {
+  const before = fs.readdirSync(uploadsDir).sort()
+  for (const [name, reason] of [
+    ['bad.step', /not a readable STEP/],
+    ['bad.glb', /not a complete GLB/],
+    ['part.sldprt', /Use a STEP/],
+    ['step', /Use a STEP/],
+  ] as const) {
+    const res = await upload(name, Buffer.from('this is not a model at all'))
+    assert.equal(res.status, 422)
+    assert.match(res.body.error, reason)
+  }
+  assert.deepEqual(fs.readdirSync(uploadsDir).sort(), before)
+  assert.equal((await request('POST', '/api/models?name=a.glb', undefined, { Origin: 'https://evil.example' })).status, 403)
 })

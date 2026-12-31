@@ -56,6 +56,18 @@ docker compose logs --follow   # see what the services report
 - Stop the `npm run dev:...` terminals first; both use the same ports.
 - It can be reached from this machine only, because the services have no login.
 
+## Importing CAD models
+
+**Import 3D Model** in the toolbar takes STEP (`.step`, `.stp`), IGES (`.iges`, `.igs`) and GLB files of up to 200 MB. Add the model as a new machine, or use it for the selected one. Undo takes it out of the world again.
+
+- Units are read from the CAD file, and assemblies and colours are kept. The model is centred and put on the floor. If it lies on its side, import it again with **Y** as the up direction. GLB files are used as they are.
+- A new machine gets the size of its model. An existing machine keeps its own size, which collision checks use.
+- Small files take a few seconds. A 20 MB test file took about two minutes; a conversion stops after four, so simplify very detailed models in your CAD program first.
+- An assembly must be one file. Native formats such as SolidWorks or Inventor need a STEP export first. STL, OBJ and FBX go through the `forgeworld-assets` agent tools.
+- Models are saved in `assets/uploads`. Git ignores that folder, because CAD files may belong to a supplier; back it up yourself. Without the model, a machine shows its built-in shape. To share a model with the project, move it to `assets/models` and use `/models/<name>.glb` in the world file.
+
+The conversion uses [occt-import-js](https://github.com/kovacsv/occt-import-js) (Open CASCADE, LGPL 2.1) and runs on this machine.
+
 ## Agent in the Studio
 
 **Agent** in the toolbar opens a chat beside the 3D view. Ask about the plant ("How good was the thickness of the last coils?") or ask for a change ("Move the coil box 2 m downstream"). It uses the same tools as other agents, except the Blender ones.
@@ -103,7 +115,7 @@ How the data flows: `publisher.js` runs inside the HMI page and sends a snapshot
 
 The TCM-5 plant still uses demo formulas (`services/sim-bridge/adapter.py`).
 
-The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true. "Custom .glb" is a preview for the current browser tab; to keep a model with a world, put it in `assets/models` and reference it as `/models/<name>.glb`.
+The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true.
 
 ## Connecting AI Agents (MCP)
 

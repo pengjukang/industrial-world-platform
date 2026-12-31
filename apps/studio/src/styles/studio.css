@@ -232,6 +232,22 @@ body,
   color: var(--muted);
 }
 
+.model-import {
+  display: grid;
+  gap: 8px;
+  border-color: var(--accent);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.model-import select {
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #1e293b;
+  color: var(--text);
+}
+
 .issue-list {
   list-style: none;
   display: flex;

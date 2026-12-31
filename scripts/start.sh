@@ -14,7 +14,7 @@ for entry in hub:4100 sim:4200 agent:4300 studio:5174; do
 done
 
 # Created here, because Docker would create missing folders as root
-mkdir -p services/sim-bridge/data services/agent/data assets/previews
+mkdir -p services/sim-bridge/data services/agent/data assets/previews assets/uploads
 chmod 700 services/agent/data # for the Claude API key
 FORGEWORLD_USER="$(id -u):$(id -g)" docker compose up --detach --build --wait
 echo "ForgeWorld is running: http://localhost:5174"

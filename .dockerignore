@@ -11,6 +11,7 @@
 services/sim-bridge/data
 services/agent/data
 assets/previews
+assets/uploads
 mcp-servers/asset-pipeline-mcp
 scripts
 compose.yaml

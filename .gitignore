@@ -8,5 +8,7 @@ __pycache__/
 .env.*
 .DS_Store
 services/sim-bridge/data/
+# Uploaded CAD models, which may be a supplier's property
+assets/uploads/
 # Holds the Claude API key
 services/agent/data/

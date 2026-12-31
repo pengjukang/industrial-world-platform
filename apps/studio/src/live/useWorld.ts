@@ -10,7 +10,7 @@ import {
 import defaultWorldJson from '../../../../worlds/tcm5_plant.world.json'
 import { useSocket } from './useSocket'
 
-const HUB_URL: string = import.meta.env.VITE_HUB_URL ?? 'http://127.0.0.1:4100'
+export const HUB_URL: string = import.meta.env.VITE_HUB_URL ?? 'http://127.0.0.1:4100'
 const MAX_UNDO = 50
 
 /** The shared world: kept in step with the hub, edited as small patches, undoable. */

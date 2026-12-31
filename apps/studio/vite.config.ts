@@ -5,12 +5,22 @@ import path from 'node:path'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
 const MODELS_DIR = path.join(REPO_ROOT, 'assets', 'models')
+// Models uploaded in the Studio; the hub saves them here.
+const UPLOADS_DIR = process.env.FORGEWORLD_UPLOADS_DIR ?? path.join(REPO_ROOT, 'assets', 'uploads')
 
-/** Serves assets/models at /models in development, and copies it into the build. */
+function decode(url: string): string {
+  try {
+    return decodeURIComponent(url)
+  } catch {
+    return '' // answered with "not found"
+  }
+}
+
+/** Serves assets/models at /models and assets/uploads at /uploads, and copies the first into the build. */
 function forgeworldModels(): Plugin {
-  const serve: Connect.NextHandleFunction = (req, res) => {
-    const name = path.basename((req.url || '').split('?')[0])
-    const filePath = path.join(MODELS_DIR, name)
+  const serve = (folder: string): Connect.NextHandleFunction => (req, res) => {
+    const name = path.basename(decode((req.url || '').split('?')[0]))
+    const filePath = path.join(folder, name)
     if (!name || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
       res.statusCode = 404
       res.end('Model not found')
@@ -19,10 +29,14 @@ function forgeworldModels(): Plugin {
     res.setHeader('Content-Type', 'model/gltf-binary')
     fs.createReadStream(filePath).pipe(res)
   }
+  const use = ({ middlewares }: { middlewares: Connect.Server }) => {
+    middlewares.use('/models', serve(MODELS_DIR))
+    middlewares.use('/uploads', serve(UPLOADS_DIR))
+  }
   return {
     name: 'forgeworld-models',
-    configureServer: (server) => void server.middlewares.use('/models', serve),
-    configurePreviewServer: (server) => void server.middlewares.use('/models', serve),
+    configureServer: use,
+    configurePreviewServer: use,
     generateBundle() {
       for (const name of fs.readdirSync(MODELS_DIR)) {
         if (!name.endsWith('.glb')) continue
