@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import coils
-from coils import CoilHistory, summarize
+from coils import LIMITS, CoilHistory, summarize, summarize_plant
 from twin import TWIN_DIR
 
 SAMPLE = json.loads((TWIN_DIR / "coil.sample.json").read_text())
@@ -37,6 +37,32 @@ class SummaryTest(unittest.TestCase):
                        {"profile": {**SAMPLE["profile"], "fdt_c": []}}):
             with self.subTest(change=change), self.assertRaises((ValueError, KeyError, TypeError)):
                 summarize({**SAMPLE, **change})
+
+
+class PlantSummaryTest(unittest.TestCase):
+    def coil(self, **changes) -> dict:
+        return {**numbered(1), "coil": "A/1", "source": "plant", "limits": None, **changes}
+
+    def test_what_is_known_is_judged(self) -> None:
+        full = summarize_plant(self.coil())
+        self.assertEqual((full["results"], full["quality"]), (summarize(SAMPLE)["results"], "good"))
+        self.assertNotIn("A/1", full["key"])
+
+    def test_missing_readings_or_targets_are_not_called_good(self) -> None:
+        no_ct = {**SAMPLE["profile"], "ct_c": [None]}
+        summary = summarize_plant(self.coil(profile=no_ct))
+        self.assertIsNone(summary["results"]["ct_c"])
+        self.assertIsNone(summary["quality"])
+        summary = summarize_plant(self.coil(targets={**SAMPLE["targets"], "ct_c": None}))
+        self.assertIsNone(summary["results"]["ct_c"]["within_pct"])
+        self.assertIsNone(summary["quality"])
+        thick = {**no_ct, "thickness_mm": [2.2]}
+        self.assertEqual(summarize_plant(self.coil(profile=thick))["quality"], "reject")
+
+    def test_the_plants_own_limits_count(self) -> None:
+        limits = {**LIMITS, "thickness_mm": {"marginal": 0.3, "reject": 0.4}}
+        profile = {**SAMPLE["profile"], "thickness_mm": [2.2]}
+        self.assertEqual(summarize_plant(self.coil(profile=profile, limits=limits))["quality"], "good")
 
 
 class HistoryTest(unittest.TestCase):

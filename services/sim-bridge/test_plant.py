@@ -18,8 +18,9 @@ from fastapi import HTTPException
 
 import main
 import plant_client
-from plant import PlantAdapter, StripTracker, snapshot
+from plant import PlantAdapter, StripTracker, plant_coils, snapshot
 from plant_client import GEOMETRY, TAGS, PlantConfigError, load_config
+from plant_coils import CoilRecorder
 from plc_sim import EXAMPLE, Plc, plc_values
 from twin import TWIN_DIR, build_frame
 
@@ -76,6 +77,14 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(convert("order.coil", 4711), "4711")
         for bad in (float("nan"), "12", None, [1.0]):
             self.assertIsNone(convert("f1.force", bad))
+
+    def test_the_plants_coil_limits(self) -> None:
+        limits = {n: {"marginal": 1, "reject": 2} for n in ("thickness_mm", "fdt_c", "ct_c")}
+        self.assertIsNone(self.load(settings()).coil_limits)
+        self.assertEqual(self.load(settings(coil_limits=limits)).coil_limits, limits)
+        for wrong in ({}, [], {**limits, "ct_c": {"marginal": 3, "reject": 2}}, {**limits, "ct_c": {"marginal": 3}}):
+            with self.assertRaisesRegex(PlantConfigError, "coil_limits"):
+                self.load(settings(coil_limits=wrong))
 
     def test_mistakes_are_explained(self) -> None:
         tag = {"f1.force": {"node": "ns=2;s=A"}}
@@ -191,6 +200,107 @@ class TrackerTest(unittest.TestCase):
         self.assertGreater(forward[-1], 0.5)
 
 
+class CoilTest(unittest.TestCase):
+    """Strips with a thickness and temperatures that depend only on the place along the strip."""
+
+    SPEED, LENGTH, RUNOUT = 10.0, 600.0, 120.0
+    thickness = staticmethod(lambda at: 2 + at / 10000)
+    coiling = staticmethod(lambda at: 550 + at / 20)
+
+    def roll(self, heads: dict[str, float], until: float, start: float = 0.0, dt: float = 0.5, change=None) -> list:
+        """Roll strips whose heads enter F7 at the given times. Returns the finished coils."""
+        recorder, coils = CoilRecorder(GEOMETRY), []
+        for step in range(int(start / dt), int(until / dt)):
+            t = step * dt
+            at_f7 = {n: (t - head) * self.SPEED for n, head in heads.items()}
+            in_f7 = next((n for n, at in at_f7.items() if 0 <= at < self.LENGTH), None)
+            coiled = next((at - self.RUNOUT for at in at_f7.values() if 0 <= at - self.RUNOUT < self.LENGTH), None)
+            values = {
+                "f7.metal_in": in_f7 is not None, "f7.speed": self.SPEED, "coiler.speed": self.SPEED,
+                "finishing.thickness": self.thickness(at_f7[in_f7]) if in_f7 else 0.0,
+                "finishing.temp": 880.0 if in_f7 else 0.0,
+                "coiler.coiling": coiled is not None,
+                "runout.temp": self.coiling(coiled) if coiled is not None else 0.0,
+                "order.coil": in_f7 or "", "order.grade": "50W800", "order.width": 1250.0,
+                "order.thickness": 2.0, "order.fdt_target": 880.0, "order.ct_target": 560.0,
+            }
+            if change:
+                change(t, values)
+            if coil := recorder.update(values, dt):
+                coils.append(coil)
+        self.recorder = recorder
+        return coils
+
+    def check(self, coil: dict, holes: int = 0) -> None:
+        self.assertAlmostEqual(coil["length_m"], self.LENGTH, delta=2 * self.SPEED * 0.5)
+        spacing = coil["spacing_m"]
+        for name, expected, slope in (("thickness_mm", self.thickness, 1 / 10000), ("ct_c", self.coiling, 1 / 20)):
+            values = coil["profile"][name]
+            self.assertEqual(len(values), len(coil["profile"]["fdt_c"]))
+            self.assertLessEqual(values[1:-2].count(None), holes)
+            for i, value in enumerate(values[1:-2], 1):
+                if value is None:
+                    continue
+                self.assertAlmostEqual(value, expected(i * spacing), delta=12 * slope, msg=f"{name} {i}")
+
+    def test_readings_belong_to_their_place_on_the_strip(self) -> None:
+        coil, = self.roll({"A-17/3": 5}, until=100)
+        self.check(coil)
+        self.assertEqual((coil["coil"], coil["grade"], coil["width_mm"]), ("A-17/3", "50W800", 1250))
+        self.assertEqual(coil["targets"], {"thickness_mm": 2, "fdt_c": 880, "ct_c": 560})
+        self.assertIsNone(coil["weight_t"])  # not measured
+
+    def test_the_next_strip_may_be_in_f7_while_the_last_is_coiled(self) -> None:
+        coils = self.roll({"1": 5, "2": 5 + 66, "3": 5 + 132}, until=230)
+        self.assertEqual([c["coil"] for c in coils], ["1", "2", "3"])
+        for coil in coils:
+            self.check(coil)
+
+    def test_a_strip_that_was_not_seen_from_its_head_is_left_out(self) -> None:
+        for start in (30, 68, 74):  # in F7 and on the coiler, only on the coiler, and just before its end
+            with self.subTest(start=start):
+                coils = self.roll({"1": 5, "2": 85}, start=start, until=180)
+                self.assertEqual([c["coil"] for c in coils], ["2"])
+                self.check(coils[0])
+
+    def test_a_strip_that_never_reaches_the_coiler_is_not_a_coil(self) -> None:
+        def cobble(t, values):
+            if t < 85:
+                values["coiler.coiling"] = False
+
+        coils = self.roll({"1": 5, "2": 85}, until=180, change=cobble)
+        self.assertEqual([c["coil"] for c in coils], ["2"])
+        self.check(coils[0])
+
+    def test_flickering_signals_do_not_split_a_coil(self) -> None:
+        def flicker(t, values):
+            if t in (20, 50):
+                values["f7.metal_in"] = values["coiler.coiling"] = False
+            if t == 40:
+                values.update(dict.fromkeys(("f7.metal_in", "f7.speed", "coiler.coiling")))
+            if t == 71:
+                values["coiler.coiling"] = False
+
+        coil, = self.roll({"1": 5}, until=100, change=flicker)
+        self.check(coil, holes=3)  # one for each read without a signal
+
+    def test_missing_signals_stay_empty(self) -> None:
+        def without(*tags):
+            return lambda t, values: [values.pop(tag) for tag in tags]
+
+        coil, = self.roll({"1": 5}, until=100, change=without("runout.temp", "order.ct_target", "order.coil"))
+        self.assertEqual(set(coil["profile"]["ct_c"]), {None})
+        self.assertEqual((coil["coil"], coil["targets"]["ct_c"]), (None, None))
+        for tag in ("f7.metal_in", "f7.speed", "coiler.coiling"):
+            self.assertEqual(self.roll({"1": 5, "2": 85, "3": 165, "4": 245, "5": 325}, until=420, change=without(tag)), [])
+            self.assertLessEqual(len(self.recorder.strips), 3)
+
+    def test_lines_have_no_holes_at_full_speed(self) -> None:
+        for dt in (0.1, 0.5, 2.0):
+            coil, = self.roll({"1": 6}, until=100, dt=dt)
+            self.assertNotIn(None, coil["profile"]["thickness_mm"][1:-1], dt)
+
+
 async def until(condition, seconds=8.0) -> None:
     deadline = time.monotonic() + seconds
     while not condition():
@@ -280,6 +390,34 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             async with Client(self.endpoint) as other:
                 await other.get_node(plc.nodes["f1.force"].nodeid).write_value(1.0)
             self.assertGreater(self.changes, before)
+
+    async def test_coils_of_a_simulated_plc_are_kept_apart(self) -> None:
+        async with Plc(self.endpoint) as plc:
+            coils = plant_coils(self.folder)
+            plant = self.plant()
+            plant.coils = coils
+            await until(lambda: "summary" in plant.step(0))
+            self.assertTrue(plant.last_frame["simulated_plc"])
+            self.assertIsNone(plant.last_frame["latest_coil"])
+            speed = {"f7.speed": 100.0, "coiler.speed": 100.0, "finishing.thickness": 2.01, "order.coil": "7"}
+            for change in ({"f7.metal_in": False, "coiler.coiling": False, **speed}, {"f7.metal_in": True},
+                           {"coiler.coiling": True}, {"f7.metal_in": False}):
+                await plc.publish(change)
+                await asyncio.sleep(1.2)
+            await plc.publish({"coiler.coiling": False})
+            await until(lambda: plant.step(0)["latest_coil"])
+        summary, = coils["simulated_plc"].summaries()
+        self.assertEqual((summary["coil"], summary["source"]), ("7", "simulated_plc"))
+        self.assertEqual(coils["plant"].summaries(), [])
+        again = plant_coils(self.folder)
+        self.assertEqual(again["simulated_plc"].summaries(), [summary])
+        self.assertFalse((self.folder / "plant_coils.jsonl").exists())
+        with mock.patch.object(main, "coils", {"simulation": main.twin.history, **again}):
+            with mock.patch.object(main, "plant", plant):
+                self.assertEqual(main.list_coils(), [summary])
+            self.assertEqual(main.list_coils("simulated_plc"), [summary])
+            self.assertEqual(main.list_coils("plant"), [])
+            self.assertEqual(main.get_coil(summary["key"])["coil"], "7")
 
     async def test_bad_signals_and_wrong_addresses_stay_empty(self) -> None:
         tags = settings()["tags"]

@@ -18,7 +18,7 @@ export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
   const telemetry = useTelemetry((f) => f)
   const waiting = useWaitingMessage()
   const isPlant = useLiveSource() === 'plant'
-  const title = isPlant ? 'Real Plant (view only)' : 'Live Plant Telemetry'
+  const title = !isPlant ? 'Live Plant Telemetry' : telemetry?.simulated_plc ? 'Simulated PLC (view only)' : 'Real Plant (view only)'
   if (!telemetry) {
     return waiting ? (
       <section className="card">

@@ -22,9 +22,13 @@ from asyncua.crypto import security_policies
 from asyncua.crypto.cert_gen import setup_self_signed_certificate
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
+from coils import LIMITS
+
 logger = logging.getLogger("uvicorn.error")
 logging.getLogger("asyncua").setLevel(logging.CRITICAL)  # connection trouble is reported here, once
 
+# How the simulated PLC (plc_sim.py) names itself, so that its values are never taken for real ones.
+SIMULATED_PLC = "urn:forgeworld:simulated-plc"
 TIMEOUT_SEC = 3.0
 RETRY_SEC = 5.0
 
@@ -118,6 +122,7 @@ class PlantConfig:
     security: str = "none"
     user: str | None = None
     geometry: dict[str, float] = field(default_factory=dict)
+    coil_limits: dict[str, dict[str, float]] | None = None
 
     @property
     def password_file(self) -> Path:
@@ -151,6 +156,22 @@ def _signal(tag: str, entry: Any) -> Signal | None:
     return Signal(node, unit, scale * factor, offset)
 
 
+def _coil_limits(raw: Any) -> dict[str, dict[str, float]] | None:
+    """How far a coil may be off target, when the plant's own limits are given."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.keys() != LIMITS.keys() or not all(
+        isinstance(limit, dict) and limit.keys() == {"marginal", "reject"}
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in limit.values())
+        and 0 < limit["marginal"] <= limit["reject"] < 1e4
+        for limit in raw.values()
+    ):
+        raise PlantConfigError(
+            f'coil_limits needs {", ".join(LIMITS)}, each like {{"marginal": 0.02, "reject": 0.05}}'
+        )
+    return raw
+
+
 def load_config(path: Path) -> PlantConfig:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -163,7 +184,7 @@ def load_config(path: Path) -> PlantConfig:
         raise PlantConfigError(f"Could not read {path.name}: {exc}") from exc
     if not isinstance(raw, dict) or not isinstance(raw.get("tags"), dict):
         raise PlantConfigError(f"{path.name}: 'tags' is missing")
-    if unknown := raw.keys() - {"endpoint", "security", "user", "interval_ms", "geometry", "tags"}:
+    if unknown := raw.keys() - {"endpoint", "security", "user", "interval_ms", "geometry", "coil_limits", "tags"}:
         raise PlantConfigError(f"{path.name}: unknown setting {', '.join(sorted(unknown))}")
     endpoint = raw.get("endpoint")
     if not isinstance(endpoint, str) or not endpoint.startswith("opc.tcp://"):
@@ -190,7 +211,8 @@ def load_config(path: Path) -> PlantConfig:
         isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 1e5 for v in geometry.values()
     ):
         raise PlantConfigError(f"geometry may have {', '.join(GEOMETRY)}, each above 0")
-    return PlantConfig(endpoint, signals, path.parent, interval / 1000, security, user, {**GEOMETRY, **geometry})
+    return PlantConfig(endpoint, signals, path.parent, interval / 1000, security, user,
+                       {**GEOMETRY, **geometry}, _coil_limits(raw.get("coil_limits")))
 
 
 def _reason(exc: BaseException) -> str:
@@ -211,6 +233,7 @@ class PlantReader:
         self.config = config
         self.on_read = on_read
         self.problem: str | None = None
+        self.simulated = False  # connected to plc_sim.py instead of a plant
 
     async def run(self) -> None:
         while True:
@@ -237,6 +260,7 @@ class PlantReader:
             await asyncio.wait_for(client.connect(), 4 * TIMEOUT_SEC)
             if remember:
                 self._server_certificate.write_bytes(remember)
+            self.simulated = SIMULATED_PLC in await client.get_namespace_array()
             nodes, unknown = await self._nodes(client)
             loop = asyncio.get_running_loop()
             due = loop.time()

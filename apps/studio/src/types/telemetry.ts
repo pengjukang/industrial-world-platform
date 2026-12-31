@@ -136,6 +136,8 @@ export interface TelemetryFrame {
   process?: MillProcess
   /** Only for the hot strip mill, which can show either. */
   live_source?: LiveSource
+  /** The plant's signals come from the simulated PLC for trying out, not from a real mill. */
+  simulated_plc?: boolean
   /** How many of the plant's signals are usable, and why the others are not. */
   signals?: { good: number; total: number; missing: Record<string, string> }
 }

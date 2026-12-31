@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from adapter import SimulationAdapter
+from coils import CoilHistory, summarize_plant
 from plant_client import ZONES, PlantConfig, PlantReader, load_config
+from plant_coils import CoilRecorder
 from twin import LAYOUTS, STALE_AFTER_SEC, build_frame
 
 READ_ONLY = "This is the real plant, which can only be viewed. Switch to Simulation first"
@@ -280,17 +282,27 @@ def snapshot(v: dict[str, Any], tracker: StripTracker, geometry: dict[str, float
     }
 
 
+def plant_coils(folder: Path | None = None) -> dict[str, CoilHistory]:
+    """Coils made of signals. Those of a simulated PLC must never mix with the real plant's."""
+    return {
+        source: CoilHistory(folder / f"{source}_coils.jsonl" if folder else None, summarize_plant)
+        for source in ("plant", "simulated_plc")
+    }
+
+
 class PlantAdapter(SimulationAdapter):
     """Shows the real mill in the hot strip mill worlds. It has no way to control anything."""
 
     name = "plant"
     world_ids = tuple(LAYOUTS)
 
-    def __init__(self, config: PlantConfig) -> None:
+    def __init__(self, config: PlantConfig, coils: dict[str, CoilHistory] | None = None) -> None:
         self.config = config
         self.world_id = self.world_ids[0]
         self.reader = PlantReader(config, self._received)
         self.tracker = StripTracker(config.geometry)
+        self.recorder = CoilRecorder(config.geometry)
+        self.coils = coils or plant_coils()
         self.values: dict[str, Any] = {}
         self.missing: dict[str, str] = {}
         self.started = time.monotonic()
@@ -300,8 +312,12 @@ class PlantAdapter(SimulationAdapter):
         self.last_frame = self.step(0)
 
     @classmethod
-    def from_file(cls, path: Path) -> PlantAdapter:
-        return cls(load_config(path))
+    def from_file(cls, path: Path, coils: dict[str, CoilHistory] | None = None) -> PlantAdapter:
+        return cls(load_config(path), coils)
+
+    @property
+    def coil_source(self) -> str:
+        return "simulated_plc" if self.reader.simulated else "plant"
 
     def start(self) -> None:
         if self._task is None:
@@ -317,11 +333,16 @@ class PlantAdapter(SimulationAdapter):
         now = time.monotonic()
         if self.read_at is None or now - self.read_at > STALE_AFTER_SEC:
             self.tracker.reset()  # the steel has moved on unseen
+            self.recorder.reset()
             dt = 0.0
         else:
             dt = now - self.read_at
         self.values, self.missing, self.read_at = values, missing, now
         self.tracker.update(values, dt)
+        if coil := self.recorder.update(values, dt):
+            self.coils[self.coil_source].add(
+                {**coil, "source": self.coil_source, "limits": self.config.coil_limits}
+            )
         self._changed.set()
 
     async def wait(self) -> None:
@@ -332,7 +353,13 @@ class PlantAdapter(SimulationAdapter):
         self._changed.clear()
 
     def step(self, dt: float) -> dict[str, Any]:
-        base = {"adapter": self.name, "world_ids": list(self.world_ids), "live_source": "plant"}
+        base = {
+            "adapter": self.name,
+            "world_ids": list(self.world_ids),
+            "live_source": "plant",
+            "simulated_plc": self.reader.simulated,
+            "latest_coil": self.coils[self.coil_source].latest,
+        }
         if self.read_at is None or time.monotonic() - self.read_at > STALE_AFTER_SEC:
             waiting = self.reader.problem or (
                 "Connecting to the plant…" if self.read_at is None else "No plant data: the server stopped answering"

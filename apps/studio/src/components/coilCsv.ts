@@ -20,8 +20,9 @@ export function coilsCsv(coils: CoilSummary[]): string {
     ['target', 'mean', 'min', 'max', 'tolerance', 'within_tolerance_pct'].map((name) => `${m}_${name}`)
   )
   return toCsv([
-    ['coil', 'finished_at_utc', 'steel', 'width_mm', 'length_m', 'weight_t', 'quality', ...columns],
+    ['source', 'coil', 'finished_at_utc', 'steel', 'width_mm', 'length_m', 'weight_t', 'quality', ...columns],
     ...coils.map((c) => [
+      c.source,
       c.coil,
       c.finished_at,
       c.grade,
@@ -30,8 +31,8 @@ export function coilsCsv(coils: CoilSummary[]): string {
       c.weight_t,
       c.quality,
       ...MEASURES.flatMap((m) => {
-        const { mean, min, max, within_pct } = c.results[m]
-        return [c.targets[m], mean, min, max, c.limits[m].marginal, within_pct]
+        const r = c.results[m]
+        return [c.targets[m], r?.mean, r?.min, r?.max, c.limits[m].marginal, r?.within_pct]
       }),
     ]),
   ])
@@ -51,4 +52,4 @@ export function readingsCsv(coil: Coil): string {
 
 /** Coil numbers start again with each campaign, so the name carries the finishing time too. */
 export const coilFileName = (coil: CoilSummary) =>
-  `coil-${coil.coil}-${coil.finished_at.slice(0, 19).replace('T', '-').replaceAll(':', '')}`
+  `${coil.source === 'simulation' ? '' : `${coil.source.replace('_', '-')}-`}coil-${String(coil.coil ?? 'unknown').replace(/[^\w.-]+/g, '_')}-${coil.finished_at.slice(0, 19).replace('T', '-').replaceAll(':', '')}`

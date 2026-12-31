@@ -6,6 +6,7 @@ import { coilFileName, coilsCsv, readingsCsv } from './coilCsv.ts'
 const result = { mean: 2.001, min: 1.99, max: 2.03, within_pct: 98.5 }
 const coil: Coil = {
   key: 'k',
+  source: 'simulation',
   coil: 7,
   finished_at: '2026-12-31T20:34:07.850Z',
   grade: '50W800',
@@ -51,4 +52,23 @@ test('text cannot break the columns or run as a formula', () => {
 
 test('file names have the number and the time, and nothing a file system refuses', () => {
   assert.equal(coilFileName(coil), 'coil-7-2026-12-31-203407')
+})
+
+test('what a plant does not report stays empty, and its coil numbers may be any text', () => {
+  const plant: Coil = {
+    ...coil,
+    source: 'plant',
+    coil: '=A/1',
+    weight_t: null,
+    quality: null,
+    targets: { ...coil.targets, ct_c: null },
+    results: { ...coil.results, ct_c: null },
+  }
+  const [names, values] = coilsCsv([plant]).split('\r\n').map((line) => line.split(','))
+  const at = (name: string) => values[names.indexOf(name)]
+  assert.equal(values.length, names.length)
+  assert.deepEqual([at('source'), at('coil'), at('weight_t'), at('quality')], ['plant', "'=A/1", '', ''])
+  assert.deepEqual([at('ct_c_target'), at('ct_c_mean'), at('ct_c_within_tolerance_pct')], ['', '', ''])
+  assert.match(coilFileName(plant), /^plant-coil-_A_1-2026/)
+  assert.match(coilFileName({ ...plant, coil: null, source: 'simulated_plc' }), /^simulated-plc-coil-unknown-/)
 })

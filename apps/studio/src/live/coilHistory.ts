@@ -1,22 +1,28 @@
 import { useEffect, useState } from 'react'
 import { HMI_URL } from './useSimulation'
-import { useTelemetry } from './telemetryStore'
+import { useLiveSource, useTelemetry } from './telemetryStore'
 
 export type Measure = 'thickness_mm' | 'fdt_c' | 'ct_c'
 
+/** Where a coil's values come from. */
+export type CoilSource = 'simulation' | 'plant' | 'simulated_plc'
+
+/** Coils of a plant have null for everything the plant does not report. */
 export interface CoilSummary {
   key: string
-  coil: number
+  source: CoilSource
+  coil: number | string | null
   finished_at: string
-  grade: string
-  width_mm: number
+  grade: string | null
+  width_mm: number | null
   length_m: number
-  weight_t: number
+  weight_t: number | null
   spacing_m: number
-  targets: Record<Measure, number>
+  targets: Record<Measure, number | null>
   limits: Record<Measure, { marginal: number; reject: number }>
-  results: Record<Measure, { mean: number; min: number; max: number; within_pct: number }>
-  quality: 'good' | 'marginal' | 'reject'
+  results: Record<Measure, { mean: number; min: number; max: number; within_pct: number | null } | null>
+  /** Null when a measurement or target is missing and the others are fine. */
+  quality: 'good' | 'marginal' | 'reject' | null
 }
 
 export interface Coil extends CoilSummary {
@@ -24,15 +30,19 @@ export interface Coil extends CoilSummary {
   profile: Record<Measure, (number | null)[]>
 }
 
+/** "#7", or what to call a coil whose number the plant did not report. */
+export const coilName = ({ coil }: CoilSummary) => (coil === null ? 'without number' : `#${coil}`)
+
 async function fetchJson<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(new URL(path, HMI_URL), { signal })
   if (!response.ok) throw new Error(`The simulation answered ${response.status}`)
   return response.json() as Promise<T>
 }
 
-/** All recorded coils, newest first. Reloads whenever a coil is finished. */
+/** The recorded coils of the mill that is shown, newest first. Reloads whenever a coil is finished. */
 export function useCoils(): { coils: CoilSummary[] | null; error: string | null } {
   const latest = useTelemetry((f) => f?.latest_coil ?? null)
+  const source = useLiveSource()
   const [coils, setCoils] = useState<CoilSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -45,7 +55,7 @@ export function useCoils(): { coils: CoilSummary[] | null; error: string | null 
       (e: Error) => abort.signal.aborted || setError(e.message)
     )
     return () => abort.abort()
-  }, [latest])
+  }, [latest, source])
   return { coils, error }
 }
 

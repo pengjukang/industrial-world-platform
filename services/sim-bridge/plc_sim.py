@@ -23,11 +23,10 @@ from asyncua import Server, ua
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
 
-from plant_client import TAGS, ZONES
+from plant_client import SIMULATED_PLC, TAGS, ZONES
 from twin import TWIN_DIR, HsmTwin, hmi_page
 
 EXAMPLE = Path(__file__).with_name("plant.example.json")
-NAMESPACE = "urn:forgeworld:simulated-plc"
 
 
 def plc_values(snap: dict[str, Any]) -> dict[str, Any]:
@@ -110,7 +109,7 @@ class Plc:
         self.server.set_endpoint(self.endpoint)
         self.server.set_server_name("ForgeWorld simulated PLC")
         await self.setup()
-        assert await self.server.register_namespace(NAMESPACE) == 2, "plant.example.json uses ns=2"
+        assert await self.server.register_namespace(SIMULATED_PLC) == 2, "plant.example.json uses ns=2"
         folder = await self.server.nodes.objects.add_folder(2, "HSM")
         for tag, entry in json.loads(EXAMPLE.read_text(encoding="utf-8"))["tags"].items():
             empty: Any = {"text": "", "bool": False}.get(TAGS[tag], 0.0)

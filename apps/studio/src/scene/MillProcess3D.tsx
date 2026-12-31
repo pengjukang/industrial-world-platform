@@ -249,7 +249,7 @@ function MillMaterial({ layout }: { layout: MillLayout }) {
     if (label.current) {
       const { production, product } = to
       const text = [
-        isPlant && 'REAL PLANT • strip position estimated',
+        isPlant && `${telemetryStore.get()?.simulated_plc ? 'SIMULATED PLC' : 'REAL PLANT'} • strip position estimated`,
         product.grade,
         product.slab_mm !== null && product.thickness_mm !== null && `${product.slab_mm} → ${product.thickness_mm} mm`,
         production && `${production.coils} of ${production.planned} coils • ${production.tons.toFixed(0)} t`,

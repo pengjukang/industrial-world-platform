@@ -860,6 +860,11 @@ body,
   margin: 0;
 }
 
+.coil-origin {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
 /* The report of one coil, which exists only while it is being printed. */
 .coil-report {
   display: none;

@@ -73,8 +73,10 @@ def get_sim_state() -> str:
 
 @mcp.tool()
 def list_coils(limit: int = 10) -> str:
-    """List the latest finished coils of the hot strip mill simulation (never of the real
-    plant), newest first: steel grade, size,
+    """List the latest finished coils of the hot strip mill the Studio shows, newest first.
+    source tells whether a coil is from the simulation, the real plant, or a simulated_plc for
+    trying out; say which when presenting results. Plant coils have null for what the plant does
+    not report, and are only recorded while Plant is shown. Each has steel grade, size,
     targets, quality, and the mean, min, max and share within limits of the thickness, F7 exit
     temperature (fdt_c) and coiling temperature (ct_c). The history keeps the latest 200."""
     coils = _fetch("GET", "/api/coils")

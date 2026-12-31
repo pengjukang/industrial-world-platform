@@ -164,7 +164,7 @@ How the data flows: `publisher.js` runs inside the HMI page and sends a snapshot
 
 ### Live plant data (OPC UA)
 
-The Studio can show the real mill instead of the simulation. The connection only reads: it has no code to write a value or call a command, and in Plant view the controls are gone and refused. The simulation keeps running, and its coil history stays separate.
+The Studio can show the real mill instead of the simulation. The connection only reads: it has no code to write a value or call a command, and in Plant view the controls are gone and refused. The simulation keeps running.
 
 1. Copy `services/sim-bridge/plant.example.json` to `services/sim-bridge/data/plant.json`. That folder is not in git, because the repository is public.
 2. Set `endpoint`, and for each tag the `node` (its address on your server), the `unit` the plant uses and, if needed, a `scale`. Leave `node` empty for signals the plant does not have. A value is multiplied by `scale` and then converted from `unit`; accepted are °C, K, °F; MN, kN, N, t; m/s, m/min, mm/s; mm, m, µm; MW, kW, W; MPa, N/mm2, kPa; deg, rad.
@@ -180,7 +180,16 @@ Addresses with `nsu=<namespace>;s=...` instead of `ns=2;s=...` stay right when t
 - The position of the strip and the bar is estimated from the "metal in" signals and the speeds. It can be off by some metres between two stands and on the cooling line. The size of the coil in the coilbox is a rough estimate from the slab size.
 - The thickness between F1 and F6 is calculated from the thickness after F7 and the roll speeds, without forward slip.
 
-Temperatures between the stands and cooling banks, the slabs in the furnace, coil counts and coil reports are not available for the real plant. The alarm limits in the world file are for the simulated mill, so they are not applied to it.
+Temperatures between the stands and cooling banks, the slabs in the furnace, coil counts and coil weights are not available for the real plant. The alarm limits in the world file are for the simulated mill, so they are not applied to it.
+
+**Coil history.** While Plant is chosen, **Coil Quality** records each coil from the plant's signals, with the same charts, reports and CSV files as for the simulation. Nothing is recorded in Simulation view.
+
+- It needs `f7.metal_in`, `f7.speed` and `coiler.coiling`. The other signals may be missing; their values stay empty, and a coil without all three measurements and targets is not called Good.
+- A coil is recorded when its strip was followed from its head at F7 to the end of coiling. The strips in the line are lost when you switch to Plant, restart, or receive no data for 3 seconds.
+- Places along the strip and the length are worked out from the speed at F7 and at the coiler. The distance from F7 to the gauge and from the pyrometer to the coiler is not taken into account, so readings can sit some metres off (4 to 8 m in a test with the simulated mill). The first and last metres are the least certain.
+- Readings are averaged over 2 m or more, depending on `interval_ms` and the strip speed: 6 to 8 m at 10 m/s and 500 ms. Shorter faults can be missed. This is not a replacement for the plant's own quality system.
+- Coils are graded by the mill HMI's limits until you add the plant's own to `plant.json`: `"coil_limits": {"thickness_mm": {"marginal": 0.02, "reject": 0.05}, "fdt_c": {"marginal": 15, "reject": 25}, "ct_c": {"marginal": 20, "reject": 35}}`. New limits apply to coils recorded after that.
+- The latest 200 coils are kept in `data/plant_coils.jsonl`. Coils from the simulated PLC below go to `data/simulated_plc_coils.jsonl` instead and are labelled as such everywhere.
 
 **Trying it without a plant.** `uv --directory services/sim-bridge run python plc_sim.py` starts a simulated PLC with a mill of its own, at the addresses in the example file. The first slab takes a few minutes to heat. In this simulated mill F7 reports the strip gone about 5 seconds before its tail has really passed, so the tail on the cooling line is shown too far ahead there.
 

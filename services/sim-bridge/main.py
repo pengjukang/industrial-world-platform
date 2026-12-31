@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from adapter import SimulationAdapter, Tcm5PlantAdapter
 from coils import CoilHistory
 from mill_state import MillState
-from plant import PlantAdapter
+from plant import PlantAdapter, plant_coils
 from plant_client import PlantConfigError
 from twin import MODEL_VERSION, TWIN_DIR, HsmTwin, hmi_page
 
@@ -37,6 +37,7 @@ sim: SimulationAdapter = Tcm5PlantAdapter()
 # One for the whole run, because the HMI copies connect to it.
 DATA_DIR = Path(__file__).parent / "data"
 twin = HsmTwin(CoilHistory(DATA_DIR / "coils.jsonl"), MillState(DATA_DIR / "mill_state.json", MODEL_VERSION))
+coils = {"simulation": twin.history, **plant_coils(DATA_DIR)}
 clients: set[WebSocket] = set()
 
 # The hot strip mill shows either its simulation or the real plant, never a mix.
@@ -235,7 +236,7 @@ async def select_world(world_id: str) -> dict[str, Any]:
 
 def _show_plant() -> None:
     global plant
-    plant = PlantAdapter.from_file(PLANT_FILE)
+    plant = PlantAdapter.from_file(PLANT_FILE, coils)
     plant.world_id = twin.world_id
     plant.start()
 
@@ -311,15 +312,16 @@ async def ws_telemetry(ws: WebSocket) -> None:
 
 
 @app.get("/api/coils")
-def list_coils() -> list[dict[str, Any]]:
-    """The finished coils of the simulated hot strip mill, newest first."""
-    return twin.history.summaries()
+def list_coils(source: Literal["simulation", "plant", "simulated_plc"] | None = None) -> list[dict[str, Any]]:
+    """The finished coils of the hot strip mill, newest first: of the simulation, the real plant or
+    a simulated PLC. Without a source, those of the mill the Studio shows."""
+    return coils[source or (plant.coil_source if plant else "simulation")].summaries()
 
 
 @app.get("/api/coils/{key}")
 def get_coil(key: str) -> dict[str, Any]:
     """One coil with its thickness and temperatures from head to tail."""
-    coil = twin.history.coils.get(key)
+    coil = next((h.coils[key] for h in coils.values() if key in h.coils), None)
     if coil is None:
         raise HTTPException(404, f"No coil '{key}' in the history")
     return coil

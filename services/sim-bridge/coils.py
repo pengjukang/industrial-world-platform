@@ -2,7 +2,8 @@
 Quality history of the coils made by the hot strip mill.
 
 Each coil arrives once, when it is finished, with its thickness, F7 exit temperature (FDT)
-and coiling temperature (CT) every few metres from head to tail.
+and coiling temperature (CT) every few metres from head to tail. Coils of the simulation, of the
+real plant and of a simulated PLC are kept in separate histories.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +33,31 @@ def _number(value: Any) -> float:
     return value
 
 
+def _result(values: list[float], target: float | None, tolerance: float) -> dict[str, Any]:
+    inside = None if target is None else sum(abs(v - target) <= tolerance for v in values)
+    return {
+        "mean": round(sum(values) / len(values), 4),
+        "min": min(values),
+        "max": max(values),
+        "within_pct": None if inside is None else round(100 * inside / len(values), 1),
+    }
+
+
+def _grade(results: dict[str, Any], targets: dict[str, Any], limits: dict[str, Any]) -> str | None:
+    """Grade the coil by its averages, like the HMI does. None when too little is known."""
+    off = {n: abs(r["mean"] - targets[n]) for n, r in results.items() if r and targets[n] is not None}
+    if any(off[n] > limits[n]["reject"] for n in off):
+        return "reject"
+    if any(off[n] > limits[n]["marginal"] for n in off):
+        return "marginal"
+    return "good" if len(off) == len(limits) else None
+
+
+FIELDS = ("coil", "finished_at", "grade", "width_mm", "length_m", "weight_t", "targets", "spacing_m")
+
+
 def summarize(coil: dict[str, Any]) -> dict[str, Any]:
-    """Check one finished coil and work out how well it met its targets."""
+    """Check one finished coil of the simulation and work out how well it met its targets."""
     if _number(coil["spacing_m"]) <= 0:
         raise ValueError("spacing_m must be positive")
     for key in ("coil", "width_mm", "length_m", "weight_t"):
@@ -43,35 +68,41 @@ def summarize(coil: dict[str, Any]) -> dict[str, Any]:
         values = [_number(v) for v in coil["profile"][name] if v is not None]
         if not values:
             raise ValueError(f"No {name} readings")
-        errors = [abs(v - target) for v in values]
-        results[name] = {
-            "mean": round(sum(values) / len(values), 4),
-            "min": min(values),
-            "max": max(values),
-            "within_pct": round(100 * sum(e <= limit["marginal"] for e in errors) / len(errors), 1),
-        }
-    # Grade the coil by its averages, like the HMI does.
-    off = {n: abs(r["mean"] - coil["targets"][n]) for n, r in results.items()}
-    grade = "good"
-    if any(off[n] > LIMITS[n]["marginal"] for n in off):
-        grade = "marginal"
-    if any(off[n] > LIMITS[n]["reject"] for n in off):
-        grade = "reject"
+        results[name] = _result(values, target, limit["marginal"])
     return {
         "key": f"{coil['finished_at']}-{coil['coil']}",
-        **{k: coil[k] for k in ("coil", "finished_at", "grade", "width_mm", "length_m",
-                                "weight_t", "targets", "spacing_m")},
+        "source": "simulation",
+        **{k: coil[k] for k in FIELDS},
         "results": results,
         "limits": LIMITS,
-        "quality": grade,
+        "quality": _grade(results, coil["targets"], LIMITS),
+    }
+
+
+def summarize_plant(coil: dict[str, Any]) -> dict[str, Any]:
+    """The same for a coil from signals, where anything may be missing."""
+    limits, results = coil.get("limits") or LIMITS, {}
+    for name in LIMITS:
+        values = [_number(v) for v in coil["profile"][name] if v is not None]
+        results[name] = _result(values, coil["targets"][name], limits[name]["marginal"]) if values else None
+    return {
+        # Coil numbers of a plant may be any text, so they are not part of the address.
+        "key": f"{coil['source']}-{coil['finished_at']}",
+        "source": coil["source"],
+        **{k: coil[k] for k in FIELDS},
+        "results": results,
+        "limits": limits,
+        "quality": _grade(results, coil["targets"], limits),
     }
 
 
 class CoilHistory:
     """The latest coils, kept in a file (one per line) when a path is given."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None,
+                 summarize: Callable[[dict[str, Any]], dict[str, Any]] = summarize) -> None:
         self.path = path
+        self.summarize = summarize
         self.coils: dict[str, dict[str, Any]] = {}
         self._lines = 0
         if path and path.exists():
@@ -79,7 +110,7 @@ class CoilHistory:
                 self._lines += 1
                 try:
                     coil = json.loads(line)
-                    self._keep({**summarize(coil), "profile": coil["profile"]})
+                    self._keep({**self.summarize(coil), "profile": coil["profile"]})
                 except (ValueError, KeyError, TypeError):
                     logger.warning("Skipping an unreadable line in %s", path)
 
@@ -93,7 +124,7 @@ class CoilHistory:
         return next(reversed(self.coils), None)
 
     def add(self, coil: dict[str, Any]) -> None:
-        record = {**summarize(coil), "profile": coil["profile"]}
+        record = {**self.summarize(coil), "profile": coil["profile"]}
         if record["key"] in self.coils:
             return
         self._keep(record)

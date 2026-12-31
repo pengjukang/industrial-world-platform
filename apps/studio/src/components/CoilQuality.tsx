@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { flushSync } from 'react-dom'
 import { AlertTriangle, CheckCircle2, Download, Printer, X, XCircle } from 'lucide-react'
 import { download } from '../download'
-import { useCoil, useCoils, type Coil, type CoilSummary, type Measure } from '../live/coilHistory'
+import { coilName, useCoil, useCoils, type Coil, type CoilSource, type CoilSummary, type Measure } from '../live/coilHistory'
+import { useLiveSource } from '../live/telemetryStore'
 import { axisLimit, deviations, distanceTicks, linePath, runsOutside } from './coilChart'
 import { coilFileName, coilsCsv, readingsCsv } from './coilCsv'
 import { CoilReport } from './CoilReport'
@@ -17,6 +18,13 @@ const QUALITY = {
   marginal: { label: 'Marginal', Icon: AlertTriangle },
   reject: { label: 'Reject', Icon: XCircle },
 }
+/** Must be clear in the panel and on paper. */
+export const ORIGIN: Record<CoilSource, string> = {
+  simulation: 'Hot strip mill simulation. These are model results, not plant measurements.',
+  plant: 'Real plant. Recorded from its signals; places along the strip and the length are worked out from the speed.',
+  simulated_plc: 'Simulated PLC, for trying out the plant connection. These are not plant measurements.',
+}
+export const fixed = (value: number | null | undefined, digits: number) => value?.toFixed(digits) ?? '–'
 const PLOT = { height: 92, left: 40, right: 8 }
 
 const time = (coil: CoilSummary) =>
@@ -30,6 +38,7 @@ const downloadCsv = (name: string, csv: string) =>
   download(`${name}.csv`, new Blob([csv], { type: 'text/csv' }))
 
 export function Quality({ quality }: { quality: CoilSummary['quality'] }) {
+  if (!quality) return <span title="A measurement or target is missing">Not graded</span>
   const { label, Icon } = QUALITY[quality]
   return (
     <span className={`coil-quality ${quality}`}>
@@ -52,8 +61,21 @@ interface ChartProps {
 export function ProfileChart({ measure, coil, other, width, length, at, onPoint }: ChartProps) {
   const { id, name, unit, digits, scale, offUnit } = measure
   const tolerance = coil.limits[id].marginal
-  const own = deviations(coil.profile[id], coil.targets[id])
-  const theirs = other ? deviations(other.profile[id], other.targets[id]) : []
+  const target = coil.targets[id]
+  const result = coil.results[id]
+  if (target === null || !result) {
+    return (
+      <figure className="coil-chart">
+        <figcaption>
+          <strong>{name}</strong>
+          <span>{result ? 'no target from the plant, so there is nothing to compare with' : 'not measured'}</span>
+        </figcaption>
+      </figure>
+    )
+  }
+  const own = deviations(coil.profile[id], target)
+  const otherTarget = other?.targets[id] ?? null
+  const theirs = other && otherTarget !== null ? deviations(other.profile[id], otherTarget) : []
   const limit = axisLimit(tolerance, own, theirs)
   const inner = Math.max(10, width - PLOT.left - PLOT.right)
   const x = (metres: number) => PLOT.left + (metres / length) * inner
@@ -62,7 +84,9 @@ export function ProfileChart({ measure, coil, other, width, length, at, onPoint 
   const reading = (c: Coil) => {
     const value = at === null ? null : c.profile[id][Math.round(at / c.spacing_m)]
     if (value === null || value === undefined) return '–'
-    return `${value.toFixed(digits)} ${unit} (${signed((value - c.targets[id]) * scale)} ${offUnit})`
+    const goal = c.targets[id]
+    const off = goal === null ? '' : ` (${signed((value - goal) * scale)} ${offUnit})`
+    return `${value.toFixed(digits)} ${unit}${off}`
   }
   const point = (e: PointerEvent<SVGSVGElement>) => {
     const metres = ((e.clientX - e.currentTarget.getBoundingClientRect().left - PLOT.left) / inner) * length
@@ -80,7 +104,7 @@ export function ProfileChart({ measure, coil, other, width, length, at, onPoint 
       <figcaption>
         <strong>{name}</strong>
         <span>
-          off target, {offUnit} (target {coil.targets[id].toFixed(id === 'thickness_mm' ? 2 : 0)} {unit})
+          off target, {offUnit} (target {target.toFixed(id === 'thickness_mm' ? 2 : 0)} {unit})
         </span>
         {at !== null && (
           <output>
@@ -99,7 +123,7 @@ export function ProfileChart({ measure, coil, other, width, length, at, onPoint 
         height={PLOT.height}
         tabIndex={0}
         role="img"
-        aria-label={`${name} from head to tail of coil ${coil.coil}: ${coil.results[id].within_pct}% within ±${tolerance * scale} ${offUnit}. Arrow keys move the reading.`}
+        aria-label={`${name} from head to tail of coil ${coilName(coil)}: ${result.within_pct}% within ±${tolerance * scale} ${offUnit}. Arrow keys move the reading.`}
         onPointerMove={point}
         onPointerLeave={() => onPoint?.(null)}
         onKeyDown={step}
@@ -176,7 +200,7 @@ function Readings({ coil, other }: { coil: Coil; other: Coil | null }) {
                 {shown.flatMap((c) =>
                   MEASURES.map((m) => (
                     <th key={c.key + m.id}>
-                      #{c.coil} {m.name} ({m.unit})
+                      {coilName(c)} {m.name} ({m.unit})
                     </th>
                   ))
                 )}
@@ -220,18 +244,18 @@ function CoilCharts({ coil, other }: { coil: Coil; other: Coil | null }) {
     <section ref={ref}>
       <div className="coil-legend">
         <span>
-          <i className="line-key own" /> Coil #{coil.coil}
+          <i className="line-key own" /> Coil {coilName(coil)}
         </span>
         {other && (
           <span>
-            <i className="line-key other" /> Coil #{other.coil}
+            <i className="line-key other" /> Coil {coilName(other)}
           </span>
         )}
         <span>
           <i className="tolerance-key" /> within tolerance
         </span>
         <span>
-          <i className="outside-key" /> coil #{coil.coil} outside tolerance
+          <i className="outside-key" /> coil {coilName(coil)} outside tolerance
         </span>
         <span className="at">{at === null ? '' : `at ${at.toFixed(0)} m`}</span>
       </div>
@@ -270,15 +294,15 @@ function CoilCharts({ coil, other }: { coil: Coil; other: Coil | null }) {
               const r = c.results[m.id]
               return (
                 <tr key={m.id + c.key}>
-                  <td>#{c.coil}</td>
+                  <td>{coilName(c)}</td>
                   <td>
                     {m.name} ({m.unit})
                   </td>
-                  <td>{c.targets[m.id].toFixed(m.digits)}</td>
-                  <td>{r.mean.toFixed(m.digits)}</td>
-                  <td>{r.min.toFixed(m.digits)}</td>
-                  <td>{r.max.toFixed(m.digits)}</td>
-                  <td>{r.within_pct.toFixed(1)} %</td>
+                  <td>{fixed(c.targets[m.id], m.digits)}</td>
+                  <td>{fixed(r?.mean, m.digits)}</td>
+                  <td>{fixed(r?.min, m.digits)}</td>
+                  <td>{fixed(r?.max, m.digits)}</td>
+                  <td>{fixed(r?.within_pct, 1)} %</td>
                 </tr>
               )
             })
@@ -293,6 +317,7 @@ function CoilCharts({ coil, other }: { coil: Coil; other: Coil | null }) {
 /** Every finished coil, with its thickness and temperatures from head to tail. */
 export function CoilQuality({ onClose }: { onClose: () => void }) {
   const { coils, error } = useCoils()
+  const isPlant = useLiveSource() === 'plant'
   // Until one is picked, the newest coil is shown.
   const [picked, setPicked] = useState<string | null>(null)
   const [compared, setCompared] = useState<string | null>(null)
@@ -327,18 +352,22 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
       </header>
       {error && <p className="err">Could not load the coils: {error}</p>}
       {coils?.length === 0 && (
-        <p className="muted">No coils yet. Each coil appears here as soon as it is fully coiled.</p>
+        <p className="muted">
+          No coils yet. Each coil appears here as soon as it is fully coiled.
+          {isPlant && ' In Plant view, a coil counts when its strip is followed from its head at F7 to the end of coiling.'}
+        </p>
       )}
       {coils && coils.length > 0 && (
         <>
+          {coils[0].source !== 'simulation' && <p className="coil-origin">{ORIGIN[coils[0].source]}</p>}
           <div className="coil-filters">
             <label>
               Coil{' '}
               <select value={has(picked) ? picked! : ''} onChange={(e) => setPicked(e.target.value || null)}>
-                <option value="">Newest (#{coils[0].coil})</option>
+                <option value="">Newest ({coilName(coils[0])})</option>
                 {coils.map((c) => (
                   <option key={c.key} value={c.key}>
-                    #{c.coil}, {time(c)}
+                    {coilName(c)}, {time(c)}
                   </option>
                 ))}
               </select>
@@ -351,7 +380,7 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
                   .filter((c) => c.key !== shownKey)
                   .map((c) => (
                     <option key={c.key} value={c.key}>
-                      #{c.coil}, {time(c)}
+                      {coilName(c)}, {time(c)}
                     </option>
                   ))}
               </select>
@@ -361,14 +390,14 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
             <>
               <div className="coil-actions">
                 <button type="button" className="btn" onClick={() => print(coil)}>
-                  <Printer size={13} /> Print report for #{coil.coil}
+                  <Printer size={13} /> Print report for {coilName(coil)}
                 </button>
                 <button
                   type="button"
                   className="btn"
                   onClick={() => downloadCsv(coilFileName(coil), readingsCsv(coil))}
                 >
-                  <Download size={13} /> Readings of #{coil.coil} (CSV)
+                  <Download size={13} /> Readings of {coilName(coil)} (CSV)
                 </button>
               </div>
               <CoilCharts coil={coil} other={other} />
@@ -404,13 +433,13 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
                 <tr key={c.key} className={c.key === shownKey ? 'selected' : ''}>
                   <td>
                     <button type="button" onClick={() => setPicked(c.key)} aria-pressed={c.key === shownKey}>
-                      #{c.coil}
+                      {coilName(c)}
                     </button>
                   </td>
                   <td>{time(c)}</td>
-                  <td>{c.grade}</td>
+                  <td>{c.grade ?? '–'}</td>
                   {MEASURES.map((m) => (
-                    <td key={m.id}>{c.results[m.id].within_pct.toFixed(0)} %</td>
+                    <td key={m.id}>{fixed(c.results[m.id]?.within_pct, 0)} %</td>
                   ))}
                   <td>
                     <Quality quality={c.quality} />
@@ -422,8 +451,10 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
           <p className="muted">
             Percentages show how much of the strip is within ±{coils[0].limits.thickness_mm.marginal * 1000} µm, ±
             {coils[0].limits.fdt_c.marginal} °C and ±{coils[0].limits.ct_c.marginal} °C of target. Quality uses the
-            coil's averages and the mill HMI's own limits. The two F7 lines end before the tail because in the
-            model the tail leaves F7 about 5 % before the full strip length has come out.
+            coil's averages.{' '}
+            {coils[0].source === 'simulation'
+              ? "The limits are the mill HMI's own. The two F7 lines end before the tail because in the model the tail leaves F7 about 5 % before the full strip length has come out."
+              : 'The limits come from coil_limits in plant.json; without them, the ones of the mill HMI are used, which are not the plant’s. Coils are only recorded while Plant is chosen.'}
           </p>
         </>
       )}

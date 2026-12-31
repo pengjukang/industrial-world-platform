@@ -93,8 +93,8 @@ export default function App() {
   const liveSource = useLiveSource()
   const isPlant = liveSource === 'plant'
   const plantSilent = useWaitingMessage() !== null && isPlant
-  // The HMI and the coil history belong to the simulation.
-  const openPanel = (isTwin && !isPlant) || sidePanel === 'agent' ? sidePanel : null
+  // The HMI belongs to the simulation.
+  const openPanel = sidePanel === 'agent' || (isTwin && !(isPlant && sidePanel === 'hmi')) ? sidePanel : null
   const modelInputRef = useRef<HTMLInputElement | null>(null)
   const [modelImport, setModelImport] = useState<{ file: File; worldId: string } | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
@@ -519,9 +519,9 @@ export default function App() {
                 {running ? 'Pause' : 'Play'}
               </button>
             )}
-            {isTwin && !isPlant && (
+            {isTwin && (
               <>
-                {canOperate && <button
+                {canOperate && !isPlant && <button
                   type="button"
                   className={`btn ${openPanel === 'hmi' ? 'active' : ''}`}
                   onClick={() => setSidePanel((p) => (p === 'hmi' ? null : 'hmi'))}
