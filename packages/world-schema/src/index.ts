@@ -1,3 +1,5 @@
 export * from './schema.js'
 export * from './validators.js'
 export * from './layout.js'
+export * from './patch.js'
+export * from './telemetry.js'

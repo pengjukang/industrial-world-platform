@@ -60,8 +60,8 @@ export const EquipmentNodeSchema = z.object({
     })
     .optional(),
   ports: z.array(EquipmentPortSchema).default([]),
-  params: z.record(z.union([z.number(), z.string(), z.boolean()])).default({}),
-  metadata: z.record(z.string()).default({}),
+  params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).default({}),
+  metadata: z.record(z.string(), z.string()).default({}),
 })
 export type EquipmentNode = z.infer<typeof EquipmentNodeSchema>
 
@@ -84,7 +84,7 @@ export const BuildingBaySchema = z.object({
       structureColor: z.string().default('#1f2937'),
       accentColor: z.string().default('#eab308'),
     })
-    .default({}),
+    .prefault({}),
 })
 export type BuildingBay = z.infer<typeof BuildingBaySchema>
 
@@ -155,7 +155,7 @@ export const WorldDocumentSchema = z.object({
       fogNear: z.number().default(45),
       fogFar: z.number().default(135),
     })
-    .default({}),
+    .prefault({}),
   buildings: z.array(BuildingBaySchema).default([]),
   equipment: z.array(EquipmentNodeSchema).default([]),
   flows: z.array(FlowEdgeSchema).default([]),

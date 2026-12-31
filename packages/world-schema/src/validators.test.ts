@@ -2,7 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   WorldDocumentSchema,
+  applyWorldPatch,
+  checkThresholds,
+  diffWorld,
+  getPortWorldPosition,
   importEquipmentCsv,
+  isEmptyPatch,
   layoutProcessLine,
   validateWorld,
 } from './index.js'
@@ -91,4 +96,106 @@ t1,Quench Tank,tank,10,0,12,anneal`
   assert.equal(nodes.length, 2)
   assert.equal(nodes[0].archetype, 'furnace')
   assert.equal(nodes[1].position[0], 10)
+})
+
+test('importEquipmentCsv handles quoted fields and rejects bad numbers', () => {
+  const [tank] = importEquipmentCsv(
+    'id,name,archetype,x,y,z\r\n# comment\r\nt1,"Tank, ""quench""",tank,10,0,12\r\n'
+  )
+  assert.equal(tank.name, 'Tank, "quench"')
+  assert.equal(tank.archetype, 'tank')
+  assert.deepEqual(tank.position, [10, 0, 12])
+
+  assert.throws(() => importEquipmentCsv('id,x\nt1,10m'), /row 2.*10m/)
+  assert.throws(() => importEquipmentCsv('id,name\nt1,"oops'), /unclosed quote/)
+})
+
+const makeWorld = (ids: string[]) =>
+  WorldDocumentSchema.parse({
+    id: 'w',
+    name: 'W',
+    equipment: ids.map((id, i) => ({
+      id,
+      name: id,
+      archetype: 'tank',
+      position: [i * 10, 0, 0],
+    })),
+  })
+
+test('patches from two editors combine, and undo reverses only its own edit', () => {
+  const base = makeWorld(['a', 'b', 'c'])
+  const mine = {
+    ...base,
+    equipment: base.equipment
+      .filter((e) => e.id !== 'c')
+      .map((e) => (e.id === 'a' ? { ...e, name: 'mine' } : e)),
+  }
+  const theirs = {
+    ...base,
+    equipment: [
+      ...base.equipment.map((e) => (e.id === 'b' ? { ...e, name: 'theirs' } : e)),
+      ...makeWorld(['d']).equipment,
+    ],
+  }
+  const both = applyWorldPatch(theirs, diffWorld(base, mine))
+  assert.deepEqual(both.equipment.map((e) => e.name), ['mine', 'theirs', 'd'])
+
+  const undone = applyWorldPatch(both, diffWorld(mine, base))
+  assert.deepEqual(undone.equipment.map((e) => e.name).sort(), ['a', 'c', 'd', 'theirs'])
+
+  assert.ok(isEmptyPatch(diffWorld(base, { ...base })))
+  assert.throws(() => applyWorldPatch({ ...base, id: 'x' }, diffWorld(base, mine)), /"x" is open/)
+})
+
+test('checkThresholds reports the most severe limit passed', () => {
+  const binding = {
+    tag: 't',
+    equipmentId: 'e',
+    property: 'force' as const,
+    unit: 'kN',
+    nominal: 1,
+    warnThreshold: 10,
+    alarmThreshold: 20,
+  }
+  const severity = (t: number) => checkThresholds([binding], { t })[0]?.severity
+  assert.deepEqual([5, 15, 25].map(severity), [undefined, 'warning', 'alarm'])
+  assert.deepEqual(checkThresholds([binding], {}), [])
+})
+
+test('port positions scale before rotating', () => {
+  const node = WorldDocumentSchema.parse({
+    id: 'w',
+    name: 'W',
+    equipment: [
+      {
+        id: 'a',
+        name: 'A',
+        archetype: 'tank',
+        position: [0, 0, 0],
+        rotation: [0, Math.PI / 2, 0],
+        scale: [3, 1, 1],
+        ports: [{ id: 'out', kind: 'pipe_out', localOffset: [1, 0, 0] }],
+      },
+    ],
+  }).equipment[0]
+  const [x, , z] = getPortWorldPosition(node, 'out')!
+  assert.ok(Math.abs(x) < 1e-9 && Math.abs(z + 3) < 1e-9)
+})
+
+test('building containment follows the building rotation', () => {
+  const issues = (rotationY: number) =>
+    validateWorld(
+      WorldDocumentSchema.parse({
+        id: 'w',
+        name: 'W',
+        buildings: [
+          { id: 'b', name: 'B', position: [5, 0, 5], rotationY, dimensions: [40, 10, 6] },
+        ],
+        equipment: [
+          { id: 'a', name: 'A', archetype: 'tank', buildingId: 'b', position: [5, 0, 18] },
+        ],
+      })
+    ).issues.map((i) => i.code)
+  assert.deepEqual(issues(0), ['OUTSIDE_BUILDING'])
+  assert.deepEqual(issues(Math.PI / 2), [])
 })

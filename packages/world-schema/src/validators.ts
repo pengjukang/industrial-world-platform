@@ -25,16 +25,19 @@ export function getPortWorldPosition(
 ): Vec3 | null {
   const port = node.ports.find((p) => p.id === portId)
   if (!port) return null
-  const [lx, ly, lz] = port.localOffset
+  // Scale before rotating, as three.js does.
+  const lx = port.localOffset[0] * (node.scale[0] ?? 1)
+  const ly = port.localOffset[1] * (node.scale[1] ?? 1)
+  const lz = port.localOffset[2] * (node.scale[2] ?? 1)
   const rotY = node.rotation[1] ?? 0
   const cos = Math.cos(rotY)
   const sin = Math.sin(rotY)
   const rx = lx * cos + lz * sin
   const rz = -lx * sin + lz * cos
   return [
-    node.position[0] + rx * (node.scale[0] ?? 1),
-    node.position[1] + ly * (node.scale[1] ?? 1),
-    node.position[2] + rz * (node.scale[2] ?? 1),
+    node.position[0] + rx,
+    node.position[1] + ly,
+    node.position[2] + rz,
   ]
 }
 
@@ -151,14 +154,24 @@ export function validateWorld(world: WorldDocument): ValidationReport {
 
   // 4. Building boundary containment warning
   const bldgById = new Map(world.buildings.map((b) => [b.id, b]))
-  for (const { eq, box } of aabbs) {
+  for (const eq of world.equipment) {
     if (!eq.buildingId) continue
     const b = bldgById.get(eq.buildingId)
     if (!b) continue
     const halfX = b.dimensions[0] / 2
     const halfZ = b.dimensions[2] / 2
-    const outX = box.minX < b.position[0] - halfX || box.maxX > b.position[0] + halfX
-    const outZ = box.minZ < b.position[2] - halfZ || box.maxZ > b.position[2] + halfZ
+    // Compare in the building's own frame, so rotated buildings work too.
+    const dx = eq.position[0] - b.position[0]
+    const dz = eq.position[2] - b.position[2]
+    const cos = Math.cos(b.rotationY)
+    const sin = Math.sin(b.rotationY)
+    const box = getEquipmentAABB({
+      ...eq,
+      position: [dx * cos - dz * sin, eq.position[1], dx * sin + dz * cos],
+      rotation: [eq.rotation[0], eq.rotation[1] - b.rotationY, eq.rotation[2]],
+    })
+    const outX = box.minX < -halfX || box.maxX > halfX
+    const outZ = box.minZ < -halfZ || box.maxZ > halfZ
     if (outX || outZ) {
       issues.push({
         severity: 'warning',

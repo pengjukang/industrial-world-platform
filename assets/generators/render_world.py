@@ -47,14 +47,15 @@ def three_to_blender_pos(vec3):
 def get_port_three_pos(node, port_id):
     for p in node.get("ports", []):
         if p.get("id") == port_id:
-            lx, ly, lz = p["localOffset"]
+            # Scale before rotating, as three.js does.
+            sc = node.get("scale") or [1, 1, 1]
+            lx, ly, lz = (o * k for o, k in zip(p["localOffset"], sc))
             rot_y = (node.get("rotation") or [0, 0, 0])[1]
             c, s = math.cos(rot_y), math.sin(rot_y)
             rx = lx * c + lz * s
             rz = -lx * s + lz * c
             pos = node["position"]
-            sc = node.get("scale") or [1, 1, 1]
-            return [pos[0] + rx * sc[0], pos[1] + ly * sc[1], pos[2] + rz * sc[2]]
+            return [pos[0] + rx, pos[1] + ly, pos[2] + rz]
     return None
 
 
