@@ -138,3 +138,39 @@ test('the next strip waits at F7 until the previous one is coiled', async () => 
   assert.equal(w.eval('ROT.current.id'), 1)
   w.close()
 })
+
+test('coiling temperature follows the whole strip, not only its head', async () => {
+  const w = await open()
+  await startLine(w)
+  w.eval('Math.random = () => 0.5')
+  const ct = () => w.eval('ROT.actualCT')
+  until(w, "FinishingMill.phase === 'rolling'")
+  run(w, 60)
+  const steady = ct()
+  assert.ok(Math.abs(steady - 550) < 10)
+
+  // Steel leaving F7 hotter from now on is only noticed at the coiler 120 m later.
+  w.eval('ROT.autoMode = false; globalThis.fmUpdate = FinishingMill.update')
+  w.eval('FinishingMill.update = function (dt) { fmUpdate.call(this, dt); this.lastFDT = 920 }')
+  run(w, 5)
+  assert.ok(Math.abs(ct() - steady) < 3)
+  assert.ok(w.eval('ROT.banks[0].localTemp > ROT.banks[11].localTemp'))
+  run(w, 10)
+  const hotter = ct()
+  assert.ok(hotter > steady + 20, `${steady} -> ${hotter}`)
+
+  // More water cools the strip that is on the table right away.
+  w.eval('for (const b of ROT.banks) { b.topFlow = 90; b.bottomFlow = 76 }')
+  run(w, 13)
+  assert.ok(ct() < hotter - 20)
+
+  // The feedback control brings it back to target, and the coil records the strip's mean.
+  w.eval('ROT.autoMode = true; ROT.ctIntegral = 0')
+  run(w, 30)
+  assert.ok(Math.abs(ct() - 550) < 10, `controlled CT ${ct()}`)
+  until(w, 'Coiler.completedCoils.length === 1')
+  const mean = w.eval('ROT.ctSum / ROT.ctCount')
+  assert.equal(w.eval('Coiler.completedCoils[0].ct'), mean)
+  assert.ok(w.eval('ROT.ctCount * ROT.pieceLength / ROT.stripLength') > 0.99)
+  w.close()
+})

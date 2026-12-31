@@ -9124,10 +9124,12 @@ const ROT_CONSTANTS = {
     
     // CT Control parameters - TUNED FOR CALIBRATED MODEL
     CT_CONTROL: {
-        KP: 2.5,               // Moderate - enough to correct but not oscillate
-        KI: 0.6,               // Some integral action
+        // The CT pyrometer sees a flow change up to 12 s later (120 m of table), so the
+        // feedback must be gentle. KP 2.5 / KI 0.6 made CT swing by +-50 C.
+        KP: 0.3,               // % flow per C
+        KI: 0.04,              // % flow per C and second
         KD: 0.4,               // Light damping
-        INTEGRAL_LIMIT: 40,    // Allow accumulation
+        INTEGRAL_LIMIT: 500,   // C*s, worth 20 % flow, the largest correction allowed
         
         // Feedforward
         FF_GAIN: 0.25,         // Moderate feedforward
@@ -19887,6 +19889,7 @@ const ROT = {
     ctTolerance: 15,
     
     // Cooling control
+    pieceLength: 2,  // m, spacing of the temperatures tracked along the strip
     baseFlow: 85,
     autoMode: true,
     feedforwardEnabled: true,
@@ -19934,8 +19937,7 @@ const ROT = {
         this.stripLength = 800;
         this.headPosition = 0;
         this.tailPosition = 0;
-        this.accumulatedCooling = 0;
-        this.banksCoolingApplied = new Array(this.numBanks).fill(false);
+        this.pieces = [];
         this.coilingStarted = false;  // Track when head reaches coiler
         
         // Check for optimizer schedule
@@ -20234,9 +20236,13 @@ const ROT = {
             rotCanvasInitialized = false;
         }
         
-        // Reset accumulated cooling tracker
-        this.accumulatedCooling = 0;
-        this.banksCoolingApplied = new Array(this.numBanks).fill(false);
+        // The strip on the table, as short pieces from head to tail. Each keeps its own
+        // temperature: s = distance from the strip head (m), bank = next bank to cool it.
+        this.pieces = [{ s: 0, temp: this.entryTemp, bank: 0 }];
+        this.nextPieceAt = this.pieceLength;
+        this.actualCT = this.entryTemp;
+        this.ctSum = 0;
+        this.ctCount = 0;
         this.coilingStarted = false;
         this.exitCT = null;  // Measured when head reaches coiler
         
@@ -20330,21 +20336,28 @@ const ROT = {
         // Surface area per unit length (m²/m) - top + bottom
         const surfaceArea = 2 * (width / 1000);
         
-        // Process each bank - only apply cooling ONCE when strip passes
-        for (let i = 0; i < this.numBanks; i++) {
-            const bank = this.banks[i];
-            const bankStart = bank.position;
-            const bankEnd = bank.position + this.bankLength;
-            
-            // Update strip presence
-            bank.stripPresent = this.headPosition > bankStart && this.tailPosition < bankEnd;
-            
-            // Apply cooling when strip HEAD passes through bank (one-time application)
-            if (this.headPosition > bankEnd && !this.banksCoolingApplied[i]) {
-                this.banksCoolingApplied[i] = true;
+        // Steel that left F7 in this step enters with the FDT it has now
+        if (inMill) this.entryTemp = FinishingMill.lastFDT;
+        while (this.nextPieceAt <= Math.min(this.headPosition, this.stripLength)) {
+            this.pieces.push({ s: this.nextPieceAt, temp: this.entryTemp, bank: 0 });
+            this.nextPieceAt += this.pieceLength;
+        }
+        this.currentBankTemps[0] = this.entryTemp;
+        
+        for (const bank of this.banks) {
+            bank.stripPresent = this.headPosition > bank.position &&
+                this.tailPosition < bank.position + this.bankLength;
+        }
+        
+        // Cool each piece once per bank, with the water flowing when it passes
+        for (const piece of this.pieces) {
+            while (piece.bank < this.numBanks) {
+                const i = piece.bank;
+                const bank = this.banks[i];
+                if (this.headPosition - piece.s <= bank.position + this.bankLength) break;
+                piece.bank++;
                 
-                // Current temperature at this bank
-                const currentTemp = this.entryTemp - this.accumulatedCooling;
+                const currentTemp = piece.temp;
                 
                 // Calculate effective flow with head/tail masking
                 let effectiveFlowMult = 1.0;
@@ -20433,25 +20446,30 @@ const ROT = {
                 cooling = Math.min(cooling, 55);  // Max 55°C per bank
                 cooling = Math.max(0, cooling);
                 
-                // Add to accumulated cooling
-                this.accumulatedCooling += Math.max(0, cooling);
-                bank.localTemp = this.entryTemp - this.accumulatedCooling;
-            }
-            
-            // Update bank temperature display
-            if (this.banksCoolingApplied[i]) {
-                this.currentBankTemps[i + 1] = bank.localTemp;
-            } else {
-                this.currentBankTemps[i + 1] = this.entryTemp - this.accumulatedCooling;
+                piece.temp -= cooling;
+                bank.localTemp = piece.temp;
             }
         }
         
-        // Update actual CT (temperature at current head position)
-        this.actualCT = this.entryTemp - this.accumulatedCooling;
-        this.current.temp = this.actualCT;
-        
         // Check if head has reached coiler position
         const coilerPosition = this.rotLength;
+        
+        // Pieces that reached the coiler in this step give the coiling temperature.
+        // Until the first one arrives, show the temperature of the strip head.
+        const arrived = this.pieces.filter(p => this.headPosition - p.s >= coilerPosition);
+        if (arrived.length > 0) {
+            const sum = arrived.reduce((total, p) => total + p.temp, 0);
+            this.actualCT = sum / arrived.length;
+            this.ctSum += sum;
+            this.ctCount += arrived.length;
+            this.pieces.splice(0, arrived.length);
+        } else if (this.ctCount === 0) {
+            this.actualCT = this.pieces[0].temp;
+        }
+        this.current.temp = this.actualCT;
+        for (let i = 0; i < this.numBanks; i++) {
+            this.currentBankTemps[i + 1] = this.banks[i].localTemp ?? this.actualCT;
+        }
         
         // When head reaches coiler, start measuring exit CT
         if (this.headPosition >= coilerPosition) {
@@ -20493,6 +20511,11 @@ const ROT = {
             this.current = null;
             log('❄️ ROT: Tail exited, ready for next strip');
         }
+    },
+    
+    // Mean coiling temperature over the strip coiled so far
+    getAverageCT: function() {
+        return this.ctCount > 0 ? this.ctSum / this.ctCount : this.actualCT;
     },
     
     // Boiling curve heat transfer coefficient model
@@ -20712,8 +20735,15 @@ const Coiler = {
         
         this.coilProgress = arrived / lengthM;
         
+        // Mix the arriving strip into the coil's mean temperature
+        const added = arrived - this.lengthWound;
+        if (added > 0) {
+            this.current.ct = ROT.exitCT;
+            this.current.temp += (ROT.exitCT - this.current.temp) * added / arrived;
+        }
+        
         // Update geometry
-        this.updateCoilGeometry(arrived - this.lengthWound, this.current.thickness);
+        this.updateCoilGeometry(added, this.current.thickness);
         
         // Update tension control
         this.updateTension(dt, coilSpeed);
@@ -20729,7 +20759,7 @@ const Coiler = {
                 thickness: this.current.thickness,
                 width: this.current.width,
                 length: this.current.length,
-                ct: this.current.ct || this.current.temp,
+                ct: ROT.getAverageCT(),  // Mean over the whole strip
                 fdt: this.current.fdt,
                 material: this.current.material,
                 outerDia: this.currentOD,
