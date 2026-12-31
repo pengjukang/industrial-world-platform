@@ -20,6 +20,7 @@ import { BuildingBay3D } from './BuildingBay3D'
 import { EquipmentMesh3D } from './EquipmentMesh3D'
 import { FlowEdge3D, type StudioViewMode } from './FlowEdge3D'
 import { useIsTwin } from '../live/telemetryStore'
+import { lighten } from './lighten'
 import { MillProcess3D } from './MillProcess3D'
 
 export type GizmoMode = 'off' | 'translate' | 'rotate'
@@ -36,6 +37,8 @@ interface WorldSceneProps {
   running: boolean
   showLabels: boolean
   showBounds: boolean
+  /** Scales every light; 1 is normal. */
+  brightness: number
   onSelect: (id: string | null) => void
   onTransformEquipment: (id: string, position: Vec3, rotation: Vec3) => void
 }
@@ -52,6 +55,7 @@ export const WorldScene = memo(function WorldScene({
   running,
   showLabels,
   showBounds,
+  brightness,
   onSelect,
   onTransformEquipment,
 }: WorldSceneProps) {
@@ -105,15 +109,17 @@ export const WorldScene = memo(function WorldScene({
     setSelectedObj((selectedId && scene.getObjectByName(`eq_${selectedId}`)) || null)
   }, [scene, selectedId, world.equipment])
 
+  const haze = lighten(world.campus.groundColor, 0.12)
+
   return (
     <>
-      <color attach="background" args={[world.campus.groundColor]} />
+      <color attach="background" args={[haze]} />
       <fog
         attach="fog"
-        args={[world.campus.groundColor, world.campus.fogNear, world.campus.fogFar]}
+        args={[haze, world.campus.fogNear, world.campus.fogFar]}
       />
 
-      <Environment resolution={256} frames={1}>
+      <Environment resolution={256} frames={1} environmentIntensity={1.6 * brightness}>
         <Lightformer
           form="rect"
           intensity={2.2}
@@ -140,11 +146,11 @@ export const WorldScene = memo(function WorldScene({
         />
       </Environment>
 
-      <ambientLight intensity={0.38} color="#cbd5e1" />
-      <hemisphereLight args={['#dbeafe', '#1e293b', 0.45]} />
+      <ambientLight intensity={0.8 * brightness} color="#cbd5e1" />
+      <hemisphereLight args={['#dbeafe', '#64748b']} intensity={1.1 * brightness} />
       <directionalLight
         position={[24, 34, 22]}
-        intensity={1.85}
+        intensity={2.6 * brightness}
         color="#f8fafc"
         castShadow
         shadow-mapSize={[2048, 2048]}
@@ -165,7 +171,7 @@ export const WorldScene = memo(function WorldScene({
         onClick={() => onSelect(null)}
       >
         <planeGeometry args={[world.campus.size[0], world.campus.size[1]]} />
-        <meshStandardMaterial color="#0b1120" roughness={0.92} metalness={0.08} />
+        <meshStandardMaterial color="#2a3340" roughness={0.95} metalness={0} />
       </mesh>
 
       <Grid
@@ -173,10 +179,10 @@ export const WorldScene = memo(function WorldScene({
         args={[world.campus.size[0], world.campus.size[1]]}
         cellSize={2}
         cellThickness={0.5}
-        cellColor="#1e293b"
+        cellColor="#475569"
         sectionSize={10}
         sectionThickness={1}
-        sectionColor="#334155"
+        sectionColor="#64748b"
         fadeDistance={85}
         fadeStrength={1.5}
       />

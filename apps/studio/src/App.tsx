@@ -16,6 +16,7 @@ import {
   Pause,
   Play,
   Plus,
+  Sun,
   RotateCw,
   Sparkles,
   Trash2,
@@ -63,6 +64,8 @@ const SPAWN_ARCHETYPES: { type: EquipmentArchetype; label: string }[] = [
   { type: 'control_pulpit', label: 'Control Pulpit' },
 ]
 
+const BRIGHTNESS_KEY = 'forgeworld.brightness'
+
 export default function App() {
   const [viewMode, setViewMode] = useState<StudioViewMode>('metallic')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -70,6 +73,9 @@ export default function App() {
   const [activeCamera, setActiveCamera] = useState<CameraBookmark | null>(null)
   const [showLabels, setShowLabels] = useState(true)
   const [showBounds, setShowBounds] = useState(false)
+  const [brightness, setBrightness] = useState(
+    () => Number(localStorage.getItem(BRIGHTNESS_KEY)) || 1
+  )
   const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | null>(null)
@@ -304,6 +310,7 @@ export default function App() {
             running={running}
             showLabels={showLabels}
             showBounds={showBounds}
+            brightness={brightness}
             onSelect={setSelectedId}
             onTransformEquipment={handleTransformEquipment}
           />
@@ -392,6 +399,21 @@ export default function App() {
             >
               {showLabels ? <Eye size={14} /> : <EyeOff size={14} />} Labels
             </button>
+            <label className="btn brightness" title="Brightness of the 3D view, remembered in this browser">
+              <Sun size={14} />
+              <input
+                type="range"
+                aria-label="Brightness"
+                min={0.4}
+                max={2}
+                step={0.1}
+                value={brightness}
+                onChange={(e) => {
+                  setBrightness(Number(e.target.value))
+                  localStorage.setItem(BRIGHTNESS_KEY, e.target.value)
+                }}
+              />
+            </label>
             <button type="button" className="btn" onClick={toggleRunning}>
               {running ? <Pause size={14} /> : <Play size={14} />}
               {running ? 'Pause' : 'Play'}

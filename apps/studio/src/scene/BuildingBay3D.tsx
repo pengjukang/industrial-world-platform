@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import type { BuildingBay, Vec3 } from '@forgeworld/schema'
+import { lighten } from './lighten'
 import { BoxInstances } from './BoxInstances'
 
 interface BuildingBay3DProps {
@@ -56,16 +57,16 @@ export const BuildingBay3D = memo(function BuildingBay3D({ bay, running, showLab
 
       <BoxInstances size={[0.42, heightY, 0.42]} positions={columns} shadows>
         <meshStandardMaterial
-          color={bay.style.structureColor}
+          color={lighten(bay.style.structureColor, 0.3)}
           roughness={0.55}
-          metalness={0.72}
+          metalness={0.3}
         />
       </BoxInstances>
       <BoxInstances size={[0.26, 0.36, widthZ - 0.5]} positions={trusses}>
         <meshStandardMaterial
-          color={bay.style.structureColor}
+          color={lighten(bay.style.structureColor, 0.3)}
           roughness={0.6}
-          metalness={0.68}
+          metalness={0.3}
         />
       </BoxInstances>
 
@@ -74,7 +75,7 @@ export const BuildingBay3D = memo(function BuildingBay3D({ bay, running, showLab
           {[-halfZ + 0.65, halfZ - 0.65].map((z) => (
             <mesh key={z} position={[0, bay.crane!.railHeight, z]}>
               <boxGeometry args={[lenX - 0.4, 0.32, 0.26]} />
-              <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.78} />
+              <meshStandardMaterial color="#71829b" roughness={0.5} metalness={0.3} />
             </mesh>
           ))}
           <group ref={craneRef} position={[0, bay.crane.railHeight + 0.35, 0]}>
@@ -86,7 +87,7 @@ export const BuildingBay3D = memo(function BuildingBay3D({ bay, running, showLab
             ))}
             <mesh position={[0, -0.4, 0]}>
               <boxGeometry args={[1.25, 0.42, 1.4]} />
-              <meshStandardMaterial color="#334155" roughness={0.4} metalness={0.75} />
+              <meshStandardMaterial color="#71829b" roughness={0.4} metalness={0.3} />
             </mesh>
           </group>
         </group>

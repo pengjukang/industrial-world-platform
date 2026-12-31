@@ -68,7 +68,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
   const agvRef = useRef<THREE.Group>(null)
   const waterRef = useRef<THREE.Group>(null)
   const [w, h, d] = node.dimensions
-  const frameColor = selected ? '#2563eb' : '#1e293b'
+  const frameColor = selected ? '#2563eb' : '#566780'
 
   useFrame((state, delta) => {
     const twin = telemetryStore.isTwin()
@@ -100,21 +100,21 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group>
           <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.36, d]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.6} metalness={0.75} />
+            <meshStandardMaterial color="#3b4a60" roughness={0.6} metalness={0.3} />
           </mesh>
           {[-d * 0.36, d * 0.36].map((z) => (
             <group key={z} position={[0, 0, z]}>
               <mesh position={[-w * 0.24, h * 0.42, 0]} castShadow>
                 <boxGeometry args={[w * 0.24, h * 0.72, 0.44]} />
-                <meshStandardMaterial color={frameColor} roughness={0.42} metalness={0.78} />
+                <meshStandardMaterial color={frameColor} roughness={0.42} metalness={0.3} />
               </mesh>
               <mesh position={[w * 0.24, h * 0.42, 0]} castShadow>
                 <boxGeometry args={[w * 0.24, h * 0.72, 0.44]} />
-                <meshStandardMaterial color={frameColor} roughness={0.42} metalness={0.78} />
+                <meshStandardMaterial color={frameColor} roughness={0.42} metalness={0.3} />
               </mesh>
               <mesh position={[0, h * 0.8, 0]} castShadow>
                 <boxGeometry args={[w * 0.78, 0.5, 0.5]} />
-                <meshStandardMaterial color={frameColor} roughness={0.4} metalness={0.8} />
+                <meshStandardMaterial color={frameColor} roughness={0.4} metalness={0.3} />
               </mesh>
               <mesh position={[0, h * 0.92, 0]} castShadow>
                 <cylinderGeometry args={[0.2, 0.22, 0.68, 18]} />
@@ -146,11 +146,11 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group>
           <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.36, d]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.6} metalness={0.7} />
+            <meshStandardMaterial color="#3b4a60" roughness={0.6} metalness={0.3} />
           </mesh>
           <mesh position={[0, 1.25, d * 0.38]} castShadow>
             <boxGeometry args={[w * 0.72, 1.8, 0.8]} />
-            <meshStandardMaterial color={frameColor} roughness={0.48} metalness={0.72} />
+            <meshStandardMaterial color={frameColor} roughness={0.48} metalness={0.3} />
           </mesh>
           <mesh ref={spinRefA} position={[0, 1.52, -0.08]} rotation={[Math.PI / 2, 0, 0]} castShadow>
             <cylinderGeometry args={[0.88, 0.88, d * 0.54, 32]} />
@@ -165,9 +165,9 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
           <mesh position={[0, h * 0.48, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, h * 0.86, d]} />
             <meshStandardMaterial
-              color={selected ? '#2563eb' : '#334155'}
+              color={selected ? '#2563eb' : '#71829b'}
               roughness={0.55}
-              metalness={0.65}
+              metalness={0.3}
             />
           </mesh>
           <mesh position={[0, h * 0.42, d / 2 + 0.02]}>
@@ -189,15 +189,15 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
           <mesh position={[0, h * 0.82, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.26, d]} />
             <meshStandardMaterial
-              color={selected ? '#2563eb' : '#334155'}
+              color={selected ? '#2563eb' : '#71829b'}
               roughness={0.45}
-              metalness={0.75}
+              metalness={0.3}
             />
           </mesh>
           {[-w * 0.42, 0, w * 0.42].map((x) => (
             <mesh key={x} position={[x, h * 0.4, 0]} castShadow>
               <boxGeometry args={[0.22, h * 0.8, d * 0.88]} />
-              <meshStandardMaterial color="#1e293b" roughness={0.55} metalness={0.7} />
+              <meshStandardMaterial color="#566780" roughness={0.55} metalness={0.3} />
             </mesh>
           ))}
         </group>
@@ -244,7 +244,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group>
           <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.28, d]} />
-            <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.6} />
+            <meshStandardMaterial color="#566780" roughness={0.6} metalness={0.3} />
           </mesh>
           <mesh position={[0, 0.75, 0]} castShadow>
             <cylinderGeometry args={[0.38, 0.48, 0.95, 18]} />
@@ -262,21 +262,21 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group>
           <mesh position={[0, 0.19, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.38, d]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.55} metalness={0.78} />
+            <meshStandardMaterial color="#3b4a60" roughness={0.55} metalness={0.3} />
           </mesh>
           {[-d * 0.37, d * 0.37].map((z) => (
             <group key={z} position={[0, 0, z]}>
               <mesh position={[-w * 0.24, h * 0.43, 0]} castShadow>
                 <boxGeometry args={[w * 0.24, h * 0.76, 0.48]} />
-                <meshStandardMaterial color={frameColor} roughness={0.38} metalness={0.82} />
+                <meshStandardMaterial color={frameColor} roughness={0.38} metalness={0.3} />
               </mesh>
               <mesh position={[w * 0.24, h * 0.43, 0]} castShadow>
                 <boxGeometry args={[w * 0.24, h * 0.76, 0.48]} />
-                <meshStandardMaterial color={frameColor} roughness={0.38} metalness={0.82} />
+                <meshStandardMaterial color={frameColor} roughness={0.38} metalness={0.3} />
               </mesh>
               <mesh position={[0, h * 0.83, 0]} castShadow>
                 <boxGeometry args={[w * 0.78, 0.56, 0.54]} />
-                <meshStandardMaterial color={frameColor} roughness={0.38} metalness={0.82} />
+                <meshStandardMaterial color={frameColor} roughness={0.38} metalness={0.3} />
               </mesh>
               <mesh position={[0, h * 0.94, 0]} castShadow>
                 <cylinderGeometry args={[0.23, 0.24, 0.78, 20]} />
@@ -318,17 +318,17 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group>
           <mesh position={[0, 0.17, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.34, d]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.6} metalness={0.75} />
+            <meshStandardMaterial color="#3b4a60" roughness={0.6} metalness={0.3} />
           </mesh>
           {[-d * 0.42, d * 0.42].map((z) => (
             <mesh key={z} position={[0, h * 0.48, z]} castShadow>
               <boxGeometry args={[w * 0.8, h * 0.88, 0.3]} />
-              <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+              <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.3} />
             </mesh>
           ))}
           <mesh position={[0, h * 0.94, 0]} castShadow>
             <boxGeometry args={[w, 0.24, d]} />
-            <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+            <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.3} />
           </mesh>
           {[1.45, 2.62].map((y) => (
             <group key={y}>
@@ -353,19 +353,19 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group>
           <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.36, d]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.6} metalness={0.75} />
+            <meshStandardMaterial color="#3b4a60" roughness={0.6} metalness={0.3} />
           </mesh>
           {[-d * 0.44, d * 0.44].map((z) => (
             <group key={z} position={[0, 0, z]}>
               {[-w * 0.42, w * 0.42].map((x) => (
                 <mesh key={x} position={[x, h * 0.5, 0]} castShadow>
                   <boxGeometry args={[0.28, h * 0.94, 0.3]} />
-                  <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+                  <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.3} />
                 </mesh>
               ))}
               <mesh position={[0, 1.35, 0]} castShadow>
                 <boxGeometry args={[w * 0.86, 0.5, 0.26]} />
-                <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+                <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.3} />
               </mesh>
               <mesh position={[0, h * 0.96, 0]} castShadow>
                 <boxGeometry args={[w * 0.96, 0.24, 0.3]} />
@@ -387,12 +387,12 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group>
           <mesh position={[0, 0.17, 0]} castShadow receiveShadow>
             <boxGeometry args={[w, 0.34, d]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.6} metalness={0.75} />
+            <meshStandardMaterial color="#3b4a60" roughness={0.6} metalness={0.3} />
           </mesh>
           {[-d * 0.36, d * 0.36].map((z) => (
             <mesh key={z} position={[0, 1.65, z]} castShadow>
               <boxGeometry args={[1.5, 2.65, 0.38]} />
-              <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.78} />
+              <meshStandardMaterial color={frameColor} roughness={0.44} metalness={0.3} />
             </mesh>
           ))}
           <mesh ref={spinRefA} position={[0, 1.42, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
@@ -414,12 +414,12 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
               {[-d * 0.44, d * 0.44].map((z) => (
                 <mesh key={z} position={[x, h * 0.48, z]} castShadow>
                   <boxGeometry args={[0.24, h * 0.96, 0.24]} />
-                  <meshStandardMaterial color={frameColor} roughness={0.45} metalness={0.75} />
+                  <meshStandardMaterial color={frameColor} roughness={0.45} metalness={0.3} />
                 </mesh>
               ))}
               <mesh position={[x, h * 0.95, 0]}>
                 <boxGeometry args={[0.24, 0.26, d * 0.96]} />
-                <meshStandardMaterial color={frameColor} roughness={0.45} metalness={0.75} />
+                <meshStandardMaterial color={frameColor} roughness={0.45} metalness={0.3} />
               </mesh>
             </group>
           ))}
@@ -443,7 +443,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
           </group>
           <mesh position={[0, 1.15, 0]} receiveShadow>
             <boxGeometry args={[w * 0.98, 0.28, d * 0.65]} />
-            <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.78} />
+            <meshStandardMaterial color="#71829b" roughness={0.45} metalness={0.3} />
           </mesh>
         </group>
       )
@@ -456,12 +456,12 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
               {[-d * 0.44, d * 0.44].map((z) => (
                 <mesh key={z} position={[x, h * 0.5, z]} castShadow>
                   <boxGeometry args={[0.18, h, 0.18]} />
-                  <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.78} />
+                  <meshStandardMaterial color="#71829b" roughness={0.5} metalness={0.3} />
                 </mesh>
               ))}
               <mesh position={[x, h * 0.74, 0]}>
                 <boxGeometry args={[0.18, 0.18, d]} />
-                <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.78} />
+                <meshStandardMaterial color="#71829b" roughness={0.5} metalness={0.3} />
               </mesh>
             </group>
           ))}
@@ -489,7 +489,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
         <group ref={agvRef}>
           <mesh position={[0, 0.32, 0]} castShadow>
             <boxGeometry args={[w * 0.95, 0.36, d * 0.94]} />
-            <meshStandardMaterial color="#1e293b" roughness={0.5} metalness={0.75} />
+            <meshStandardMaterial color="#566780" roughness={0.5} metalness={0.3} />
           </mesh>
           <mesh position={[0, 0.56, 0]} castShadow>
             <boxGeometry args={[w, 0.18, d]} />
@@ -515,17 +515,17 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
             [-d * 0.42, d * 0.42].map((z) => (
               <mesh key={`${x}_${z}`} position={[x, 1.28, z]} castShadow>
                 <boxGeometry args={[0.24, 2.55, 0.24]} />
-                <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.75} />
+                <meshStandardMaterial color="#71829b" roughness={0.5} metalness={0.3} />
               </mesh>
             ))
           )}
           <mesh position={[0, 2.62, 0]} castShadow>
             <boxGeometry args={[w, 0.24, d]} />
-            <meshStandardMaterial color="#1e293b" roughness={0.5} metalness={0.75} />
+            <meshStandardMaterial color="#566780" roughness={0.5} metalness={0.3} />
           </mesh>
           <mesh position={[0, 3.2, 0]} castShadow>
             <boxGeometry args={[w * 0.92, 0.95, d * 0.88]} />
-            <meshStandardMaterial color={selected ? '#2563eb' : '#334155'} roughness={0.45} metalness={0.62} />
+            <meshStandardMaterial color={selected ? '#2563eb' : '#71829b'} roughness={0.45} metalness={0.3} />
           </mesh>
           <mesh position={[0, 4.22, 0]}>
             <boxGeometry args={[w * 0.9, 1.1, d * 0.86]} />
@@ -541,7 +541,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
           </mesh>
           <mesh position={[0, 4.9, 0]} castShadow>
             <boxGeometry args={[w * 0.96, 0.26, d * 0.94]} />
-            <meshStandardMaterial color="#1e293b" roughness={0.45} metalness={0.75} />
+            <meshStandardMaterial color="#566780" roughness={0.45} metalness={0.3} />
           </mesh>
         </group>
       )
@@ -550,7 +550,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
       return (
         <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
           <boxGeometry args={[w, h, d]} />
-          <meshStandardMaterial color={frameColor} roughness={0.48} metalness={0.68} />
+          <meshStandardMaterial color={frameColor} roughness={0.48} metalness={0.3} />
         </mesh>
       )
   }

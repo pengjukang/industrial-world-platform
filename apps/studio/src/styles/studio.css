@@ -149,6 +149,14 @@ body,
   border-color: #38bdf8;
 }
 
+.brightness input {
+  width: 76px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .btn.danger-icon {
   padding: 4px 6px;
   background: rgba(239, 68, 68, 0.2);

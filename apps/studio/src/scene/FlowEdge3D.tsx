@@ -124,7 +124,7 @@ export const FlowEdge3D = memo(function FlowEdge3D({
         receiveShadow
       >
         <boxGeometry args={[geomData.length, 0.08, flow.width]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.7} />
+        <meshStandardMaterial color="#566780" roughness={0.6} metalness={0.3} />
       </mesh>
     )
   }
