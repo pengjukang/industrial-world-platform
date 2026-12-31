@@ -780,6 +780,130 @@ body,
   color: var(--outside);
 }
 
+.coil-actions,
+.coil-list-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.coil-actions {
+  margin-bottom: 10px;
+}
+
+.coil-list-head {
+  justify-content: space-between;
+  margin: 16px 0 4px;
+}
+
+.coil-list-head h3 {
+  margin: 0;
+}
+
+/* The report of one coil, which exists only while it is being printed. */
+.coil-report {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html:has(.coil-report),
+  body:has(.coil-report) {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+
+  body:has(.coil-report) #root {
+    display: none;
+  }
+
+  .coil-report {
+    --text: #111827;
+    --muted: #4b5563;
+    --series-own: #1d6fc4;
+    --outside: #c62828;
+    display: block;
+    width: 680px;
+    margin: 0 auto;
+    color: var(--text);
+    color-scheme: light;
+    font-size: 11px;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .coil-report header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .coil-report h1 {
+    font-size: 20px;
+  }
+
+  .coil-report .simulated {
+    margin: 4px 0 12px;
+    font-weight: 600;
+  }
+
+  .coil-report dl {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .coil-report dt,
+  .coil-report footer {
+    color: var(--muted);
+  }
+
+  .coil-report dd {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .coil-report table {
+    width: 100%;
+    margin-bottom: 8px;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .coil-report th,
+  .coil-report td {
+    padding: 4px 6px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid #d1d5db;
+  }
+
+  .coil-report .coil-chart {
+    break-inside: avoid;
+  }
+
+  .coil-report .coil-chart .tolerance {
+    fill: #e5e7eb;
+  }
+
+  .coil-report .coil-chart .grid {
+    stroke: #9ca3af;
+  }
+
+  .coil-report footer {
+    margin-top: 10px;
+    line-height: 1.4;
+  }
+}
+
 /* Chat with the agent, beside the 3D factory. */
 .studio-shell.with-agent {
   --side-width: min(400px, 50%);

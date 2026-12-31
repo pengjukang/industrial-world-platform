@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { AlertTriangle, CheckCircle2, X, XCircle } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { AlertTriangle, CheckCircle2, Download, Printer, X, XCircle } from 'lucide-react'
 import { useCoil, useCoils, type Coil, type CoilSummary, type Measure } from '../live/coilHistory'
 import { axisLimit, deviations, distanceTicks, linePath, runsOutside } from './coilChart'
+import { coilFileName, coilsCsv, readingsCsv } from './coilCsv'
+import { CoilReport } from './CoilReport'
 
-const MEASURES: { id: Measure; name: string; unit: string; digits: number; scale: number; offUnit: string }[] = [
+export const MEASURES: { id: Measure; name: string; unit: string; digits: number; scale: number; offUnit: string }[] = [
   { id: 'thickness_mm', name: 'Thickness after F7', unit: 'mm', digits: 3, scale: 1000, offUnit: 'µm' },
   { id: 'fdt_c', name: 'F7 exit temperature', unit: '°C', digits: 0, scale: 1, offUnit: '°C' },
   { id: 'ct_c', name: 'Coiling temperature', unit: '°C', digits: 0, scale: 1, offUnit: '°C' },
@@ -22,7 +25,13 @@ const signed = (value: number) => {
   return `${whole > 0 ? '+' : whole < 0 ? '−' : ''}${Math.abs(whole)}`
 }
 
-function Quality({ quality }: { quality: CoilSummary['quality'] }) {
+function download(name: string, csv: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+  Object.assign(document.createElement('a'), { href: url, download: `${name}.csv` }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+export function Quality({ quality }: { quality: CoilSummary['quality'] }) {
   const { label, Icon } = QUALITY[quality]
   return (
     <span className={`coil-quality ${quality}`}>
@@ -38,10 +47,11 @@ interface ChartProps {
   width: number
   length: number
   at: number | null
-  onPoint: (metres: number | null) => void
+  /** Left out on paper, where nothing can be pointed at. */
+  onPoint?: (metres: number | null) => void
 }
 
-function ProfileChart({ measure, coil, other, width, length, at, onPoint }: ChartProps) {
+export function ProfileChart({ measure, coil, other, width, length, at, onPoint }: ChartProps) {
   const { id, name, unit, digits, scale, offUnit } = measure
   const tolerance = coil.limits[id].marginal
   const own = deviations(coil.profile[id], coil.targets[id])
@@ -58,13 +68,13 @@ function ProfileChart({ measure, coil, other, width, length, at, onPoint }: Char
   }
   const point = (e: PointerEvent<SVGSVGElement>) => {
     const metres = ((e.clientX - e.currentTarget.getBoundingClientRect().left - PLOT.left) / inner) * length
-    onPoint(Math.min(length, Math.max(0, metres)))
+    onPoint?.(Math.min(length, Math.max(0, metres)))
   }
   const step = (e: KeyboardEvent) => {
     const by = { ArrowLeft: -10, ArrowRight: 10, PageDown: -100, PageUp: 100 }[e.key]
     if (!by) return
     e.preventDefault()
-    onPoint(Math.min(length, Math.max(0, (at ?? 0) + by)))
+    onPoint?.(Math.min(length, Math.max(0, (at ?? 0) + by)))
   }
 
   return (
@@ -93,9 +103,9 @@ function ProfileChart({ measure, coil, other, width, length, at, onPoint }: Char
         role="img"
         aria-label={`${name} from head to tail of coil ${coil.coil}: ${coil.results[id].within_pct}% within ±${tolerance * scale} ${offUnit}. Arrow keys move the reading.`}
         onPointerMove={point}
-        onPointerLeave={() => onPoint(null)}
+        onPointerLeave={() => onPoint?.(null)}
         onKeyDown={step}
-        onBlur={() => onPoint(null)}
+        onBlur={() => onPoint?.(null)}
       >
         <rect
           className="tolerance"
@@ -130,7 +140,7 @@ function ProfileChart({ measure, coil, other, width, length, at, onPoint }: Char
   )
 }
 
-function DistanceAxis({ width, length }: { width: number; length: number }) {
+export function DistanceAxis({ width, length }: { width: number; length: number }) {
   const inner = Math.max(10, width - PLOT.left - PLOT.right)
   return (
     <svg className="coil-axis" width={width} height={28} aria-hidden>
@@ -292,6 +302,22 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
   const shownKey = has(picked) ? picked : (coils?.[0]?.key ?? null)
   const coil = useCoil(shownKey)
   const other = useCoil(has(compared) && compared !== shownKey ? compared : null)
+  const [printed, setPrinted] = useState<Coil | null>(null)
+
+  const print = (report: Coil) => {
+    const title = document.title
+    window.addEventListener(
+      'afterprint',
+      () => {
+        document.title = title
+        setPrinted(null)
+      },
+      { once: true }
+    )
+    flushSync(() => setPrinted(report))
+    document.title = coilFileName(report) // the name a saved PDF gets
+    window.print()
+  }
 
   return (
     <aside className="side-panel coil-panel scroller" aria-label="Coil quality">
@@ -333,10 +359,36 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
               </select>
             </label>
           </div>
-          {coil && <CoilCharts coil={coil} other={other} />}
-          <h3>
-            {coils.length} finished coil{coils.length === 1 ? '' : 's'}
-          </h3>
+          {coil && (
+            <>
+              <div className="coil-actions">
+                <button type="button" className="btn" onClick={() => print(coil)}>
+                  <Printer size={13} /> Print report for #{coil.coil}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => download(coilFileName(coil), readingsCsv(coil))}
+                >
+                  <Download size={13} /> Readings of #{coil.coil} (CSV)
+                </button>
+              </div>
+              <CoilCharts coil={coil} other={other} />
+            </>
+          )}
+          {printed && <CoilReport coil={printed} />}
+          <div className="coil-list-head">
+            <h3>
+              {coils.length} finished coil{coils.length === 1 ? '' : 's'}
+            </h3>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => download(`coils-to-${coilFileName(coils[0]).slice(5)}`, coilsCsv(coils))}
+            >
+              <Download size={13} /> All coils (CSV)
+            </button>
+          </div>
           <table className="coil-list">
             <thead>
               <tr>
