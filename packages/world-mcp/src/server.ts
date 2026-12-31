@@ -12,21 +12,12 @@ import {
   validateWorld,
   type WorldDocument,
 } from '@forgeworld/schema'
-import {
-  DEFAULT_WORLD_ID,
-  listWorldFiles,
-  loadWorldFromDisk,
-  pushWorldToHub,
-  saveWorldToDisk,
-} from './store.js'
+import { editWorld, openWorld, readWorld } from './session.js'
+import { listWorldFiles } from './store.js'
 
-let currentWorld: WorldDocument = loadWorldFromDisk(DEFAULT_WORLD_ID)
-
-async function commitWorld(world: WorldDocument) {
-  currentWorld = world
-  const savedPath = saveWorldToDisk(world)
-  const syncedToHub = await pushWorldToHub(world)
-  return { savedPath, syncedToHub }
+async function commitWorld(update: (world: WorldDocument) => WorldDocument) {
+  const { world, savedPath, syncedToHub } = await editWorld(update)
+  return { next: world, res: { worldId: world.id, savedPath, syncedToHub } }
 }
 
 const server = new McpServer({
@@ -35,6 +26,7 @@ const server = new McpServer({
 })
 
 server.tool('list_worlds', 'List all industrial world JSON files in worlds/', {}, async () => {
+  const currentWorld = await readWorld()
   return {
     content: [
       {
@@ -54,8 +46,7 @@ server.tool(
   'Load an industrial world document by ID and sync it to the live 3D Studio',
   { worldId: z.string().describe('World file ID without .world.json suffix') },
   async ({ worldId }) => {
-    currentWorld = loadWorldFromDisk(worldId)
-    const syncedToHub = await pushWorldToHub(currentWorld)
+    const { world: currentWorld, syncedToHub } = await openWorld(worldId)
     const report = validateWorld(currentWorld)
     return {
       content: [
@@ -85,6 +76,7 @@ server.tool(
   'Inspect the active industrial world structure, equipment list, and validation status',
   {},
   async () => {
+    const currentWorld = await readWorld()
     const report = validateWorld(currentWorld)
     return {
       content: [
@@ -134,7 +126,7 @@ server.tool(
     hasCrane: z.boolean().default(true),
   },
   async ({ id, name, x, z: zPos, lengthX, heightY, widthZ, hasCrane }) => {
-    const next: WorldDocument = {
+    const { res } = await commitWorld((currentWorld) => ({
       ...currentWorld,
       buildings: [
         ...currentWorld.buildings.filter((b) => b.id !== id),
@@ -154,8 +146,7 @@ server.tool(
           },
         },
       ],
-    }
-    const res = await commitWorld(next)
+    }))
     return {
       content: [{ type: 'text', text: JSON.stringify({ added: id, ...res }, null, 2) }],
     }
@@ -179,7 +170,7 @@ server.tool(
   },
   async ({ id, name, archetype, x, y, z: zPos, rotationY, buildingId, lineId, glbUrl }) => {
     const dims = ARCHETYPE_DEFAULT_DIMENSIONS[archetype]
-    const next: WorldDocument = {
+    const { next, res } = await commitWorld((currentWorld) => ({
       ...currentWorld,
       equipment: [
         ...currentWorld.equipment.filter((e) => e.id !== id),
@@ -202,8 +193,7 @@ server.tool(
           metadata: {},
         },
       ],
-    }
-    const res = await commitWorld(next)
+    }))
     return {
       content: [
         {
@@ -230,23 +220,23 @@ server.tool(
     rotationY: z.number().optional(),
   },
   async ({ id, x, y, z: zPos, rotationY }) => {
-    const exists = currentWorld.equipment.some((e) => e.id === id)
-    if (!exists) {
-      return { content: [{ type: 'text', text: `Equipment "${id}" not found.` }] }
-    }
-    const next: WorldDocument = {
-      ...currentWorld,
-      equipment: currentWorld.equipment.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              position: [x, y, zPos],
-              rotation: [e.rotation[0], rotationY ?? e.rotation[1], e.rotation[2]],
-            }
-          : e
-      ),
-    }
-    const res = await commitWorld(next)
+    const { next, res } = await commitWorld((currentWorld) => {
+      if (!currentWorld.equipment.some((e) => e.id === id)) {
+        throw new Error(`Equipment "${id}" not found.`)
+      }
+      return {
+        ...currentWorld,
+        equipment: currentWorld.equipment.map((e) =>
+          e.id === id
+            ? {
+                ...e,
+                position: [x, y, zPos],
+                rotation: [e.rotation[0], rotationY ?? e.rotation[1], e.rotation[2]],
+              }
+            : e
+        ),
+      }
+    })
     return {
       content: [
         {
@@ -267,14 +257,13 @@ server.tool(
   'Remove an equipment node and any connected flow edges',
   { id: z.string() },
   async ({ id }) => {
-    const next: WorldDocument = {
+    const { res } = await commitWorld((currentWorld) => ({
       ...currentWorld,
       equipment: currentWorld.equipment.filter((e) => e.id !== id),
       flows: currentWorld.flows.filter(
         (f) => f.from.equipmentId !== id && f.to.equipmentId !== id
       ),
-    }
-    const res = await commitWorld(next)
+    }))
     return {
       content: [{ type: 'text', text: JSON.stringify({ removed: id, ...res }, null, 2) }],
     }
@@ -311,7 +300,7 @@ server.tool(
       items,
     })
     const newIds = new Set(laid.equipment.map((e) => e.id))
-    const next: WorldDocument = {
+    const { next, res } = await commitWorld((currentWorld) => ({
       ...currentWorld,
       equipment: [
         ...currentWorld.equipment.filter((e) => !newIds.has(e.id)),
@@ -321,8 +310,7 @@ server.tool(
         ...currentWorld.flows.filter((f) => !f.id.startsWith(`${lineId}_flow_`)),
         ...laid.flows,
       ],
-    }
-    const res = await commitWorld(next)
+    }))
     return {
       content: [
         {
@@ -359,7 +347,7 @@ server.tool(
     color: z.string().default('#38bdf8'),
   },
   async ({ id, name, kind, fromEquipmentId, fromPortId, toEquipmentId, toPortId, width, color }) => {
-    const next: WorldDocument = {
+    const { next, res } = await commitWorld((currentWorld) => ({
       ...currentWorld,
       flows: [
         ...currentWorld.flows.filter((f) => f.id !== id),
@@ -373,8 +361,7 @@ server.tool(
           color,
         },
       ],
-    }
-    const res = await commitWorld(next)
+    }))
     return {
       content: [
         {
@@ -395,6 +382,7 @@ server.tool(
   'Run collision, passline elevation, port reference, and building containment checks',
   {},
   async () => {
+    const currentWorld = await readWorld()
     return {
       content: [
         { type: 'text', text: JSON.stringify(validateWorld(currentWorld), null, 2) },
@@ -410,14 +398,13 @@ server.tool(
   async ({ csv }) => {
     const imported = importEquipmentCsv(csv)
     const ids = new Set(imported.map((e) => e.id))
-    const next: WorldDocument = {
+    const { next, res } = await commitWorld((currentWorld) => ({
       ...currentWorld,
       equipment: [
         ...currentWorld.equipment.filter((e) => !ids.has(e.id)),
         ...imported,
       ],
-    }
-    const res = await commitWorld(next)
+    }))
     return {
       content: [
         {
@@ -439,8 +426,8 @@ server.tool(
   { floorplanJson: z.string() },
   async ({ floorplanJson }) => {
     const spec = JSON.parse(floorplanJson)
-    const next = WorldDocumentSchema.parse(importFloorplanSpec(spec))
-    const res = await commitWorld(next)
+    const imported = WorldDocumentSchema.parse(importFloorplanSpec(spec))
+    const { next, res } = await commitWorld(() => imported)
     return {
       content: [
         {

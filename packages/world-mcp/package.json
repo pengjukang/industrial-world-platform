@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev:hub": "tsc -p tsconfig.json && node dist/hub.js",
+    "test": "tsc -p tsconfig.json && node --test dist/hub.test.js",
     "start:mcp": "tsc -p tsconfig.json && node dist/server.js"
   },
   "dependencies": {

@@ -42,16 +42,3 @@ export function saveWorldToDisk(world: WorldDocument): string {
   fs.writeFileSync(filePath, JSON.stringify(validated, null, 2) + '\n', 'utf-8')
   return filePath
 }
-
-export async function pushWorldToHub(world: WorldDocument): Promise<boolean> {
-  try {
-    const res = await fetch(`${HUB_URL}/api/world`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(world),
-    })
-    return res.ok
-  } catch {
-    return false
-  }
-}

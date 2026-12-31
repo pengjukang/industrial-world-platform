@@ -29,6 +29,10 @@ npm run dev:sim
 npm run dev:studio
 ```
 
+Run all tests with `npm test`.
+
+The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. "Custom .glb" is a preview for the current browser tab; to keep a model with a world, put it in `assets/models` and reference it as `/models/<name>.glb`.
+
 ## Connecting AI Agents (MCP)
 
 Copy the server entries from [`mcp-config.example.json`](./mcp-config.example.json) into your MCP client configuration to give any agent full access to:

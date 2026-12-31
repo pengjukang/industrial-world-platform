@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict'
+import { spawn, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { after, before, beforeEach, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { WorldDocumentSchema, type WorldDocument } from '@forgeworld/schema'
+import { WebSocket } from 'ws'
+
+// Runs the real hub and MCP server against temporary folders and a free port.
+const DIST = path.dirname(fileURLToPath(import.meta.url))
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forgeworld-test-'))
+const worldsDir = path.join(root, 'worlds')
+const previewsDir = path.join(root, 'assets', 'previews')
+let port = 0
+let env: Record<string, string>
+let hub: ChildProcess
+let mcp: Client
+
+const tank = (id: string, x: number) => ({
+  id,
+  name: id,
+  archetype: 'tank',
+  position: [x, 0, 0],
+})
+
+function writeWorld(id: string) {
+  const world = WorldDocumentSchema.parse({ id, name: id, equipment: [tank('t1', 0)] })
+  fs.writeFileSync(path.join(worldsDir, `${id}.world.json`), JSON.stringify(world))
+}
+
+function readSaved(id: string): WorldDocument {
+  return JSON.parse(fs.readFileSync(path.join(worldsDir, `${id}.world.json`), 'utf-8'))
+}
+
+function request(
+  method: string,
+  url: string,
+  body?: unknown,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; body: any }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: url, headers }, (res) => {
+      let text = ''
+      res.on('data', (c) => (text += c))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(text) }))
+    })
+    req.on('error', reject)
+    req.end(body === undefined ? undefined : JSON.stringify(body))
+  })
+}
+
+async function startHub() {
+  hub = spawn('node', [path.join(DIST, 'hub.js')], { env, stdio: ['ignore', 'pipe', 'inherit'] })
+  await new Promise<void>((resolve, reject) => {
+    hub.stdout!.once('data', () => resolve())
+    hub.once('exit', (code) => reject(new Error(`hub exited with ${code}`)))
+  })
+}
+
+async function stopHub() {
+  if (hub.exitCode !== null || hub.signalCode !== null) return
+  const exited = new Promise((resolve) => hub.once('exit', resolve))
+  hub.kill()
+  await exited
+}
+
+async function connectMcp() {
+  mcp = new Client({ name: 'test', version: '1' })
+  await mcp.connect(
+    new StdioClientTransport({ command: 'node', args: [path.join(DIST, 'server.js')], env })
+  )
+}
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const res = (await mcp.callTool({ name, arguments: args })) as any
+  return { isError: Boolean(res.isError), text: res.content[0].text as string }
+}
+
+function openSocket(headers: Record<string, string> = {}): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers })
+    ws.once('open', () => resolve(ws))
+    ws.once('error', reject)
+  })
+}
+
+const positions = (w: WorldDocument) =>
+  Object.fromEntries(w.equipment.map((e) => [e.id, e.position[0]]))
+
+before(async () => {
+  fs.mkdirSync(worldsDir, { recursive: true })
+  port = await new Promise<number>((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const found = (probe.address() as net.AddressInfo).port
+      probe.close(() => resolve(found))
+    })
+  })
+  env = {
+    PATH: process.env.PATH ?? '',
+    FORGEWORLD_WORLDS_DIR: worldsDir,
+    FORGEWORLD_PREVIEWS_DIR: previewsDir,
+    FORGEWORLD_HUB_PORT: String(port),
+  }
+})
+
+beforeEach(async () => {
+  await mcp?.close()
+  if (hub) await stopHub()
+  writeWorld('tcm5_plant')
+  writeWorld('other')
+  await startHub()
+  await connectMcp()
+})
+
+after(async () => {
+  await mcp?.close()
+  await stopHub()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('hub refuses foreign origins and hosts, and allows the local Studio', async () => {
+  const get = (headers: Record<string, string>) =>
+    request('GET', '/api/world', undefined, headers).then((r) => r.status)
+  assert.equal(await get({ Origin: 'http://evil.example' }), 403)
+  assert.equal(await get({ Origin: 'http://localhost.evil.example' }), 403)
+  assert.equal(await get({ Origin: 'null' }), 403)
+  assert.equal(await get({ Host: 'evil.example' }), 403)
+  assert.equal(await get({ Origin: 'http://localhost:5174' }), 200)
+  assert.equal(await get({}), 200)
+
+  await assert.rejects(openSocket({ Origin: 'http://evil.example' }), /403|401/)
+  ;(await openSocket({ Origin: 'http://127.0.0.1:5174' })).close()
+})
+
+test('hub listens on loopback only', async (t) => {
+  const lan = Object.values(os.networkInterfaces())
+    .flat()
+    .find((a) => a && a.family === 'IPv4' && !a.internal)
+  if (!lan) return t.skip('no external network interface')
+  await assert.rejects(
+    new Promise((resolve, reject) => {
+      const s = net.connect(port, lan.address, () => resolve(s.destroy()))
+      s.on('error', reject)
+    }),
+    /ECONNREFUSED/
+  )
+})
+
+test('screenshots are PNGs that stay inside the previews folder', async () => {
+  const ws = await openSocket()
+  let reply = PNG
+  ws.on('message', (data) => {
+    const msg = JSON.parse(data.toString())
+    if (msg.action !== 'capture_screenshot') return
+    ws.send(
+      JSON.stringify({
+        type: 'screenshot_result',
+        requestId: msg.requestId,
+        filename: '../../escaped.png',
+        dataUrl: `data:image/png;base64,${reply.toString('base64')}`,
+      })
+    )
+  })
+  const capture = (filename: string) =>
+    request('POST', '/api/viewer/command', { action: 'capture_screenshot', filename })
+
+  const ok = await capture('../../PWNED.txt')
+  assert.equal(ok.body.screenshotPath, path.join(previewsDir, 'PWNED_txt.png'))
+  assert.deepEqual(fs.readFileSync(ok.body.screenshotPath), PNG)
+
+  reply = Buffer.from('not a png')
+  assert.equal((await capture('bad.png')).status, 400)
+  assert.deepEqual(fs.readdirSync(previewsDir), ['PWNED_txt.png'])
+  assert.deepEqual(fs.readdirSync(root).sort(), ['assets', 'worlds'])
+  ws.close()
+})
+
+test('hub rejects a write based on an outdated revision', async () => {
+  const { world, revision } = (await request('GET', '/api/world')).body
+  const put = () => request('PUT', '/api/world', world, { 'If-Match': String(revision) })
+  assert.equal((await put()).status, 200)
+  assert.equal((await put()).status, 409)
+})
+
+test('MCP edits keep changes made in the Studio', async () => {
+  await call('get_world_summary')
+  const { world } = (await request('GET', '/api/world')).body
+  world.equipment[0].position = [99, 0, 0]
+  await request('PUT', '/api/world', world)
+
+  await call('add_equipment', { id: 't2', name: 't2', archetype: 'tank', x: 20, z: 0 })
+  assert.deepEqual(positions(readSaved('tcm5_plant')), { t1: 99, t2: 20 })
+})
+
+test('parallel MCP and Studio-side edits are all kept', async () => {
+  const ids = Array.from({ length: 8 }, (_, i) => `p${i}`)
+  const mcpEdits = ids.map((id, i) =>
+    call('add_equipment', { id, name: id, archetype: 'tank', x: 10 * (i + 1), z: 0 })
+  )
+  // A second writer that also respects revisions, competing with the MCP server.
+  const otherEdits = (async () => {
+    for (let n = 0; n < 5; ) {
+      const { world, revision } = (await request('GET', '/api/world')).body
+      world.equipment.push(WorldDocumentSchema.parse({
+        id: 'x', name: 'x', equipment: [tank(`h${n}`, -10 * (n + 1))],
+      }).equipment[0])
+      const res = await request('PUT', '/api/world', world, { 'If-Match': String(revision) })
+      if (res.status === 200) n++
+      await new Promise((r) => setTimeout(r, 5))
+    }
+  })()
+  const results = await Promise.all(mcpEdits)
+  await otherEdits
+  assert.ok(results.every((r) => !r.isError), JSON.stringify(results.filter((r) => r.isError)))
+  assert.equal(readSaved('tcm5_plant').equipment.length, 1 + 8 + 5)
+})
+
+test('an invalid MCP edit fails alone and changes nothing', async () => {
+  for (const running of [true, false]) {
+    if (!running) await stopHub()
+    const saved = readSaved('tcm5_plant')
+    const bad = await call('connect_flow', {
+      id: 'f', name: 'f', kind: 'pipe', fromEquipmentId: 't1', toEquipmentId: 't1', width: -1,
+    })
+    assert.equal(bad.isError, true)
+    assert.deepEqual(readSaved('tcm5_plant').flows, saved.flows)
+
+    const x = running ? 5 : 6
+    assert.equal((await call('move_equipment', { id: 't1', x, z: 0 })).isError, false)
+    assert.equal(positions(readSaved('tcm5_plant')).t1, x)
+  }
+})
+
+test('MCP starts on the open world and stays on its world after a hub restart', async () => {
+  await request('PUT', '/api/world', readSaved('other'))
+  assert.equal(JSON.parse((await call('get_world_summary')).text).id, 'other')
+
+  await stopHub()
+  await startHub() // reopens tcm5_plant
+  await call('move_equipment', { id: 't1', x: 7, z: 0 })
+  assert.equal(positions(readSaved('other')).t1, 7)
+  assert.equal(positions(readSaved('tcm5_plant')).t1, 0)
+  assert.equal((await request('GET', '/api/world')).body.world.id, 'other')
+})

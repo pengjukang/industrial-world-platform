@@ -8,7 +8,8 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=@forgeworld/schema && npm run build --workspace=@forgeworld/world-mcp && npm run build --workspace=@forgeworld/studio",
-    "test": "npm run test --workspace=@forgeworld/schema",
+    "test": "npm run test --workspace=@forgeworld/schema && npm run test --workspace=@forgeworld/world-mcp && npm run test:sim",
+    "test:sim": "uv --directory services/sim-bridge run python -m unittest",
     "dev:hub": "npm run dev:hub --workspace=@forgeworld/world-mcp",
     "dev:studio": "npm run dev --workspace=@forgeworld/studio",
     "dev:sim": "uv --directory services/sim-bridge run uvicorn main:app --host 127.0.0.1 --port 4200",
