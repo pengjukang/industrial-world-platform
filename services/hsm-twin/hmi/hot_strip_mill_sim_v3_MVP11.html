@@ -8006,7 +8006,7 @@
                                 </div>
                                 <div class="limit-item">
                                     <span class="limit-label">Max Roll Force</span>
-                                    <span class="limit-value">35,000 kN</span>
+                                    <span class="limit-value">24-35 MN by stand</span>
                                     <span class="limit-status ok" id="limitForce">OK</span>
                                 </div>
                                 <div class="limit-item">
@@ -15183,7 +15183,7 @@ const Operations = {
             furnaceTemp: { low: 1100, high: 1300, unit: '°C' },
             fdt: { low: 830, high: 930, unit: '°C' },  // ±50°C from 880°C target
             ct: { low: 450, high: 650, unit: '°C' },
-            rollForce: { max: 35000, unit: 'kN' },
+            // Roll force has no entry here: each stand is checked against its own maxForce (MN)
             fmSpeed: { max: 20, unit: 'm/s' },
             looperAngle: { low: 5, high: 45, unit: '°' },
             tension: { low: 5, high: 80, unit: 'kN' }
@@ -15378,18 +15378,22 @@ const Operations = {
         
         // Roll Force (check all stands) - with hysteresis
         if (typeof FM_Config !== 'undefined' && FM_Config.stands) {
-            let maxForce = 0;
-            FM_Config.stands.forEach(s => { if (s.force > maxForce) maxForce = s.force; });
+            // Forces and limits are in MN. The force model caps force at the stand's limit,
+            // so reaching the limit means overload. Idle stands keep an old value: skip them.
+            const rolling = typeof FinishingMill !== 'undefined' && FinishingMill.state === 'rolling';
+            const loaded = FM_Config.stands.filter((s, i) => rolling && FinishingMill.activeStands[i]);
+            const overloaded = loaded.find(s => s.force >= s.maxForce * 0.999);
             
             const forceHighActive = this.alarms.active.find(a => a.id === 'force_high');
-            const forceHysteresis = 2000;  // 2 MN hysteresis
+            const forceHysteresis = 2;  // 2 MN hysteresis
             
-            if (maxForce > th.rollForce.max) {
-                this.raiseAlarm('force_high', 'Roll force HIGH: ' + (maxForce/1000).toFixed(0) + ' MN', 'alarm');
-            } else if (forceHighActive && maxForce < th.rollForce.max - forceHysteresis) {
+            if (overloaded) {
+                this.raiseAlarm('force_high', overloaded.name + ' roll force HIGH: ' + overloaded.force.toFixed(1) +
+                    ' MN (limit ' + overloaded.maxForce + ' MN)', 'alarm');
+            } else if (forceHighActive && loaded.every(s => s.force < s.maxForce - forceHysteresis)) {
                 this.clearAlarm('force_high');
             }
-            this.updateLimitStatus('limitForce', maxForce, 0, th.rollForce.max);
+            this.updateLimitStatus('limitForce', overloaded ? Infinity : 0, 0, 1);
         }
         
         // FM Speed - with hysteresis

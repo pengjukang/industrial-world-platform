@@ -61,3 +61,32 @@ test('snapshots follow one slab through the line, and a second copy continues it
   first.close()
   second.close()
 })
+
+test('the roll force alarm goes off at a stand limit and clears again', async () => {
+  const w = await open()
+  await startLine(w)
+  const alarm = () => w.eval("Operations.alarms.active.find((a) => a.id === 'force_high')?.message")
+  const light = () => w.eval("document.getElementById('limitForce').textContent")
+
+  // Idle stands hold planned forces, which must not count.
+  w.eval('FM_Config.stands[2].maxForce = 5; Operations.checkAlarms()')
+  assert.equal(alarm(), undefined)
+  w.eval('FM_Config.stands[2].maxForce = 32')
+
+  until(w, "FinishingMill.phase === 'rolling'")
+  run(w, 5)
+  w.eval('Operations.checkAlarms()')
+  assert.equal(alarm(), undefined)
+  assert.equal(light(), 'OK')
+
+  w.eval('FM_Config.stands[2].maxForce = 10')
+  run(w, 5)
+  assert.equal(alarm(), 'F3 roll force HIGH: 10.0 MN (limit 10 MN)')
+  assert.equal(light(), 'ALARM')
+
+  w.eval('FM_Config.stands[2].maxForce = 32')
+  run(w, 5)
+  assert.equal(alarm(), undefined)
+  assert.equal(light(), 'OK')
+  w.close()
+})

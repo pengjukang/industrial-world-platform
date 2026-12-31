@@ -77,6 +77,7 @@ def build_frame(snap: dict[str, Any], world_id: str) -> dict[str, Any]:
             "message": a["message"],
         }
         for a in snap["alarms"]
+        if a["id"] != "force_high"  # reported below for each stand that is overloaded
     ]
     equipment: dict[str, dict[str, Any]] = {
         "hsm_furnace_1": {"temp_c": zones["soak"]["actual_c"]},

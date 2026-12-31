@@ -34,12 +34,12 @@ Run `npm install` once first; the simulation bridge needs Node.js to run the mil
 
 ## Hot Strip Mill Digital Twin
 
-Open the world `es_hsm_v31` in the Studio. The 3D factory then follows the process models of the mill HMI, `services/hsm-twin/hmi/hot_strip_mill_sim_v3_MVP11.html`, which is used unmodified. Slab positions, roughing passes, the strip through F1–F7, inter-stand sprays, laminar cooling, temperatures, forces and the coil diameter all come from those models. It is a twin of the simulation; no real plant is connected.
+Open the world `es_hsm_v31` in the Studio. The 3D factory then follows the process models of the mill HMI, `services/hsm-twin/hmi/hot_strip_mill_sim_v3_MVP11.html`. That copy differs from the original file in one place: its roll force alarm compared MN with a limit in kN, so it could never go off. It now checks each rolling stand against its own limit. Slab positions, roughing passes, the strip through F1–F7, inter-stand sprays, laminar cooling, temperatures, forces and the coil diameter all come from those models. It is a twin of the simulation; no real plant is connected.
 
 - **Mill HMI** in the toolbar opens the HMI beside the 3D factory. It takes over the running process, so both show the same slab. You can also open it on its own at `http://127.0.0.1:4200/hmi`.
 - When no HMI is open, a background copy keeps the process running. It uses the HMI's default setup and starts when the first slab leaves the furnace.
 - To roll another product, press Reset in the HMI, then calculate and apply a schedule in its Setup tab and press Start.
-- To use a newer HMI version, replace the file in `services/hsm-twin/hmi` and run `npm test`. `publisher.js` reads the HMI's modules by name, so renamed fields need an update there.
+- To use a newer HMI version, replace the file in `services/hsm-twin/hmi`, carry over the roll force alarm fix if it lacks it, and run `npm test`. `publisher.js` reads the HMI's modules by name, so renamed fields need an update there.
 
 How the data flows: `publisher.js` runs inside the HMI page and sends a snapshot 10 times a second to `/ws/source`; `services/sim-bridge/twin.py` turns it into telemetry for each machine; `apps/studio/src/scene/MillProcess3D.tsx` draws it.
 

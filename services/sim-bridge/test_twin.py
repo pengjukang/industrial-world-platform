@@ -34,6 +34,7 @@ class FrameTest(unittest.TestCase):
         snap = copy.deepcopy(SAMPLE)
         snap["finishing"]["stands"][2]["force_mn"] = snap["finishing"]["stands"][2]["max_force_mn"]
         snap["alarms"] = [
+            {"id": "force_high", "message": "F3 roll force HIGH", "severity": "alarm"},
             {"id": "ct_high", "message": "CT HIGH", "severity": "warning"},
             {"id": "looper_0", "message": "Looper 1", "severity": "warning"},
             {"id": "furnace_low", "message": "Furnace", "severity": "alarm"},
