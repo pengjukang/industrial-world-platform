@@ -1,0 +1,137 @@
+{
+  "version": "1.1",
+  "modelsDir": "assets/models",
+  "generatorsDir": "assets/generators",
+  "assets": [
+    {
+      "id": "mill_stand_4hi",
+      "name": "4-Hi Rolling Mill Stand",
+      "category": "Rolling Mill",
+      "archetype": "mill_stand_4hi",
+      "defaultDimensions": [1.8, 4.9, 3.4],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/mill_stand_4hi.glb",
+      "defaultParams": { "rollDiameter": 0.44, "backupDiameter": 0.88 }
+    },
+    {
+      "id": "mill_stand_6hi",
+      "name": "6-Hi Rolling Mill Stand (Intermediate Rolls)",
+      "category": "Rolling Mill",
+      "archetype": "mill_stand_6hi",
+      "defaultDimensions": [2.1, 5.6, 3.6],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/mill_stand_6hi.glb",
+      "defaultParams": { "workDiameter": 0.40, "interDiameter": 0.56, "backupDiameter": 0.94 }
+    },
+    {
+      "id": "coiler",
+      "name": "Uncoiler / Tension Reel",
+      "category": "Rolling Mill",
+      "archetype": "coiler",
+      "defaultDimensions": [2.2, 2.8, 3.1],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/coiler.glb",
+      "defaultParams": { "coilRadius": 0.92 }
+    },
+    {
+      "id": "furnace",
+      "name": "Continuous Annealing Furnace",
+      "category": "Thermal",
+      "archetype": "furnace",
+      "defaultDimensions": [7.5, 4.2, 3.8],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/furnace.glb",
+      "defaultParams": { "stacks": 2 }
+    },
+    {
+      "id": "crop_shear",
+      "name": "Rotary Drum Crop Shear",
+      "category": "Rolling Mill",
+      "archetype": "crop_shear",
+      "defaultDimensions": [2.4, 3.2, 3.0],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/crop_shear.glb",
+      "defaultParams": {}
+    },
+    {
+      "id": "laminar_cooling",
+      "name": "Laminar Cooling Bank",
+      "category": "Thermal",
+      "archetype": "laminar_cooling",
+      "defaultDimensions": [8.0, 4.0, 3.2],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/laminar_cooling.glb",
+      "defaultParams": { "headerCount": 8 }
+    },
+    {
+      "id": "conveyor",
+      "name": "Runout Roller Conveyor",
+      "category": "Material Handling",
+      "archetype": "conveyor",
+      "defaultDimensions": [6.0, 1.3, 1.9],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/conveyor.glb",
+      "defaultParams": { "rollerCount": 12 }
+    },
+    {
+      "id": "tank",
+      "name": "Process / Coolant Tank",
+      "category": "Utilities",
+      "archetype": "tank",
+      "defaultDimensions": [2.8, 4.6, 2.8],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/tank.glb",
+      "defaultParams": { "domedTop": true }
+    },
+    {
+      "id": "cabinet",
+      "name": "SST / HV Switchgear Cabinet",
+      "category": "Electrical",
+      "archetype": "cabinet",
+      "defaultDimensions": [1.8, 2.5, 1.2],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/cabinet.glb",
+      "defaultParams": { "bays": 2 }
+    },
+    {
+      "id": "robot_cell",
+      "name": "6-Axis Strapping Robot Cell",
+      "category": "Automation",
+      "archetype": "robot_cell",
+      "defaultDimensions": [3.0, 2.9, 3.0],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/robot_cell.glb",
+      "defaultParams": { "reachM": 2.1 }
+    },
+    {
+      "id": "pipe_rack",
+      "name": "Overhead Piping & Cable Tray Rack",
+      "category": "Utilities",
+      "archetype": "pipe_rack",
+      "defaultDimensions": [10.0, 5.2, 1.8],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/pipe_rack.glb",
+      "defaultParams": { "length": 10.0 }
+    },
+    {
+      "id": "agv",
+      "name": "Heavy Coil-Carrier AGV",
+      "category": "Material Handling",
+      "archetype": "agv",
+      "defaultDimensions": [2.8, 1.6, 1.8],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/agv.glb",
+      "defaultParams": { "carryingCoil": true }
+    },
+    {
+      "id": "control_pulpit",
+      "name": "Elevated Mill Control Pulpit",
+      "category": "Operations",
+      "archetype": "control_pulpit",
+      "defaultDimensions": [5.4, 5.2, 3.4],
+      "generator": "generate_asset.py",
+      "glbPath": "assets/models/control_pulpit.glb",
+      "defaultParams": { "elevated": true }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+[project]
+name = "forgeworld-asset-pipeline-mcp"
+version = "0.1.0"
+description = "MCP server for Blender headless parametric asset generation, CAD-to-GLB import, gltf-transform optimization, and Cycles preview rendering."
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.2.0",
+]
+
+[project.scripts]
+asset-pipeline-mcp = "server:main"

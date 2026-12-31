@@ -1,0 +1,46 @@
+{
+  "mcpServers": {
+    "forgeworld-world": {
+      "command": "node",
+      "args": [
+        "/home/pj/Projects/industrial-world-platform/packages/world-mcp/dist/server.js"
+      ],
+      "env": {
+        "FORGEWORLD_HUB_PORT": "4100"
+      }
+    },
+    "forgeworld-assets": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/home/pj/Projects/industrial-world-platform/mcp-servers/asset-pipeline-mcp",
+        "run",
+        "server.py"
+      ]
+    },
+    "forgeworld-sim": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/home/pj/Projects/industrial-world-platform/mcp-servers/sim-mcp",
+        "run",
+        "server.py"
+      ],
+      "env": {
+        "FORGEWORLD_SIM_URL": "http://127.0.0.1:4200"
+      }
+    },
+    "forgeworld-viewer": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/home/pj/Projects/industrial-world-platform/mcp-servers/viewer-mcp",
+        "run",
+        "server.py"
+      ],
+      "env": {
+        "FORGEWORLD_HUB_URL": "http://127.0.0.1:4100"
+      }
+    }
+  }
+}

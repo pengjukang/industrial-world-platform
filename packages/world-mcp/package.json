@@ -1,0 +1,22 @@
+{
+  "name": "@forgeworld/world-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev:hub": "tsc -p tsconfig.json && node dist/hub.js",
+    "start:mcp": "tsc -p tsconfig.json && node dist/server.js"
+  },
+  "dependencies": {
+    "@forgeworld/schema": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "ws": "^8.18.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/ws": "^8.5.13",
+    "typescript": "~5.6.2"
+  }
+}

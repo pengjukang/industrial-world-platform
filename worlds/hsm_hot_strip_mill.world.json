@@ -1,0 +1,1269 @@
+{
+  "version": "1.0",
+  "id": "hsm_hot_strip_mill",
+  "name": "ForgeWorld — Hot Strip Mill (HSM-6) Plant",
+  "description": "Full Hot Strip Mill generated from scratch: 2x Walking-Beam Reheating Furnaces, Roughing Stand R1, 6-Stand 6-Hi Finishing Train (F1-F6), 2x Laminar Cooling Banks, 2x Downcoilers, Control Pulpit, Pipe Rack, AGVs, and Utilities Bay.",
+  "units": "meters",
+  "campus": {
+    "size": [
+      120,
+      76
+    ],
+    "groundColor": "#080d18",
+    "fogNear": 58,
+    "fogFar": 175
+  },
+  "buildings": [
+    {
+      "id": "bay_hsm_main",
+      "name": "Bay 1 — Hot Strip Mill Main Line (HSM-6)",
+      "position": [
+        1,
+        0,
+        -12
+      ],
+      "rotationY": 0,
+      "dimensions": [
+        84,
+        13,
+        22
+      ],
+      "crane": {
+        "enabled": true,
+        "capacityTons": 90,
+        "railHeight": 10.4
+      },
+      "style": {
+        "floorColor": "#111827",
+        "structureColor": "#1e293b",
+        "accentColor": "#f59e0b"
+      }
+    },
+    {
+      "id": "bay_hsm_utilities",
+      "name": "Bay 2 — Water Treatment, Substation & Coil Yard",
+      "position": [
+        4,
+        0,
+        14
+      ],
+      "rotationY": 0,
+      "dimensions": [
+        58,
+        10.5,
+        16
+      ],
+      "crane": {
+        "enabled": true,
+        "capacityTons": 35,
+        "railHeight": 8.2
+      },
+      "style": {
+        "floorColor": "#0f172a",
+        "structureColor": "#1f2937",
+        "accentColor": "#38bdf8"
+      }
+    }
+  ],
+  "equipment": [
+    {
+      "id": "hsm_furnace_1",
+      "name": "Walking-Beam Reheating Furnace #1",
+      "archetype": "furnace",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_line",
+      "position": [
+        -34,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        7.5,
+        4.2,
+        3.8
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -3.75,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            3.75,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {
+        "tempC": 1210
+      },
+      "metadata": {
+        "zone": "Reheating"
+      }
+    },
+    {
+      "id": "hsm_furnace_2",
+      "name": "Walking-Beam Reheating Furnace #2",
+      "archetype": "furnace",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_line",
+      "position": [
+        -34,
+        0,
+        -17.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        7.5,
+        4.2,
+        3.8
+      ],
+      "ports": [],
+      "params": {
+        "tempC": 1195
+      },
+      "metadata": {
+        "zone": "Reheating"
+      }
+    },
+    {
+      "id": "hsm_rougher_r1",
+      "name": "Roughing Mill Stand R1 (4-Hi)",
+      "archetype": "mill_stand_4hi",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_line",
+      "position": [
+        -24,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        1.8,
+        4.9,
+        3.4
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -0.9,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            0.9,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Roughing"
+      }
+    },
+    {
+      "id": "hsm_f1",
+      "name": "Finishing Stand F1 (6-Hi)",
+      "archetype": "mill_stand_6hi",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_finishing",
+      "position": [
+        -16,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.1,
+        5.6,
+        3.6
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.05,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.05,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Finishing"
+      }
+    },
+    {
+      "id": "hsm_f2",
+      "name": "Finishing Stand F2 (6-Hi)",
+      "archetype": "mill_stand_6hi",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_finishing",
+      "position": [
+        -11.5,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.1,
+        5.6,
+        3.6
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.05,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.05,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Finishing"
+      }
+    },
+    {
+      "id": "hsm_f3",
+      "name": "Finishing Stand F3 (6-Hi)",
+      "archetype": "mill_stand_6hi",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_finishing",
+      "position": [
+        -7,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.1,
+        5.6,
+        3.6
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.05,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.05,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Finishing"
+      }
+    },
+    {
+      "id": "hsm_f4",
+      "name": "Finishing Stand F4 (6-Hi)",
+      "archetype": "mill_stand_6hi",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_finishing",
+      "position": [
+        -2.5,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.1,
+        5.6,
+        3.6
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.05,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.05,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Finishing"
+      }
+    },
+    {
+      "id": "hsm_f5",
+      "name": "Finishing Stand F5 (6-Hi)",
+      "archetype": "mill_stand_6hi",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_finishing",
+      "position": [
+        2,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.1,
+        5.6,
+        3.6
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.05,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.05,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Finishing"
+      }
+    },
+    {
+      "id": "hsm_f6",
+      "name": "Finishing Stand F6 (6-Hi)",
+      "archetype": "mill_stand_6hi",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_finishing",
+      "position": [
+        6.5,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.1,
+        5.6,
+        3.6
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.05,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.05,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Finishing"
+      }
+    },
+    {
+      "id": "hsm_laminar_1",
+      "name": "Laminar Cooling Bank #1",
+      "archetype": "laminar_cooling",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_cooling",
+      "position": [
+        14.5,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        8,
+        4,
+        3.2
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -4,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            4,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Laminar Cooling"
+      }
+    },
+    {
+      "id": "hsm_laminar_2",
+      "name": "Laminar Cooling Bank #2",
+      "archetype": "laminar_cooling",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_cooling",
+      "position": [
+        23.5,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        8,
+        4,
+        3.2
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -4,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            4,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Laminar Cooling"
+      }
+    },
+    {
+      "id": "hsm_downcoiler_1",
+      "name": "Downcoiler DC1",
+      "archetype": "coiler",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_coiling",
+      "position": [
+        31.5,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.2,
+        2.8,
+        3.1
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.1,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.1,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Downcoiling"
+      }
+    },
+    {
+      "id": "hsm_downcoiler_2",
+      "name": "Downcoiler DC2",
+      "archetype": "coiler",
+      "buildingId": "bay_hsm_main",
+      "lineId": "hsm_coiling",
+      "position": [
+        36,
+        0,
+        -12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.2,
+        2.8,
+        3.1
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "passline_in",
+          "localOffset": [
+            -1.1,
+            1.82,
+            0
+          ]
+        },
+        {
+          "id": "out",
+          "kind": "passline_out",
+          "localOffset": [
+            1.1,
+            1.82,
+            0
+          ]
+        }
+      ],
+      "params": {},
+      "metadata": {
+        "zone": "Downcoiling"
+      }
+    },
+    {
+      "id": "hsm_pulpit",
+      "name": "HSM Finishing Control Pulpit",
+      "archetype": "control_pulpit",
+      "buildingId": "bay_hsm_main",
+      "position": [
+        -4.5,
+        0,
+        -5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        5.4,
+        5.2,
+        3.4
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Operations"
+      }
+    },
+    {
+      "id": "hsm_pipe_rack",
+      "name": "Descaling & Cooling Pipe Rack",
+      "archetype": "pipe_rack",
+      "position": [
+        16,
+        0,
+        2
+      ],
+      "rotation": [
+        0,
+        1.5707963267948966,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        10,
+        5.2,
+        1.8
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Utilities"
+      }
+    },
+    {
+      "id": "hsm_agv_1",
+      "name": "Hot-Coil Transfer AGV #1",
+      "archetype": "agv",
+      "position": [
+        28,
+        0,
+        2
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.8,
+        1.6,
+        1.8
+      ],
+      "ports": [],
+      "params": {
+        "patrolRangeM": 6,
+        "carryingCoil": true
+      },
+      "metadata": {
+        "zone": "Transfer Aisle"
+      }
+    },
+    {
+      "id": "hsm_tank_descale",
+      "name": "High-Pressure Descaling Tank",
+      "archetype": "tank",
+      "buildingId": "bay_hsm_utilities",
+      "position": [
+        -18,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.8,
+        4.6,
+        2.8
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Water Treatment"
+      }
+    },
+    {
+      "id": "hsm_tank_laminar",
+      "name": "Laminar Cooling Supply Tower",
+      "archetype": "tank",
+      "buildingId": "bay_hsm_utilities",
+      "position": [
+        -12,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        2.8,
+        4.6,
+        2.8
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Water Treatment"
+      }
+    },
+    {
+      "id": "hsm_drive_cab_1",
+      "name": "Finishing Main Drive Cabinet A",
+      "archetype": "cabinet",
+      "buildingId": "bay_hsm_utilities",
+      "position": [
+        -2,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        1.6,
+        2.4,
+        1.1
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Substation"
+      }
+    },
+    {
+      "id": "hsm_drive_cab_2",
+      "name": "Finishing Main Drive Cabinet B",
+      "archetype": "cabinet",
+      "buildingId": "bay_hsm_utilities",
+      "position": [
+        1.5,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        1.6,
+        2.4,
+        1.1
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Substation"
+      }
+    },
+    {
+      "id": "hsm_drive_cab_3",
+      "name": "SST Power Electronics Cabinet",
+      "archetype": "cabinet",
+      "buildingId": "bay_hsm_utilities",
+      "position": [
+        5,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        1.6,
+        2.4,
+        1.1
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Substation"
+      }
+    },
+    {
+      "id": "hsm_coil_conv",
+      "name": "Hot-Coil Inspection Conveyor",
+      "archetype": "conveyor",
+      "buildingId": "bay_hsm_utilities",
+      "position": [
+        18,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        6,
+        1.3,
+        1.9
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Coil Yard"
+      }
+    },
+    {
+      "id": "hsm_robot_strap",
+      "name": "Automated Coil Strapping Cell",
+      "archetype": "robot_cell",
+      "buildingId": "bay_hsm_utilities",
+      "position": [
+        25,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "dimensions": [
+        3,
+        2.9,
+        3
+      ],
+      "ports": [],
+      "params": {},
+      "metadata": {
+        "zone": "Coil Yard"
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "hsm_finishing_flow_1",
+      "name": "Finishing Stand F1 (6-Hi) → Finishing Stand F2 (6-Hi)",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_f1",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_f2",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#fb923c"
+    },
+    {
+      "id": "hsm_finishing_flow_2",
+      "name": "Finishing Stand F2 (6-Hi) → Finishing Stand F3 (6-Hi)",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_f2",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_f3",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#fb923c"
+    },
+    {
+      "id": "hsm_finishing_flow_3",
+      "name": "Finishing Stand F3 (6-Hi) → Finishing Stand F4 (6-Hi)",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_f3",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_f4",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#fb923c"
+    },
+    {
+      "id": "hsm_finishing_flow_4",
+      "name": "Finishing Stand F4 (6-Hi) → Finishing Stand F5 (6-Hi)",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_f4",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_f5",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#fb923c"
+    },
+    {
+      "id": "hsm_finishing_flow_5",
+      "name": "Finishing Stand F5 (6-Hi) → Finishing Stand F6 (6-Hi)",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_f5",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_f6",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#fb923c"
+    },
+    {
+      "id": "hsm_flow_reheat_r1",
+      "name": "Reheating Furnace → Rougher R1",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_furnace_1",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_rougher_r1",
+        "portId": "in"
+      },
+      "width": 1.7,
+      "color": "#f97316"
+    },
+    {
+      "id": "hsm_flow_r1_f1",
+      "name": "Rougher R1 → Finishing F1",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_rougher_r1",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_f1",
+        "portId": "in"
+      },
+      "width": 1.65,
+      "color": "#fb923c"
+    },
+    {
+      "id": "hsm_flow_f6_lam1",
+      "name": "Finishing F6 → Laminar Bank 1",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_f6",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_laminar_1",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#fb923c"
+    },
+    {
+      "id": "hsm_flow_lam1_lam2",
+      "name": "Laminar Bank 1 → Laminar Bank 2",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_laminar_1",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_laminar_2",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#fdba74"
+    },
+    {
+      "id": "hsm_flow_lam2_dc1",
+      "name": "Laminar Bank 2 → Downcoiler DC1",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_laminar_2",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_downcoiler_1",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#cbd5e1"
+    },
+    {
+      "id": "hsm_flow_dc1_dc2",
+      "name": "DC1 → DC2 Runout",
+      "kind": "strip",
+      "from": {
+        "equipmentId": "hsm_downcoiler_1",
+        "portId": "out"
+      },
+      "to": {
+        "equipmentId": "hsm_downcoiler_2",
+        "portId": "in"
+      },
+      "width": 1.55,
+      "color": "#cbd5e1"
+    }
+  ],
+  "cameras": [
+    {
+      "id": "campus",
+      "label": "HSM Campus Overview",
+      "position": [
+        44,
+        34,
+        42
+      ],
+      "target": [
+        2,
+        2,
+        -2
+      ]
+    },
+    {
+      "id": "reheat_rough",
+      "label": "Reheating & Roughing",
+      "position": [
+        -38,
+        11,
+        8
+      ],
+      "target": [
+        -28,
+        2.2,
+        -12
+      ]
+    },
+    {
+      "id": "finishing_train",
+      "label": "Finishing F1–F6 (6-Hi)",
+      "position": [
+        -2,
+        11.5,
+        3.2
+      ],
+      "target": [
+        -4,
+        2.4,
+        -12
+      ]
+    },
+    {
+      "id": "cooling_downcoilers",
+      "label": "Laminar Cooling & Coilers",
+      "position": [
+        28,
+        12,
+        4.5
+      ],
+      "target": [
+        23,
+        2.2,
+        -12
+      ]
+    },
+    {
+      "id": "plan",
+      "label": "Plan View",
+      "position": [
+        2,
+        68,
+        0.01
+      ],
+      "target": [
+        2,
+        0,
+        0
+      ]
+    }
+  ],
+  "telemetryBindings": []
+}

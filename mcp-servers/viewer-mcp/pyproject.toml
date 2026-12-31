@@ -1,0 +1,9 @@
+[project]
+name = "forgeworld-viewer-mcp"
+version = "0.1.0"
+description = "MCP server for remote 3D Studio camera control, overlay switching, and viewport screenshot capture for closed-loop visual QA."
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.2.0",
+    "httpx>=0.27.0",
+]
