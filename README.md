@@ -68,6 +68,12 @@ docker compose logs --follow   # see what the services report
 
 The conversion uses [occt-import-js](https://github.com/kovacsv/occt-import-js) (Open CASCADE, LGPL 2.1) and runs on this machine.
 
+## Exporting the plant
+
+**Export 3D Plant** in the toolbar saves everything in the 3D view as one GLB file, for Blender and other programs that read glTF 2.0. It is a still copy of this moment: buildings, machines, imported models, and the steel and water in the mill. Machines keep their names, and sizes are in metres.
+
+Labels, status lights, selection boxes, the floor grid and the heat colours of the Thermal and Tension views are left out. Lights are too, so add your own. The file cannot be loaded back as a plant; **Export World JSON** saves the layout itself.
+
 ## Agent in the Studio
 
 **Agent** in the toolbar opens a chat beside the 3D view. Ask about the plant ("How good was the thickness of the last coils?") or ask for a change ("Move the coil box 2 m downstream"). It uses the same tools as other agents, except the Blender ones.

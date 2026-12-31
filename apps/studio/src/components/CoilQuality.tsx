@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { AlertTriangle, CheckCircle2, Download, Printer, X, XCircle } from 'lucide-react'
+import { download } from '../download'
 import { useCoil, useCoils, type Coil, type CoilSummary, type Measure } from '../live/coilHistory'
 import { axisLimit, deviations, distanceTicks, linePath, runsOutside } from './coilChart'
 import { coilFileName, coilsCsv, readingsCsv } from './coilCsv'
@@ -25,11 +26,8 @@ const signed = (value: number) => {
   return `${whole > 0 ? '+' : whole < 0 ? '−' : ''}${Math.abs(whole)}`
 }
 
-function download(name: string, csv: string) {
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-  Object.assign(document.createElement('a'), { href: url, download: `${name}.csv` }).click()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
-}
+const downloadCsv = (name: string, csv: string) =>
+  download(`${name}.csv`, new Blob([csv], { type: 'text/csv' }))
 
 export function Quality({ quality }: { quality: CoilSummary['quality'] }) {
   const { label, Icon } = QUALITY[quality]
@@ -368,7 +366,7 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => download(coilFileName(coil), readingsCsv(coil))}
+                  onClick={() => downloadCsv(coilFileName(coil), readingsCsv(coil))}
                 >
                   <Download size={13} /> Readings of #{coil.coil} (CSV)
                 </button>
@@ -384,7 +382,7 @@ export function CoilQuality({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               className="btn"
-              onClick={() => download(`coils-to-${coilFileName(coils[0]).slice(5)}`, coilsCsv(coils))}
+              onClick={() => downloadCsv(`coils-to-${coilFileName(coils[0]).slice(5)}`, coilsCsv(coils))}
             >
               <Download size={13} /> All coils (CSV)
             </button>

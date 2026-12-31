@@ -4,6 +4,7 @@ import { Html, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import type { EquipmentNode } from '@forgeworld/schema'
 import { telemetryStore, useTelemetry } from '../live/telemetryStore'
+import { SCREEN_ONLY } from './plantExport'
 import {
   tensionColorFromMpa,
   thermalColorFromTemp,
@@ -571,7 +572,7 @@ function HeatShell({ node, viewMode }: { node: EquipmentNode; viewMode: StudioVi
   if (!color) return null
   const [w, h, d] = node.dimensions
   return (
-    <mesh position={[0, h / 2, 0]}>
+    <mesh position={[0, h / 2, 0]} userData={SCREEN_ONLY}>
       <boxGeometry args={[w + 0.14, h + 0.12, d + 0.14]} />
       <meshStandardMaterial
         color={color}
@@ -665,7 +666,7 @@ export const EquipmentMesh3D = memo(function EquipmentMesh3D({
       {viewMode !== 'metallic' && <HeatShell node={node} viewMode={viewMode} />}
 
       {(showBounds || selected || alarmActive || warnActive) && (
-        <mesh position={[0, h / 2, 0]}>
+        <mesh position={[0, h / 2, 0]} userData={SCREEN_ONLY}>
           <boxGeometry args={[w + 0.08, h + 0.08, d + 0.08]} />
           <meshBasicMaterial
             color={alarmActive ? '#ef4444' : warnActive ? '#f59e0b' : selected ? '#38bdf8' : '#64748b'}
@@ -676,7 +677,7 @@ export const EquipmentMesh3D = memo(function EquipmentMesh3D({
 
       {/* Live Telemetry Status Beacon */}
       {status && (
-        <mesh position={[0, h + 0.25, 0]}>
+        <mesh position={[0, h + 0.25, 0]} userData={SCREEN_ONLY}>
           <sphereGeometry args={[0.14, 14, 14]} />
           <meshStandardMaterial
             color={beaconColor}

@@ -37,6 +37,7 @@ import {
   type Vec3,
 } from '@forgeworld/schema'
 import { WorldScene, type GizmoMode } from './scene/WorldScene'
+import { PLANT, plantToGlb } from './scene/plantExport'
 import type { StudioViewMode } from './scene/FlowEdge3D'
 import { MODEL_FILES, ModelImport, type ImportedModel } from './components/ModelImport'
 import { AgentPanel } from './components/AgentPanel'
@@ -46,6 +47,7 @@ import { TelemetryCard } from './components/TelemetryCard'
 import { HMI_URL, useSimulation } from './live/useSimulation'
 import { useIsTwin } from './live/telemetryStore'
 import { useWorld } from './live/useWorld'
+import { download } from './download'
 
 const VIEW_MODES: StudioViewMode[] = ['metallic', 'thermal', 'tension']
 
@@ -318,17 +320,28 @@ export default function App() {
     [updateWorld]
   )
 
-  const handleExportJson = useCallback(() => {
-    const blob = new Blob([JSON.stringify(world, null, 2)], {
-      type: 'application/json',
-    })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${world.id}.world.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }, [world])
+  const handleExportJson = () =>
+    download(
+      `${world.id}.world.json`,
+      new Blob([JSON.stringify(world, null, 2)], { type: 'application/json' })
+    )
+
+  const [exporting, setExporting] = useState(false)
+  const handleExportPlant = async () => {
+    setExporting(true)
+    // The selected machine is drawn in blue. Give the 3D view a moment to paint it normally.
+    setSelectedId(null)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    try {
+      const plant = canvasStateRef.current?.scene.getObjectByName(PLANT)
+      if (!plant) throw new Error('the 3D view is not ready')
+      download(`${world.id}.glb`, await plantToGlb(plant, world))
+    } catch (e) {
+      setNotice(`Could not export the plant: ${(e as Error).message}`)
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <div className={`studio-shell ${openPanel ? 'with-side-panel' : ''} ${openPanel === 'agent' ? 'with-agent' : ''}`}>
@@ -549,6 +562,15 @@ export default function App() {
               title="Add a STEP, IGES or GLB model as a new machine, or use it for the selected one"
             >
               <Box size={14} /> Import 3D Model
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleExportPlant()}
+              disabled={exporting}
+              title="Save the whole plant, as it looks now, as one GLB file for Blender and other 3D programs"
+            >
+              <Download size={14} /> {exporting ? 'Exporting…' : 'Export 3D Plant'}
             </button>
             <button type="button" className="btn primary" onClick={handleExportJson}>
               <Download size={14} /> Export World JSON

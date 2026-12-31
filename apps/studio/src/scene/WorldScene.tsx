@@ -24,6 +24,7 @@ import { LabelLayout } from './LabelLayout'
 import { lighten } from './lighten'
 import { looksStraightDown, planView, type Insets } from './planView'
 import { MillProcess3D } from './MillProcess3D'
+import { PLANT } from './plantExport'
 
 export type GizmoMode = 'off' | 'translate' | 'rotate'
 
@@ -191,17 +192,6 @@ export const WorldScene = memo(function WorldScene({
         shadow-bias={-0.0004}
       />
 
-      {/* Campus Ground */}
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[0, -0.02, 0]}
-        receiveShadow
-        onClick={() => onSelect(null)}
-      >
-        <planeGeometry args={[world.campus.size[0], world.campus.size[1]]} />
-        <meshStandardMaterial color="#2a3340" roughness={0.95} metalness={0} />
-      </mesh>
-
       <Grid
         position={[0, 0.005, 0]}
         args={[world.campus.size[0], world.campus.size[1]]}
@@ -215,50 +205,64 @@ export const WorldScene = memo(function WorldScene({
         fadeStrength={1.5}
       />
 
-      {/* Industrial Buildings / Bays */}
-      {world.buildings.map((bay) => (
-        <BuildingBay3D
-          key={bay.id}
-          bay={bay}
-          running={running && !isTwin}
-          showLabels={showLabels}
-        />
-      ))}
+      {/* Everything in here is part of the exported plant */}
+      <group name={PLANT}>
+        {/* Campus Ground */}
+        <mesh
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, -0.02, 0]}
+          receiveShadow
+          onClick={() => onSelect(null)}
+        >
+          <planeGeometry args={[world.campus.size[0], world.campus.size[1]]} />
+          <meshStandardMaterial color="#2a3340" roughness={0.95} metalness={0} />
+        </mesh>
 
-      {/* Equipment Nodes */}
-      {world.equipment.map((node) => (
-        <EquipmentMesh3D
-          key={node.id}
-          node={node}
-          glbUrl={
-            node.asset?.glbUrl ??
-            (useBlenderGlbs && node.archetype !== 'generic_machine'
-              ? `/models/${node.archetype}.glb`
-              : undefined)
-          }
-          selected={node.id === selectedId}
-          hasError={errorIds.has(node.id)}
-          viewMode={viewMode}
-          running={running}
-          showLabels={showLabels}
-          showBounds={showBounds}
-          onSelect={onSelect}
-        />
-      ))}
+        {/* Industrial Buildings / Bays */}
+        {world.buildings.map((bay) => (
+          <BuildingBay3D
+            key={bay.id}
+            bay={bay}
+            running={running && !isTwin}
+            showLabels={showLabels}
+          />
+        ))}
 
-      {/* Flow Edges */}
-      {world.flows.map((flow) => (
-        <FlowEdge3D
-          key={flow.id}
-          flow={flow}
-          equipById={equipById}
-          viewMode={viewMode}
-          running={running}
-        />
-      ))}
+        {/* Equipment Nodes */}
+        {world.equipment.map((node) => (
+          <EquipmentMesh3D
+            key={node.id}
+            node={node}
+            glbUrl={
+              node.asset?.glbUrl ??
+              (useBlenderGlbs && node.archetype !== 'generic_machine'
+                ? `/models/${node.archetype}.glb`
+                : undefined)
+            }
+            selected={node.id === selectedId}
+            hasError={errorIds.has(node.id)}
+            viewMode={viewMode}
+            running={running}
+            showLabels={showLabels}
+            showBounds={showBounds}
+            onSelect={onSelect}
+          />
+        ))}
 
-      {/* Slabs, strip, water and coil of the hot strip mill, placed from the live process */}
-      <MillProcess3D world={world} />
+        {/* Flow Edges */}
+        {world.flows.map((flow) => (
+          <FlowEdge3D
+            key={flow.id}
+            flow={flow}
+            equipById={equipById}
+            viewMode={viewMode}
+            running={running}
+          />
+        ))}
+
+        {/* Slabs, strip, water and coil of the hot strip mill, placed from the live process */}
+        <MillProcess3D world={world} />
+      </group>
 
       {showLabels && <LabelLayout />}
 
