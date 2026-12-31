@@ -88,6 +88,8 @@ sudo tailscale serve --https=443 off
 - An HMI opened on another machine runs the mill on that machine while it is open, as on this one.
 - Never use `tailscale funnel`: it would open the page to the whole internet. The gateway refuses such visitors.
 
+**On a phone.** A phone gets its own layout, upright or sideways, with four screens: 3D view, Live, Alarms and Coils. It is only for looking, also for operators: there are no controls, and it follows the world and source chosen on a computer. Tap a machine to see its values. When no values arrive for 6 seconds it says "Not connected" and tries again. Tablets get the normal Studio.
+
 ## Importing CAD models
 
 **Import 3D Model** in the toolbar takes STEP (`.step`, `.stp`), IGES (`.iges`, `.igs`) and GLB files of up to 200 MB. Add the model as a new machine, or use it for the selected one. Undo takes it out of the world again.

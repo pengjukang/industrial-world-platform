@@ -1151,3 +1151,290 @@ body,
   background: #b45309;
   color: #fff;
 }
+
+/* Phones: one thing at a time, chosen at the bottom (or at the side when held sideways). */
+.studio-shell.phone {
+  display: grid;
+  grid-template:
+    'head' auto
+    'view' minmax(0, 1fr)
+    'tabs' auto / minmax(0, 1fr);
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+.phone.tab-live,
+.phone.tab-alarms {
+  grid-template:
+    'head' auto
+    'view' minmax(0, 2fr)
+    'panel' minmax(0, 3fr)
+    'tabs' auto / minmax(0, 1fr);
+}
+
+.phone .studio-canvas {
+  position: relative;
+  grid-area: view;
+}
+
+.phone-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.phone-head h1 {
+  overflow: hidden;
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-head .sync-pill {
+  flex: none;
+}
+
+.phone-notice {
+  grid-area: view;
+  z-index: 2;
+  align-self: start;
+  margin: 8px;
+  background: #0f172a;
+}
+
+.phone-view {
+  grid-area: view;
+  z-index: 1;
+  align-self: end;
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  pointer-events: none;
+}
+
+.phone-view .view-legend {
+  justify-self: start;
+  margin-left: 10px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.phone-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 10px;
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+
+.phone-row .chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.phone-row .chip.active {
+  background: #075985;
+}
+
+.phone-machine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.94);
+  pointer-events: auto;
+}
+
+.phone-machine div {
+  display: grid;
+  gap: 2px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone .btn {
+  min-width: 40px;
+  min-height: 40px;
+  justify-content: center;
+}
+
+.phone-panel {
+  grid-area: panel;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.phone-panel .scada-bar {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.phone-panel .mill-status {
+  grid-template-columns: 1fr 1fr;
+}
+
+.phone-panel .issue-list li {
+  display: grid;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.phone-panel .kv-grid span,
+.phone-panel .muted,
+.phone-panel .mill-stage {
+  font-size: 0.75rem;
+}
+
+.phone-panel .kv-grid strong,
+.phone-panel .mill-stage strong {
+  font-size: 0.88rem;
+}
+
+.phone .coil-panel {
+  position: static;
+  z-index: 3;
+  grid-area: view;
+  width: auto;
+  border: 0;
+  overscroll-behavior: contain;
+}
+
+/* The tabs below already lead away from here. */
+.phone .coil-panel > header {
+  display: none;
+}
+
+/* Safari zooms the page in when a smaller field is tapped. */
+.phone .coil-panel select {
+  max-width: 100%;
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.phone .coil-results,
+.phone .coil-list {
+  display: block;
+  overflow-x: auto;
+}
+
+/* A finger moves along the chart sideways and scrolls the page up and down. */
+.phone .coil-chart svg {
+  touch-action: pan-y;
+}
+
+.phone-tabs {
+  grid-area: tabs;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border);
+  background: #0f172a;
+}
+
+.phone-tabs button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 54px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.phone-tabs button[aria-current] {
+  color: var(--accent);
+}
+
+.phone-tabs b {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 6px);
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 9px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 0.68rem;
+}
+
+@media (orientation: landscape) {
+  .studio-shell.phone {
+    grid-template:
+      'tabs head' auto
+      'tabs view' minmax(0, 1fr) / 64px minmax(0, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .phone.tab-live,
+  .phone.tab-alarms {
+    grid-template:
+      'tabs head head' auto
+      'tabs view panel' minmax(0, 1fr) / 64px minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .phone-head {
+    padding: 4px 12px;
+  }
+
+  /* One line of buttons, because height is scarce. */
+  .phone-view {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .phone-machine,
+  .phone-view .view-legend {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .phone-row + .phone-row {
+    padding-left: 0;
+  }
+
+  .phone-row .chip {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+  }
+
+  .phone-panel {
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+
+  .phone-tabs {
+    grid-auto-flow: row;
+    grid-auto-rows: 1fr;
+    padding-bottom: 0;
+    border-top: 0;
+    border-right: 1px solid var(--border);
+  }
+}

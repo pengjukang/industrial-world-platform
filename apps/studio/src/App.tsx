@@ -46,8 +46,11 @@ import { AgentPanel } from './components/AgentPanel'
 import { CoilQuality } from './components/CoilQuality'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
+import { PhoneScreen, type PhoneTab } from './components/PhoneScreen'
+import { PhoneCamera } from './scene/PhoneCamera'
 import { HMI_URL, useSimulation } from './live/useSimulation'
 import { useIsTwin, useLiveSource, useWaitingMessage } from './live/telemetryStore'
+import { usePhone } from './live/usePhone'
 import { useWorld } from './live/useWorld'
 import { canOperate, visitor } from './live/access'
 import { download } from './download'
@@ -75,6 +78,8 @@ const SPAWN_ARCHETYPES: { type: EquipmentArchetype; label: string }[] = [
 const BRIGHTNESS_KEY = 'forgeworld.brightness'
 
 export default function App() {
+  const phone = usePhone()
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('view')
   const [viewMode, setViewMode] = useState<StudioViewMode>('metallic')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>(canOperate ? 'translate' : 'off')
@@ -101,6 +106,8 @@ export default function App() {
   const canvasStateRef = useRef<RootState | null>(null)
 
   const handleViewerCommand = (msg: any, reply: (msg: unknown) => void) => {
+    // An agent's cameras and screenshots are for the Studio on a computer.
+    if (phone) return
     if (msg.action === 'set_camera') {
       const bookmark = world.cameras.find((c) => c.id === msg.bookmarkId)
       if (bookmark) {
@@ -147,7 +154,7 @@ export default function App() {
     toggleRunning,
     setControls,
     send: sendToSim,
-  } = useSimulation(world, setNotice)
+  } = useSimulation(world, setNotice, phone)
 
   // Frame each world with its own first camera when switching.
   const shownWorldId = useRef(world.id)
@@ -360,23 +367,26 @@ export default function App() {
   }
 
   return (
-    <div className={`studio-shell ${openPanel ? 'with-side-panel' : ''} ${openPanel === 'agent' ? 'with-agent' : ''}`}>
+    <div className={phone ? `studio-shell phone tab-${phoneTab}` : `studio-shell ${openPanel ? 'with-side-panel' : ''} ${openPanel === 'agent' ? 'with-agent' : ''}`}>
       <div className="studio-canvas">
         <Canvas
           shadows
           dpr={[1, 2]}
+          // Saves the phone's battery while the coil charts cover the 3D view.
+          frameloop={phone && phoneTab === 'coils' ? 'never' : 'always'}
           onCreated={(state) => {
             canvasStateRef.current = state
           }}
           camera={{ position: [28, 22, 34], fov: 42, near: 0.2, far: 500 }}
         >
+          {phone && <PhoneCamera />}
           <WorldScene
             world={world}
             validation={validation}
             useBlenderGlbs={useBlenderGlbs}
             viewMode={viewMode}
             selectedId={selectedId}
-            gizmoMode={gizmoMode}
+            gizmoMode={phone ? 'off' : gizmoMode}
             activeCamera={activeCamera}
             running={running}
             showLabels={showLabels}
@@ -390,7 +400,27 @@ export default function App() {
         </Canvas>
       </div>
 
-      <div className="studio-hud">
+      {phone && (
+        <PhoneScreen
+          world={world}
+          tab={phoneTab}
+          onTab={setPhoneTab}
+          connected={hubConnected && simConnected}
+          notice={notice}
+          onDismissNotice={() => setNotice(null)}
+          selected={selectedEquip}
+          onSelect={setSelectedId}
+          activeCamera={activeCamera}
+          onCamera={setActiveCamera}
+          viewModes={VIEW_MODES}
+          viewMode={viewMode}
+          onViewMode={setViewMode}
+          showLabels={showLabels}
+          onLabels={setShowLabels}
+        />
+      )}
+
+      {!phone && <div className="studio-hud">
         {/* TOP BAR */}
         <header className="topbar">
           <div className="brand">
@@ -783,11 +813,11 @@ export default function App() {
           selectedId={selectedId}
           onSelectEquipment={setSelectedId}
         />
-      </div>
+      </div>}
 
-      {openPanel === 'hmi' && <iframe className="side-panel" src={HMI_URL} title="Hot strip mill HMI" />}
-      {openPanel === 'coils' && <CoilQuality onClose={() => setSidePanel(null)} />}
-      {agentUsed && <AgentPanel hidden={openPanel !== 'agent'} onClose={() => setSidePanel(null)} />}
+      {!phone && openPanel === 'hmi' && <iframe className="side-panel" src={HMI_URL} title="Hot strip mill HMI" />}
+      {!phone && openPanel === 'coils' && <CoilQuality onClose={() => setSidePanel(null)} />}
+      {agentUsed && <AgentPanel hidden={phone || openPanel !== 'agent'} onClose={() => setSidePanel(null)} />}
     </div>
   )
 }

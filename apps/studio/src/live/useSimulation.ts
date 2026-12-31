@@ -28,8 +28,14 @@ function withWorldThresholds(frame: TelemetryFrame, world: WorldDocument): Telem
   return { ...frame, equipment, alarms: [...frame.alarms, ...alerts] }
 }
 
-/** Feeds the telemetry store, and keeps the simulation on the open world. */
-export function useSimulation(world: WorldDocument, onError: (message: string) => void) {
+/** The simulation reports at least twice a second, so this long without news means it is gone. */
+const PHONE_SILENCE_MS = 6000
+
+/**
+ * Feeds the telemetry store, and keeps the simulation on the open world. A phone only follows:
+ * waking up with an old world, it would otherwise switch the simulation for everyone.
+ */
+export function useSimulation(world: WorldDocument, onError: (message: string) => void, phone: boolean) {
   const [localRunning, setLocalRunning] = useState(true)
   const simRunning = useTelemetry((f) => f?.controls.running ?? null)
   const running = simRunning ?? localRunning
@@ -46,12 +52,12 @@ export function useSimulation(world: WorldDocument, onError: (message: string) =
     } else if (msg.type === 'error') {
       onError(msg.message)
     }
-  })
+  }, phone ? PHONE_SILENCE_MS : 0)
 
   useEffect(() => {
     if (!connected) telemetryStore.set(null)
-    else if (canOperate) send({ type: 'select_world', world_id: world.id })
-  }, [connected, send, world.id])
+    else if (canOperate && !phone) send({ type: 'select_world', world_id: world.id })
+  }, [connected, send, world.id, phone])
 
   const setControls = useCallback(
     (patch: Partial<TelemetryFrame['controls']>) => send({ type: 'controls', patch }),

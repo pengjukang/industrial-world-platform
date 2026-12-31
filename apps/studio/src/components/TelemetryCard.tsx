@@ -3,10 +3,13 @@ import { canOperate } from '../live/access'
 import { useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
 import type { TelemetryFrame } from '../types/telemetry'
 
-interface TelemetryCardProps {
-  setControls: (patch: Partial<TelemetryFrame['controls']>) => void
-  send: (msg: unknown) => void
-}
+type TelemetryCardProps =
+  | {
+      readOnly?: false
+      setControls: (patch: Partial<TelemetryFrame['controls']>) => void
+      send: (msg: unknown) => void
+    }
+  | { readOnly: true }
 
 /** Same choices as the speed menu in the mill HMI. */
 const SIM_SPEEDS = [1, 2, 5, 10, 20, 60, 100, 200]
@@ -14,7 +17,7 @@ const SIM_SPEEDS = [1, 2, 5, 10, 20, 60, 100, 200]
 const clock = (sec: number) =>
   [sec / 3600, (sec / 60) % 60, sec % 60].map((v) => String(Math.floor(v)).padStart(2, '0')).join(':')
 
-export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
+export function TelemetryCard(props: TelemetryCardProps) {
   const telemetry = useTelemetry((f) => f)
   const waiting = useWaitingMessage()
   const isPlant = useLiveSource() === 'plant'
@@ -99,13 +102,13 @@ export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
           )}
         </>
       )}
-      {!isPlant && canOperate && <div className="chip-grid">
+      {!isPlant && canOperate && !props.readOnly && <div className="chip-grid">
         {controls.sim_speed !== undefined && (
           <select
             className="chip"
             aria-label="Simulation speed"
             value={controls.sim_speed}
-            onChange={(e) => setControls({ sim_speed: Number(e.target.value) })}
+            onChange={(e) => props.setControls({ sim_speed: Number(e.target.value) })}
           >
             {SIM_SPEEDS.map((speed) => (
               <option key={speed} value={speed}>
@@ -117,20 +120,20 @@ export function TelemetryCard({ setControls, send }: TelemetryCardProps) {
         <button
           type="button"
           className={`chip ${controls.agc_enabled ? 'active' : ''}`}
-          onClick={() => setControls({ agc_enabled: !controls.agc_enabled })}
+          onClick={() => props.setControls({ agc_enabled: !controls.agc_enabled })}
         >
           AGC: {controls.agc_enabled ? 'ON' : 'OFF'}
         </button>
         <button
           type="button"
           className="chip"
-          onClick={() => send({ type: 'disturbance', delta_mm: 0.3 })}
+          onClick={() => props.send({ type: 'disturbance', delta_mm: 0.3 })}
         >
           <Zap size={11} style={{ marginRight: 3 }} />
           Disturbance
         </button>
         {faults.length > 0 && (
-          <button type="button" className="chip" onClick={() => send({ type: 'clear_faults' })}>
+          <button type="button" className="chip" onClick={() => props.send({ type: 'clear_faults' })}>
             Clear faults
           </button>
         )}
