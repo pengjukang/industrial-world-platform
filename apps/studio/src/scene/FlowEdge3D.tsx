@@ -6,7 +6,7 @@ import {
   type EquipmentNode,
   type FlowEdge,
 } from '@forgeworld/schema'
-import { telemetryStore, useTelemetry } from '../live/telemetryStore'
+import { telemetryStore, useIsTwin, useTelemetry } from '../live/telemetryStore'
 import type { EquipmentTelemetry, TelemetryFrame } from '../types/telemetry'
 
 export type StudioViewMode = 'metallic' | 'thermal' | 'tension'
@@ -111,7 +111,23 @@ export const FlowEdge3D = memo(function FlowEdge3D({
     return tension === undefined ? undefined : Math.round(tension / 2) * 2
   })
 
+  const isTwin = useIsTwin()
+
   if (!geomData) return null
+
+  // The process view draws the strip itself, so here only the empty roller table remains.
+  if (isTwin && flow.kind === 'strip') {
+    return (
+      <mesh
+        position={[geomData.mid.x, geomData.mid.y - 0.09, geomData.mid.z]}
+        rotation={[0, geomData.yaw, 0]}
+        receiveShadow
+      >
+        <boxGeometry args={[geomData.length, 0.08, flow.width]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.7} />
+      </mesh>
+    )
+  }
 
   const thickness =
     flow.kind === 'strip' ? 0.05 : flow.kind === 'pipe' ? 0.22 : 0.09

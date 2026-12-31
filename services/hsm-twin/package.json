@@ -1,0 +1,12 @@
+{
+  "name": "@forgeworld/hsm-twin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

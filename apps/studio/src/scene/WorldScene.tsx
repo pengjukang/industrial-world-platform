@@ -19,7 +19,8 @@ import type {
 import { BuildingBay3D } from './BuildingBay3D'
 import { EquipmentMesh3D } from './EquipmentMesh3D'
 import { FlowEdge3D, type StudioViewMode } from './FlowEdge3D'
-import { DynamicStripTracker3D } from './DynamicStripTracker3D'
+import { useIsTwin } from '../live/telemetryStore'
+import { MillProcess3D } from './MillProcess3D'
 
 export type GizmoMode = 'off' | 'translate' | 'rotate'
 
@@ -56,6 +57,7 @@ export const WorldScene = memo(function WorldScene({
 }: WorldSceneProps) {
   const orbitRef = useRef<OrbitControlsImpl>(null)
   const { camera, scene } = useThree()
+  const isTwin = useIsTwin()
   const desiredPos = useRef(new THREE.Vector3(28, 22, 34))
   const desiredTarget = useRef(new THREE.Vector3(0, 2, 2))
   const animatingCam = useRef(false)
@@ -184,7 +186,7 @@ export const WorldScene = memo(function WorldScene({
         <BuildingBay3D
           key={bay.id}
           bay={bay}
-          running={running}
+          running={running && !isTwin}
           showLabels={showLabels}
         />
       ))}
@@ -222,8 +224,8 @@ export const WorldScene = memo(function WorldScene({
         />
       ))}
 
-      {/* Dynamic Moving Slab, 5-Pass Rougher, Crop Shear Spark, ISC/ROT Sprays & Growing Coiler */}
-      <DynamicStripTracker3D world={world} running={running} />
+      {/* Slabs, strip, water and coil of the hot strip mill, placed from the live process */}
+      <MillProcess3D world={world} />
 
       {/* Interactive 3D Transform Gizmo for Co-Design */}
       {selectedId && selectedObj && gizmoMode !== 'off' && (

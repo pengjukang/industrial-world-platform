@@ -40,6 +40,9 @@ body,
 .studio-canvas {
   position: absolute;
   inset: 0;
+  /* Keeps the 3D labels behind the panels. */
+  isolation: isolate;
+  overflow: hidden;
 }
 
 .studio-hud {
@@ -488,4 +491,61 @@ body,
   gap: 8px;
   border-color: var(--warn);
   font-size: 0.76rem;
+}
+
+.mill-status {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.mill-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-left: 3px solid #334155;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.88);
+  font-size: 0.66rem;
+  color: var(--muted);
+}
+
+.mill-stage.active {
+  border-left-color: #f97316;
+}
+
+.mill-stage.active strong {
+  color: var(--text);
+}
+
+.mill-stage em {
+  float: right;
+  font-style: normal;
+  color: #fb923c;
+}
+
+.mill-stage strong {
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The HMI beside the 3D factory: both stay fully usable. */
+.with-hmi .studio-canvas,
+.with-hmi .studio-hud {
+  right: 50%;
+  width: 50%;
+}
+
+.hmi-panel {
+  position: absolute;
+  inset: 0 0 0 50%;
+  width: 50%;
+  height: 100%;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: #0f0f1a;
 }

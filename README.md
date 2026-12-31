@@ -10,6 +10,7 @@ An agent-native platform for authoring, simulating, visualizing, and rendering i
 | **World MCP & Live Hub** | `packages/world-mcp` | 12-tool MCP server + live HTTP/WebSocket sync hub (`ws://127.0.0.1:4100`) |
 | **Blender Asset Pipeline MCP** | `mcp-servers/asset-pipeline-mcp` | Headless Blender `bpy` parametric generators, CAD-to-GLB import, `gltf-transform` optimization, Cycles preview rendering |
 | **Simulation Bridge** | `services/sim-bridge` | FastAPI + WebSocket 10 Hz physics/telemetry bus (`ws://127.0.0.1:4200/ws/telemetry`) with pluggable `SimulationAdapter` |
+| **Hot Strip Mill Twin** | `services/hsm-twin` | The mill HMI and its process models, connected to the 3D factory (see below) |
 | **Simulation MCP** | `mcp-servers/sim-mcp` | Agent tools to read telemetry/alarms, tune setpoints, and inject disturbances/faults |
 | **Viewer MCP (Visual QA)** | `mcp-servers/viewer-mcp` | Remote camera control, overlay toggling, and live viewport PNG screenshot capture |
 | **3D Co-Design Studio** | `apps/studio` | React Three Fiber 3D editor & live SCADA dashboard (`http://localhost:5174`) |
@@ -29,7 +30,20 @@ npm run dev:sim
 npm run dev:studio
 ```
 
-Run all tests with `npm test`.
+Run `npm install` once first; the simulation bridge needs Node.js to run the mill. Run all tests with `npm test`.
+
+## Hot Strip Mill Digital Twin
+
+Open the world `es_hsm_v31` in the Studio. The 3D factory then follows the process models of the mill HMI, `services/hsm-twin/hmi/hot_strip_mill_sim_v3_MVP11.html`, which is used unmodified. Slab positions, roughing passes, the strip through F1–F7, inter-stand sprays, laminar cooling, temperatures, forces and the coil diameter all come from those models. It is a twin of the simulation; no real plant is connected.
+
+- **Mill HMI** in the toolbar opens the HMI beside the 3D factory. It takes over the running process, so both show the same slab. You can also open it on its own at `http://127.0.0.1:4200/hmi`.
+- When no HMI is open, a background copy keeps the process running. It uses the HMI's default setup and starts when the first slab leaves the furnace.
+- To roll another product, press Reset in the HMI, then calculate and apply a schedule in its Setup tab and press Start.
+- To use a newer HMI version, replace the file in `services/hsm-twin/hmi` and run `npm test`. `publisher.js` reads the HMI's modules by name, so renamed fields need an update there.
+
+How the data flows: `publisher.js` runs inside the HMI page and sends a snapshot 10 times a second to `/ws/source`; `services/sim-bridge/twin.py` turns it into telemetry for each machine; `apps/studio/src/scene/MillProcess3D.tsx` draws it.
+
+The TCM-5 plant still uses demo formulas (`services/sim-bridge/adapter.py`).
 
 The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. "Custom .glb" is a preview for the current browser tab; to keep a model with a world, put it in `assets/models` and reference it as `/models/<name>.glb`.
 

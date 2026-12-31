@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { checkThresholds, type WorldDocument } from '@forgeworld/schema'
-import type { TelemetryFrame } from '../types/telemetry'
+import type { TelemetryFrame, TelemetryWaiting } from '../types/telemetry'
 import { telemetryStore, useTelemetry } from './telemetryStore'
 import { useSocket } from './useSocket'
 
 const SIM_URL: string = import.meta.env.VITE_SIM_URL ?? 'ws://127.0.0.1:4200/ws/telemetry'
+/** The hot strip mill HMI, served by the simulation bridge. */
+export const HMI_URL = new URL('/hmi', SIM_URL.replace(/^ws/, 'http')).href
 
 /** Add alerts for the thresholds stored in the world to what the simulation reports. */
 function withWorldThresholds(frame: TelemetryFrame, world: WorldDocument): TelemetryFrame {
@@ -30,10 +32,11 @@ export function useSimulation(world: WorldDocument, onError: (message: string) =
 
   const { connected, send } = useSocket(SIM_URL, (msg) => {
     if (msg.type === 'telemetry') {
-      const frame = msg.data as TelemetryFrame
+      const frame = msg.data as TelemetryFrame | TelemetryWaiting
       // Another plant's numbers would be misleading, so show none instead.
-      const matches = frame.world_ids.includes(world.id)
-      telemetryStore.set(matches ? withWorldThresholds(frame, world) : null)
+      if (!frame.world_ids.includes(world.id)) telemetryStore.set(null)
+      else if ('waiting' in frame) telemetryStore.set(null, frame.waiting)
+      else telemetryStore.set(withWorldThresholds(frame, world))
     } else if (msg.type === 'error') {
       onError(msg.message)
     }

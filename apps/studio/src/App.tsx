@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  MonitorCog,
   Move,
   Pause,
   Play,
@@ -36,7 +37,8 @@ import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import type { StudioViewMode } from './scene/FlowEdge3D'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
-import { useSimulation } from './live/useSimulation'
+import { HMI_URL, useSimulation } from './live/useSimulation'
+import { useIsTwin } from './live/telemetryStore'
 import { useWorld } from './live/useWorld'
 
 const VIEW_MODES: StudioViewMode[] = ['metallic', 'thermal', 'tension']
@@ -66,6 +68,9 @@ export default function App() {
   const [showBounds, setShowBounds] = useState(false)
   const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [showHmi, setShowHmi] = useState(false)
+  const isTwin = useIsTwin()
+  const hmiOpen = showHmi && isTwin
   const glbInputRef = useRef<HTMLInputElement | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
   const canvasStateRef = useRef<RootState | null>(null)
@@ -273,7 +278,7 @@ export default function App() {
   }, [world])
 
   return (
-    <div className="studio-shell">
+    <div className={`studio-shell ${hmiOpen ? 'with-hmi' : ''}`}>
       <div className="studio-canvas">
         <Canvas
           shadows
@@ -387,6 +392,16 @@ export default function App() {
               {running ? <Pause size={14} /> : <Play size={14} />}
               {running ? 'Pause' : 'Play'}
             </button>
+            {isTwin && (
+              <button
+                type="button"
+                className={`btn ${hmiOpen ? 'active' : ''}`}
+                onClick={() => setShowHmi((v) => !v)}
+                title="Open the mill HMI beside the 3D factory. Both show the same process"
+              >
+                <MonitorCog size={14} /> Mill HMI
+              </button>
+            )}
             <div className="segmented" role="group" aria-label="3D overlay mode">
               {VIEW_MODES.map((m) => (
                 <button
@@ -583,6 +598,8 @@ export default function App() {
           onSelectEquipment={setSelectedId}
         />
       </div>
+
+      {hmiOpen && <iframe className="hmi-panel" src={HMI_URL} title="Hot strip mill HMI" />}
     </div>
   )
 }

@@ -6,57 +6,55 @@ from pathlib import Path
 import main
 
 
-class ClientMessageTest(unittest.TestCase):
+class ClientMessageTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        main.sim.reset()
+        main.sim = main.Tcm5PlantAdapter()
 
-    def send(self, **msg):
-        return main.handle_client_message(json.dumps(msg))
+    async def send(self, **msg):
+        return await main.handle_client_message(json.dumps(msg))
 
-    def test_valid_controls_are_applied(self) -> None:
-        self.assertIsNone(self.send(type="controls", patch={"speed_scale": 0.5}))
+    async def test_valid_controls_are_applied(self) -> None:
+        self.assertIsNone(await self.send(type="controls", patch={"speed_scale": 0.5}))
         self.assertEqual(main.sim.controls.speed_scale, 0.5)
 
-    def test_bad_values_are_rejected_and_not_stored(self) -> None:
+    async def test_bad_values_are_rejected_and_not_stored(self) -> None:
         for value in ("abc", float("nan"), float("inf"), 1e308, -1, [1]):
             with self.subTest(value=value):
-                reply = self.send(type="controls", patch={"speed_scale": value})
+                reply = await self.send(type="controls", patch={"speed_scale": value})
                 self.assertEqual(reply["type"], "error")
                 self.assertEqual(main.sim.controls.speed_scale, 1.0)
 
-    def test_malformed_messages_are_rejected(self) -> None:
+    async def test_malformed_messages_are_rejected(self) -> None:
         for raw in ("not json", "[]", '{"type": "controls"}',
                     '{"type": "disturbance", "delta_mm": "x"}'):
             with self.subTest(raw=raw):
-                self.assertEqual(main.handle_client_message(raw)["type"], "error")
+                self.assertEqual((await main.handle_client_message(raw))["type"], "error")
 
-    def test_disturbance_is_applied(self) -> None:
-        self.assertIsNone(self.send(type="disturbance", delta_mm=0.3))
+    async def test_disturbance_is_applied(self) -> None:
+        self.assertIsNone(await self.send(type="disturbance", delta_mm=0.3))
         self.assertEqual(main.sim.disturbance_pulse, 0.3)
 
 
-    def test_faults_alarm_until_cleared(self) -> None:
-        for world_id, equipment_id in (("tcm5_plant", "furnace_1"), ("es_hsm_v31", "hsm_furnace_1"),
-                                       ("es_hsm_v31", "hsm_coiler_1")):
+    async def test_faults_alarm_until_cleared(self) -> None:
+        for equipment_id in ("furnace_1", "stand_2"):
             with self.subTest(equipment_id=equipment_id):
-                self.assertIsNone(self.send(type="select_world", world_id=world_id))
-                self.assertIsNone(self.send(type="disturbance", delta_mm=0, equipment_id=equipment_id))
+                self.assertIsNone(await self.send(type="disturbance", delta_mm=0, equipment_id=equipment_id))
                 frame = main.sim.step(0.1)
                 self.assertEqual(frame["equipment"][equipment_id]["status"], "alarm")
                 self.assertEqual([a["equipmentId"] for a in frame["alarms"]], [equipment_id])
-                self.assertIsNone(self.send(type="clear_faults"))
+                self.assertIsNone(await self.send(type="clear_faults"))
                 self.assertEqual(main.sim.step(0.1)["alarms"], [])
 
-    def test_unknown_equipment_and_world_are_reported(self) -> None:
-        self.assertIn("nope", self.send(type="disturbance", equipment_id="nope")["message"])
-        self.assertIn("nope", self.send(type="select_world", world_id="nope")["message"])
+    async def test_unknown_equipment_and_world_are_reported(self) -> None:
+        self.assertIn("nope", (await self.send(type="disturbance", equipment_id="nope"))["message"])
+        self.assertIn("nope", (await self.send(type="select_world", world_id="nope"))["message"])
 
-    def test_selecting_the_active_world_keeps_its_state(self) -> None:
-        self.send(type="select_world", world_id="es_hsm_v31")
+    async def test_selecting_the_active_world_keeps_its_state(self) -> None:
+        await self.send(type="select_world", world_id="tcm5_plant")
         before = main.sim
-        self.send(type="select_world", world_id="es_hsm_v31")
+        await self.send(type="select_world", world_id="tcm5_plant")
         self.assertIs(main.sim, before)
-        self.assertIn("es_hsm_v31", before.step(0.1)["world_ids"])
+        self.assertIn("tcm5_plant", before.step(0.1)["world_ids"])
 
 
 class NominalOperationTest(unittest.TestCase):
@@ -66,7 +64,7 @@ class NominalOperationTest(unittest.TestCase):
         return [plant.step(0.1) for _ in range(seconds * 10)]
 
     def test_no_alarms_or_warnings_in_normal_running(self) -> None:
-        for cls in main.ADAPTERS.values():
+        for cls in (main.Tcm5PlantAdapter,):
             for agc in (True, False):
                 with self.subTest(plant=cls.name, agc=agc):
                     for frame in self.run_plant(cls, agc_enabled=agc):
@@ -81,7 +79,7 @@ class NominalOperationTest(unittest.TestCase):
             self.assertAlmostEqual(mean / binding["nominal"], 1.0, delta=0.03, msg=binding["tag"])
 
     def test_large_disturbance_still_raises_an_alarm(self) -> None:
-        for cls in main.ADAPTERS.values():
+        for cls in (main.Tcm5PlantAdapter,):
             with self.subTest(plant=cls.name):
                 plant = cls()
                 plant.inject_disturbance(delta_mm=3)
@@ -107,7 +105,7 @@ class LocalOnlyTest(unittest.TestCase):
 
 class SimLoopTest(unittest.IsolatedAsyncioTestCase):
     async def test_loop_survives_a_failing_step(self) -> None:
-        main.sim.reset()
+        main.sim = main.Tcm5PlantAdapter()
         main.sim.controls.speed_scale = "abc"  # bypasses validation on purpose
         with self.assertLogs("uvicorn.error", "ERROR") as logs:
             task = asyncio.create_task(main._sim_loop())

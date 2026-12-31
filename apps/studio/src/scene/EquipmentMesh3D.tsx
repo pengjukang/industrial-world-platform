@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Html, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import type { EquipmentNode } from '@forgeworld/schema'
-import { useTelemetry } from '../live/telemetryStore'
+import { telemetryStore, useTelemetry } from '../live/telemetryStore'
 import {
   tensionColorFromMpa,
   thermalColorFromTemp,
@@ -51,6 +51,9 @@ function GlbEquipment({ url }: { url: string }) {
   return <primitive object={model} />
 }
 
+/** A 762 mm mandrel inside the built-in 0.88 m radius coil shape. */
+const BARE_MANDREL_SCALE = 0.381 / 0.88
+
 const ProceduralArchetype = memo(function ProceduralArchetype({
   node,
   selected,
@@ -63,12 +66,26 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
   const spinRefA = useRef<THREE.Mesh>(null)
   const spinRefB = useRef<THREE.Mesh>(null)
   const agvRef = useRef<THREE.Group>(null)
+  const waterRef = useRef<THREE.Group>(null)
   const [w, h, d] = node.dimensions
   const frameColor = selected ? '#2563eb' : '#1e293b'
 
   useFrame((state, delta) => {
+    const twin = telemetryStore.isTwin()
+    // The process view draws the real coil and water, so hide the built-in ones.
+    if (waterRef.current) waterRef.current.visible = !twin
+    if (node.archetype === 'coiler' && spinRefA.current) {
+      const s = twin ? BARE_MANDREL_SCALE : 1
+      spinRefA.current.scale.set(s, 1, s)
+    }
     if (!running) return
-    const step = Math.min(delta, 0.05) * 2.2
+    let step = Math.min(delta, 0.05) * 2.2
+    if (twin) {
+      // Rolls turn only while the process moves material through this machine.
+      const speed = telemetryStore.get()?.equipment[node.id]?.speed_ms ?? 0
+      if (speed === 0) return
+      step = Math.min(delta, 0.05) * THREE.MathUtils.clamp(speed * 2, -14, 14)
+    }
     if (spinRefA.current) spinRefA.current.rotation.y += step
     if (spinRefB.current) spinRefB.current.rotation.y -= step
     if (agvRef.current) {
@@ -340,6 +357,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
             <cylinderGeometry args={[0.22, 0.22, w * 0.95, 20]} />
             <meshStandardMaterial color="#0284c7" roughness={0.32} metalness={0.68} />
           </mesh>
+          <group ref={waterRef}>
           {[-2.8, -1.7, -0.6, 0.6, 1.7, 2.8].map((x) => (
             <mesh key={x} position={[x, h * 0.56, 0]}>
               <boxGeometry args={[0.05, 1.65, d * 0.52]} />
@@ -352,6 +370,7 @@ const ProceduralArchetype = memo(function ProceduralArchetype({
               />
             </mesh>
           ))}
+          </group>
           <mesh position={[0, 1.15, 0]} receiveShadow>
             <boxGeometry args={[w * 0.98, 0.28, d * 0.65]} />
             <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.78} />

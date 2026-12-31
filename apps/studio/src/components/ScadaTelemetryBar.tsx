@@ -1,5 +1,6 @@
 import { Activity, Flame, Gauge } from 'lucide-react'
 import { useTelemetry, useTelemetryHistory } from '../live/telemetryStore'
+import { MillStatus } from './MillStatus'
 
 interface ScadaTelemetryBarProps {
   selectedId: string | null
@@ -33,18 +34,19 @@ export function ScadaTelemetryBar({
 
   const gaugeErr = telemetry.summary.exit_gauge_error_um
   const sparkColor =
-    Math.abs(gaugeErr) > 15 ? '#ef4444' : Math.abs(gaugeErr) > 8 ? '#f59e0b' : '#38bdf8'
+    Math.abs(gaugeErr ?? 0) > 15 ? '#ef4444' : Math.abs(gaugeErr ?? 0) > 8 ? '#f59e0b' : '#38bdf8'
 
   return (
     <footer className="scada-bar">
+      {telemetry.process && <MillStatus process={telemetry.process} />}
+
       {/* 1. Exit Gauge Deviation Sparkline */}
       <div className="scada-card">
         <div className="scada-header">
           <Activity size={13} />
           <span>Exit Gauge Deviation (±25 µm)</span>
           <strong style={{ color: sparkColor, marginLeft: 'auto' }}>
-            {gaugeErr >= 0 ? '+' : ''}
-            {gaugeErr.toFixed(1)} µm
+            {gaugeErr === null ? 'no strip' : `${gaugeErr >= 0 ? '+' : ''}${gaugeErr.toFixed(1)} µm`}
           </strong>
         </div>
         <svg viewBox="0 0 280 64" className="scada-spark" aria-label="Exit gauge deviation">
@@ -109,7 +111,9 @@ export function ScadaTelemetryBar({
           <span>{isHsm ? 'Finishing Stand Temps (°C)' : 'Inter-Stand Tension (MPa)'}</span>
           <small style={{ marginLeft: 'auto', color: '#fb923c' }}>
             {isHsm
-              ? `FDT ${(telemetry.equipment['hsm_f7']?.temp_c ?? 880).toFixed(0)}°C`
+              ? telemetry.equipment['hsm_f7']?.temp_c
+                ? `FDT ${telemetry.equipment['hsm_f7'].temp_c.toFixed(0)}°C`
+                : 'no strip'
               : `Furnace ${telemetry.summary.furnace_temp_c.toFixed(0)} °C`}
           </small>
         </div>
@@ -120,7 +124,9 @@ export function ScadaTelemetryBar({
           {standIds.map((id, idx) => {
             const eq = telemetry.equipment[id]
             const val = isHsm ? (eq?.temp_c ?? 0) : (eq?.tension_mpa ?? 0)
-            const pct = isHsm
+            const pct = !val
+              ? 0
+              : isHsm
               ? Math.min(100, Math.max(10, ((val - 750) / 320) * 100))
               : Math.min(100, (val / 200) * 100)
             return (
@@ -136,7 +142,7 @@ export function ScadaTelemetryBar({
                     style={{ height: `${pct}%` }}
                   />
                 </div>
-                <span className="scada-bar-val">{val.toFixed(0)}</span>
+                <span className="scada-bar-val">{val ? val.toFixed(0) : '–'}</span>
                 <span className="scada-bar-lbl">
                   {isHsm ? `F${idx + 1}` : `T${idx + 1}`}
                 </span>

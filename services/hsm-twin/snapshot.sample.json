@@ -1,0 +1,300 @@
+{
+ "time": 7546,
+ "state": "running",
+ "paused": false,
+ "speed": 5,
+ "agc": true,
+ "product": {
+  "grade": "50W800",
+  "slab_mm": 250,
+  "thickness_mm": 2,
+  "width_mm": 1250,
+  "fdt_target_c": 880,
+  "ct_target_c": 550
+ },
+ "production": {
+  "charged": 10,
+  "planned": 10,
+  "coils": 0,
+  "tons": 0,
+  "last": null
+ },
+ "furnace": {
+  "capacity": 12,
+  "zones": {
+   "preheat": {
+    "actual_c": 850,
+    "setpoint_c": 850
+   },
+   "heat1": {
+    "actual_c": 1195.6,
+    "setpoint_c": 1200
+   },
+   "heat2": {
+    "actual_c": 1266.7,
+    "setpoint_c": 1280
+   },
+   "soak": {
+    "actual_c": 1222.2,
+    "setpoint_c": 1230
+   }
+  },
+  "slabs": [
+   {
+    "id": 2,
+    "progress": 0.9647,
+    "temp_c": 1214.9
+   },
+   {
+    "id": 3,
+    "progress": 0.8814,
+    "temp_c": 1215
+   },
+   {
+    "id": 4,
+    "progress": 0.7981,
+    "temp_c": 1216.6
+   },
+   {
+    "id": 5,
+    "progress": 0.7147,
+    "temp_c": 1259.6
+   },
+   {
+    "id": 6,
+    "progress": 0.6314,
+    "temp_c": 1258.9
+   },
+   {
+    "id": 7,
+    "progress": 0.5481,
+    "temp_c": 1245.5
+   },
+   {
+    "id": 8,
+    "progress": 0.4647,
+    "temp_c": 1186.9
+   },
+   {
+    "id": 9,
+    "progress": 0.3814,
+    "temp_c": 1175.7
+   },
+   {
+    "id": 10,
+    "progress": 0.2981,
+    "temp_c": 1054.2
+   }
+  ]
+ },
+ "descaler": null,
+ "rougher": null,
+ "bar_descaler": null,
+ "coilbox": null,
+ "finishing": {
+  "slab": 1,
+  "phase": "rolling",
+  "head_m": 102.51,
+  "tail_m": -30.29,
+  "entry_length_m": 72.47,
+  "strip_length_m": 1268.2,
+  "stand_spacing_m": 5.5,
+  "entry_c": 1074.9,
+  "fdt_c": 885.7,
+  "stands": [
+   {
+    "active": true,
+    "force_mn": 17.48,
+    "max_force_mn": 35,
+    "entry_mm": 35,
+    "exit_mm": 17.5,
+    "exit_c": 1030.2,
+    "speed_ms": 1.35,
+    "roll_mm": 720,
+    "power_mw": 3.936
+   },
+   {
+    "active": true,
+    "force_mn": 15.45,
+    "max_force_mn": 35,
+    "entry_mm": 17.5,
+    "exit_mm": 9.625,
+    "exit_c": 995.2,
+    "speed_ms": 2.46,
+    "roll_mm": 700,
+    "power_mw": 4.248
+   },
+   {
+    "active": true,
+    "force_mn": 12.53,
+    "max_force_mn": 32,
+    "entry_mm": 9.625,
+    "exit_mm": 6.026,
+    "exit_c": 965,
+    "speed_ms": 3.92,
+    "roll_mm": 680,
+    "power_mw": 3.771
+   },
+   {
+    "active": true,
+    "force_mn": 9.91,
+    "max_force_mn": 30,
+    "entry_mm": 6.026,
+    "exit_mm": 4.153,
+    "exit_c": 936.8,
+    "speed_ms": 5.67,
+    "roll_mm": 660,
+    "power_mw": 3.171
+   },
+   {
+    "active": true,
+    "force_mn": 7.7,
+    "max_force_mn": 28,
+    "entry_mm": 4.153,
+    "exit_mm": 3.089,
+    "exit_c": 912.5,
+    "speed_ms": 7.61,
+    "roll_mm": 650,
+    "power_mw": 2.515
+   },
+   {
+    "active": true,
+    "force_mn": 5.9,
+    "max_force_mn": 26,
+    "entry_mm": 3.089,
+    "exit_mm": 2.452,
+    "exit_c": 891.1,
+    "speed_ms": 9.6,
+    "roll_mm": 640,
+    "power_mw": 1.898
+   },
+   {
+    "active": true,
+    "force_mn": 5.12,
+    "max_force_mn": 24,
+    "entry_mm": 2.452,
+    "exit_mm": 1.999,
+    "exit_c": 885.7,
+    "speed_ms": 11.74,
+    "roll_mm": 630,
+    "power_mw": 1.711
+   }
+  ],
+  "loopers": [
+   {
+    "angle_deg": 24.9,
+    "tension_mpa": 9.7
+   },
+   {
+    "angle_deg": 24.9,
+    "tension_mpa": 11.9
+   },
+   {
+    "angle_deg": 24.9,
+    "tension_mpa": 14
+   },
+   {
+    "angle_deg": 25,
+    "tension_mpa": 16
+   },
+   {
+    "angle_deg": 25,
+    "tension_mpa": 18.1
+   },
+   {
+    "angle_deg": 24.9,
+    "tension_mpa": 20.2
+   }
+  ],
+  "spray_pct": [
+   74,
+   82.1,
+   91.5,
+   94.8,
+   95,
+   94.7
+  ]
+ },
+ "runout": {
+  "slab": null,
+  "head_m": null,
+  "tail_m": null,
+  "length_m": 120,
+  "entry_c": null,
+  "ct_c": null,
+  "speed_ms": 0,
+  "banks": [
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   },
+   {
+    "strip": false,
+    "flow_pct": 0,
+    "temp_c": null
+   }
+  ]
+ },
+ "coiler": {
+  "slab": null,
+  "progress": 0,
+  "diameter_mm": null,
+  "mandrel_mm": 762,
+  "temp_c": null,
+  "tension_mpa": null,
+  "speed_ms": 0,
+  "weight_t": null
+ },
+ "alarms": []
+}

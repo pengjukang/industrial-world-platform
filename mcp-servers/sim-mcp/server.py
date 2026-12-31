@@ -56,8 +56,13 @@ def set_sim_controls(
     target_exit_gauge_mm: float | None = None,
     agc_enabled: bool | None = None,
     furnace_setpoint_c: float | None = None,
+    sim_speed: int | None = None,
 ) -> str:
-    """Update live plant simulation setpoints and run/pause state."""
+    """Update live plant simulation setpoints and run/pause state.
+
+    The hot strip mill runs its HMI's own models and accepts running, agc_enabled and
+    sim_speed (1, 2, 5, 10, 20, 60, 100 or 200 simulated seconds per second). Its product
+    and furnace setpoints are changed in the HMI. The other fields are for the TCM-5 plant."""
     patch = {
         k: v
         for k, v in {
@@ -66,6 +71,7 @@ def set_sim_controls(
             "target_exit_gauge_mm": target_exit_gauge_mm,
             "agc_enabled": agc_enabled,
             "furnace_setpoint_c": furnace_setpoint_c,
+            "sim_speed": sim_speed,
         }.items()
         if v is not None
     }
