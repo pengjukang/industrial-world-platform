@@ -239,6 +239,33 @@ test('a specialist can be asked directly, and the coordinator remembers it', asy
   await assert.rejects(c.conversation.ask('x', 'claude', 'constructor'), /no such specialist/)
 })
 
+test('a specialist asked directly passes on what is not its field', async () => {
+  const c = chat([
+    message('tool_use', call('pass_to_main_agent', { reason: 'A short circuit is a test case.' })),
+    message('tool_use', call('ask_specialist', { specialist: 'rca', task: 'Run and explain DC_SHORT_FULL' })),
+    message('tool_use', call('analyze_microgrid')),
+    message('end_turn', text('The fuse cleared it.')),
+    message('end_turn', text('The fuse cleared the short circuit.')),
+  ])
+  await c.conversation.ask('run the DC short circuit at full load and explain it', 'claude', 'stability')
+  assert.deepEqual(c.ran.map((r: any) => r[0]), ['analyze_microgrid'])
+  assert.equal(c.events.filter((e) => e.type === 'passed_on').length, 1)
+  const tools = c.events.filter((e) => e.type === 'tool') as any[]
+  assert.deepEqual(tools.map((e) => [e.name, e.to]), [['ask_specialist', 'Stability'], ['ask_specialist', 'Root cause analysis'], ['analyze_microgrid', undefined]])
+  assert.match(JSON.stringify(c.seen[1]), /did not answer this.*A short circuit is a test case/)
+  assert.equal(c.events.some((e) => e.type === 'text'), false) // the hand-over itself is not an answer
+  // Only one that was asked directly can pass a question on.
+  assert.equal((c.events.at(-1) as any).error, undefined)
+  const other = chat([
+    message('tool_use', call('ask_specialist', { specialist: 'rca', task: 'x' })),
+    message('tool_use', call('pass_to_main_agent', { reason: 'no' })),
+    message('end_turn', text('Done.')),
+    message('end_turn', text('Done.')),
+  ])
+  await other.conversation.ask('why?', 'claude')
+  assert.equal(other.events.some((e) => e.type === 'passed_on'), false)
+})
+
 test('a model that repeats itself is stopped', async () => {
   const again = () => message('tool_use', call('get_sim_state'))
   const c = chat([again(), again(), again(), again(), message('end_turn', text('It still runs.'))])

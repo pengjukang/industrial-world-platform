@@ -4,6 +4,7 @@ export type AgentEvent =
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; name: string; input: Record<string, unknown> | null; approval: boolean; by?: string; to?: string }
   | { type: 'tool_done'; id: string; outcome: 'done' | 'failed' | 'declined'; detail?: string; report?: string }
+  | { type: 'passed_on' }
   | { type: 'finished'; costUsd: number; stopped?: boolean; error?: string }
 
 export type ToolState = 'waiting' | 'running' | 'done' | 'failed' | 'declined'
@@ -53,6 +54,11 @@ export function addEvent(log: LogItem[], event: AgentEvent, now = Date.now()): L
           ? { ...item, state: event.outcome, detail: event.detail, report: event.report, endedAt: now }
           : item
       )
+    // From here on it is as if the main agent had been asked.
+    case 'passed_on': {
+      const at = log.findLastIndex((i) => i.kind === 'question')
+      return log.map((item, i) => (i === at && item.kind === 'question' ? { ...item, to: undefined } : item))
+    }
     case 'finished': {
       const next = log.slice()
       if (event.error) next.push({ kind: 'error', text: event.error, at: now })

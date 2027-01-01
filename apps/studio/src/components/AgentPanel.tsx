@@ -140,6 +140,7 @@ export function AgentPanel({
     else {
       if (msg.type === 'started') setBusy(true)
       if (msg.type === 'finished') setBusy(false)
+      if (msg.type === 'passed_on') setAddressee(null)
       setLog((prev) => addEvent(prev, msg))
     }
   })

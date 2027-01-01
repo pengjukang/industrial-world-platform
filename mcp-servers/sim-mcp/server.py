@@ -565,7 +565,9 @@ def run_stability_sweep(scr: float = 10, load_pct: float | None = None, battery_
     as now in the live twin when left out. battery_mw: of the whole plant, discharging positive. ssts: how many are connected.
     gains: multiples of the design gains to try (energy_p, energy_i, feedforward, bus_trim, current_p; pll_speed, pll_damping;
     of the battery's DC/DC converter: droop, response_time, restoration). Takes some minutes
-    and changes nothing in the live twin; the same setting is not computed twice. Then get_stability_result."""
+    and changes nothing in the live twin; the same setting is not computed twice. Then get_stability_result.
+    Not for a short circuit, sag or any other event or test case: this shows none of them. The short-circuit ratio is only
+    the strength of the grid."""
     body = {"scr": scr, "battery_mw": battery_mw, "ssts": ssts, "gains": gains or {}} | ({"load_pct": load_pct} if load_pct else {})
     return _with_plots(_fetch("POST", "/api/stability", body))
 

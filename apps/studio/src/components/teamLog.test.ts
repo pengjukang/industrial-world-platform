@@ -48,6 +48,12 @@ test('asked directly, the main agent stays out of it', () => {
   assert.deepEqual(messages(done).map((m) => `${m.from} > ${m.to}`), [`You > ${EMS}`, `${EMS} > Analyse the live microgrid`, `${EMS} > You`])
 })
 
+test('a question that is passed on counts as asked to the main agent', () => {
+  const log = play([{ ...question, to: EMS } as LogItem], task, { type: 'tool_done', id: 'a', outcome: 'done', report: 'Passed to the main agent' }, { type: 'passed_on' })
+  assert.equal(mainState(log, true).state, 'working')
+  assert.equal(messages(log)[0].to, 'Main agent')
+})
+
 test('waiting for a long computation is one line', () => {
   const wait = (id: string): AgentEvent => ({ type: 'tool', id, name: 'get_stability_result', input: {}, approval: false, by: 'Stability' })
   const log = play([question], wait('1'), { type: 'tool_done', id: '1', outcome: 'done' }, wait('2'))

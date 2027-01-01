@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
 import type { Model } from './models.js'
-import { ASK_SPECIALIST, coordinatorTools, promptOf, RULES, SPECIALISTS, toolsOf } from './specialists.js'
+import { ASK_SPECIALIST, HAND_OVER, directPromptOf, handOverTool, coordinatorTools, promptOf, RULES, SPECIALISTS, toolsOf } from './specialists.js'
 import { needsApproval, type Toolbox, type ToolResult } from './tools.js'
 
 const MAX_STEPS = 25
@@ -25,6 +25,8 @@ export type AgentEvent =
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; name: string; input: unknown; approval: boolean; by?: string; to?: string }
   | { type: 'tool_done'; id: string; outcome: 'done' | 'failed' | 'declined'; detail?: string; report?: string }
+  /** The specialist that was asked directly gave the question to the main agent. */
+  | { type: 'passed_on' }
   | { type: 'finished'; costUsd: number; stopped?: boolean; error?: string }
 
 export interface Deps {
@@ -111,6 +113,8 @@ interface Job {
   /** What a specialist changed or was refused, so that the coordinator need not trust its words. */
   log?: string[]
   question: string
+  /** Given to a specialist that was asked directly; it fills in the reason when the question is not for it. */
+  handOver?: { reason?: string }
   /** How often each tool ran with the same input, to end loops. */
   calls?: Map<string, number>
 }
@@ -223,6 +227,13 @@ export class Conversation {
         return kept.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
       }
 
+      const passed = job.handOver && content.find((b) => b.type === 'tool_use' && b.name === HAND_OVER)
+      if (job.handOver && passed?.type === 'tool_use') {
+        const { reason } = (passed.input ?? {}) as { reason?: unknown }
+        job.handOver.reason = typeof reason === 'string' && reason.trim() ? reason.trim() : 'This is not my field.'
+        return `Passed to the main agent: ${job.handOver.reason}`
+      }
+
       messages.push({ role: 'assistant', content })
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
       for (const call of content) {
@@ -242,8 +253,16 @@ export class Conversation {
   /** The person talks to one specialist. The coordinator does not work, but the chat keeps the report for later questions. */
   private async askDirectly(job: Job, specialist: string, task: string): Promise<string> {
     const call = { type: 'tool_use' as const, id: 'direct', name: ASK_SPECIALIST, input: { specialist, task } }
-    const result = await this.runTool(job, call)
+    const handOver: Job['handOver'] = {}
+    const result = await this.runTool({ ...job, handOver }, call)
     job.signal.throwIfAborted()
+    if (handOver.reason !== undefined) {
+      this.emit({ type: 'passed_on' })
+      this.addUserContent(job.messages, [
+        { type: 'text', text: `(The ${SPECIALISTS[specialist].title} specialist did not answer this, as it is not its field. ${resultText(result)}\nDo now exactly what the person asked, as the main agent, with your tools or another specialist.)` },
+      ])
+      return this.work(job)
+    }
     const [report] = resultText(result).split(LOG)
     if (result.isError) throw new Error(report)
     this.emit({ type: 'text', text: report })
@@ -264,8 +283,8 @@ export class Conversation {
     try {
       const report = await this.work({
         ...job,
-        system: promptOf(specialist),
-        tools: toolsOf(specialist, job.toolbox.definitions),
+        system: job.handOver ? directPromptOf(specialist) : promptOf(specialist),
+        tools: [...toolsOf(specialist, job.toolbox.definitions), ...(job.handOver ? [handOverTool] : [])],
         messages: [{ role: 'user', content: [{ type: 'text', text }] }],
         maxSteps: MAX_SPECIALIST_STEPS,
         by: specialist.title,
