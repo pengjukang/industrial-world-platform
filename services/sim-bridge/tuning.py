@@ -31,6 +31,7 @@ GAINS = {"energy_p": (0.4, 2.5), "energy_i": (0.25, 3.0), "feedforward": (0.4, 3
 # time: the inner current loop is not in the model and is laid out for 2 kHz, so the droop must not be faster than five times that.
 DCDC_GAINS = {"droop": (0.5, 1.23), "response_time": (0.4, 3.0), "restoration": (0.3, 3.0)}
 DCDC_DESIGN = {"droop": (40.6, "V at rated current"), "response_time": (1.0, "ms"), "restoration": (25.0, "1/s, integral gain in the SST controller that takes the load back from the battery")}
+PLANTS = {"strong_low_lc": "a strong grid with reactor and capacitor 15 % low", "weak_high_lc": "a weak grid with reactor and capacitor 15 % high"}
 SEARCH_ON, CHECK_ON = ("strong", "weak"), ("strong_low_lc", "weak_high_lc")
 ROUNDS = ((9, 1.0), (8, 0.45), (6, 0.2))  # candidates, and how far around the best so far
 # What the score adds up, with the share each has; 1.0 is the design
@@ -111,6 +112,18 @@ class Tuning:
             self.status = {"state": "searching", "runs_done": 0, "runs_total": self.total}
         threading.Thread(target=self._search, args=(gains or list(self.gains),), daemon=True).start()
 
+    def _verdict(self, best_cost: float, check: dict[str, float], before: dict[str, Any], after: dict[str, Any]) -> str:
+        percent = 100 * (1 - best_cost)
+        if best_cost >= 0.97:
+            return f"Keep the design: the best of {sum(n for n, _ in ROUNDS)} combinations is only {percent:.1f} % better, too little to matter"
+        plant = max(check, key=lambda p: check[p])
+        if check[plant] < 1.0:
+            return f"Worth trying: {percent:.0f} % better than the design"
+        floor = CONVERTERS[self.converter].floor
+        worse = max(floor, key=lambda k: max(after[plant][k], floor[k]) / max(before[plant][k], floor[k]))
+        return (f"Keep the design: the best combination is {percent:.0f} % better on the nominal plant but worse on {PLANTS[plant]}, where "
+                f"{worse} goes from {before[plant][worse]:g} to {after[plant][worse]:g}")
+
     def _settings(self, best: dict[str, float]) -> dict[str, Any]:
         """What the multiples mean, and which of them stopped at the end of the range that was searched."""
         edge = [n for n, x in best.items() if x != 1.0 and min(abs(np.log(x / limit)) for limit in self.gains[n]) < 0.1]
@@ -118,8 +131,8 @@ class Tuning:
         if self.converter == "dcdc":
             found["settings"] = {n: f"{v:g} now, {v * best.get(n, 1.0):.3g} found, {unit}" for n, (v, unit) in DCDC_DESIGN.items()}
             found["limits_of_the_model"] = (
-                "The inner current loop and the switching of the DC/DC converter are not in this model, so their gains cannot be tuned here. A faster "
-                "response always looks better in it: confirm it on the switching model. The droop also shares the load between battery and SST.")
+                "The inner current loop and the switching of the DC/DC converter are not in this model, so their gains cannot be tuned here. The "
+                "model may judge a fast response too kindly: confirm it on the switching model. The droop also shares the load between battery and SST.")
         return found
 
     def _evaluate(self, pool: ThreadPoolExecutor, settings: list[dict[str, float]], plants: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -155,8 +168,7 @@ class Tuning:
             result = {
                 "state": "done", "engine": CATALOGUE["engine"], "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "better_than_design": better,
-                "verdict": f"Worth trying: {100 * (1 - best_cost):.0f} % better than the design" if better else "Keep the design: the "
-                f"best of {sum(n for n, _ in ROUNDS)} combinations is only {100 * (1 - best_cost):.1f} % better, too little to matter",
+                "verdict": self._verdict(best_cost, check, before, after),
                 "gains_as_multiples_of_design": best, "score": round(best_cost, 3), "score_other_plants": check,
                 "design": {**design, **before}, "proposed": {**best_found, **after}, "runs_done": self.total, "runs_total": self.total,
                 **self._settings(best),

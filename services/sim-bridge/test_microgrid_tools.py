@@ -12,7 +12,7 @@ import ems_optimizer
 import parameters
 from datacenter import AiDatacenter
 from sst_tests import CATALOGUE
-from tuning import DCDC_GAINS, GAINS, Tuning
+from tuning import CONVERTERS, DCDC_GAINS, GAINS, Tuning
 from work_orders import WorkOrders
 
 
@@ -168,6 +168,14 @@ class TuningTest(unittest.TestCase):
         self.assertEqual(found["at_the_edge_of_the_range"], ["response_time"])
         self.assertIn("1 now", found["settings"]["response_time"])
         self.assertIn("cannot be tuned here", found["limits_of_the_model"])
+
+    def test_the_verdict_gives_the_real_reason(self) -> None:
+        before = {p: dict.fromkeys(DCDC_GAINS, 0) | {k: 20.0 for k in CONVERTERS["dcdc"].floor} for p in ("strong_low_lc", "weak_high_lc")}
+        after = {**before, "weak_high_lc": {**before["weak_high_lc"], "ripple_v": 25.0}}
+        tuning = Tuning(converter="dcdc")
+        self.assertRegex(tuning._verdict(0.89, {"strong_low_lc": 0.9, "weak_high_lc": 1.3}, before, after), "11 % better.*weak grid.*ripple_v goes from 20 to 25")
+        self.assertIn("too little", tuning._verdict(0.99, {"strong_low_lc": 0.9, "weak_high_lc": 0.9}, before, after))
+        self.assertIn("Worth trying: 11 %", tuning._verdict(0.89, {"strong_low_lc": 0.9, "weak_high_lc": 0.9}, before, after))
 
     def test_progress_tells_the_time_left(self) -> None:
         tuning = Tuning()
