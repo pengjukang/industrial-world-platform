@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -17,18 +18,38 @@ FOLDER = BENCH / "detector"
 LOOK_BACK = 200  # records looked at again after a jump
 
 
-def _load() -> tuple[Any, Any]:
+def _module() -> Any:
     spec = importlib.util.spec_from_file_location("sst_detector_net", FOLDER / "net.py")
     net = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(net)
-    if not net.WEIGHTS.exists():
+    return net
+
+
+def load(folder: Path = FOLDER) -> None:
+    """Use the weights and the report of this folder; those that come with the software when they do not fit."""
+    global detector, REPORT  # noqa: PLW0603 - one detector for the service
+    found = None
+    if (folder / "weights.npz").exists():
+        try:
+            found = net.Detector(folder / "weights.npz")
+            inputs = len(net.SIGNALS) + 1 + (len(net.PHYSICS) if found.physics else 0)
+            if found.w["c1.weight"].shape[1] != inputs or found.w["d2.weight"].shape[0] != len(net.CLASSES):
+                raise ValueError("it was made for other signals or faults")
+        except (OSError, KeyError, ValueError) as exc:
+            found = None
+            logger.warning("The fault detector in %s is not used: %s", folder, exc)
+            if folder != FOLDER:
+                return load()
+    else:
         logger.warning("The fault detector has not been trained")
-        return net, None
-    return net, net.Detector()
+    report = folder / "report.json"
+    detector, REPORT = found, json.loads(report.read_text("utf-8")) if found and report.exists() else None
 
 
-net, detector = _load()
-REPORT = json.loads((FOLDER / "report.json").read_text("utf-8")) if (FOLDER / "report.json").exists() else None
+net = _module()
+detector: Any = None
+REPORT: dict[str, Any] | None = None
+load()
 
 
 MODULES = 72
@@ -40,15 +61,19 @@ def _bypassed(run: Run, index: int) -> int:
 
 
 def _cols(run: Run, start: int, end: int) -> dict[str, Any]:
-    return {k: run.cols[k][start:end] for k in ("t", *net.SIGNALS)}
+    return {k: run.cols[k][start:end] for k in ("t", *net.RECORDED)}
 
 
 def _reliability(names: set[str]) -> dict[str, Any]:
     """On plants made after the detector was finished: in all, for the faults it named here, and where it is weak."""
     score = REPORT["fresh_plants"]
-    faults = {net.NAMES[k]: f"noticed {v['noticed']}, named correctly {v['named_right']}, of {v['runs']}"
-              for k, v in score["by_kind"].items() if "noticed" in v}
-    weak = {net.NAMES[k] for k, v in score["by_kind"].items() if "noticed" in v and v["named_right"] < 0.7 * v["runs"]}
+    counted: dict[str, list[int]] = {}
+    for kind, v in score["by_kind"].items():
+        if "noticed" in v:  # a short circuit on the bus is tried at two places
+            counts = counted.setdefault(net.NAMES["bus_short" if kind == "bus_fault" else kind], [0, 0, 0])
+            counts[:] = [a + b for a, b in zip(counts, (v["noticed"], v["named_right"], v["runs"]), strict=True)]
+    faults = {name: f"noticed {n}, named correctly {r}, of {of}" for name, (n, r, of) in counted.items()}
+    weak = {name for name, (_, r, of) in counted.items() if r < 0.7 * of}
     return {
         "tested_on": f"{score['plants']} simulated plants it had never seen; no real plant",
         **{k: score[k] for k in ("faults", "noticed", "named_right", "runs", "runs_with_false_alarm")},
@@ -100,12 +125,13 @@ class Companion:
             self._run, self._alarm = run, net.Alarm(detector.alarm_at, detector.hold)
             self._next, self._probability = max(net.WINDOW - 1, index - LOOK_BACK), 0.0
         if index >= self._next:
-            # One record more than the window where there is one, for the rate of change in the first
-            first = self._next - net.WINDOW
-            x = net.channels(_cols(run, max(0, first), index + 1), detector.physics)[:, 1 if first >= 0 else 0 :]
-            p = detector.probabilities(net.windows(x))
-            for row in p:
-                self._alarm.add(row)
+            # With the records before the window that its channels look back on
+            opens = self._next - net.WINDOW + 1
+            first = max(0, opens - net.HISTORY)
+            cols = _cols(run, first, index + 1)
+            p = detector.probabilities(net.windows(net.channels(cols, detector.physics)[:, opens - first :]))
+            for row, no_current in zip(p, net.dead(cols)[self._next - first :], strict=True):
+                self._alarm.add(row, no_current)
             self._next, self._probability = index + 1, float(p[-1][self._alarm.now])
         if index < net.WINDOW - 1:
             return None

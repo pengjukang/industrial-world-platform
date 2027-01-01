@@ -1,8 +1,8 @@
 {
  "plants": {
-  "training": 182,
-  "validation": 39,
-  "test": 39
+  "training": 126,
+  "validation": 27,
+  "test": 27
  },
  "classes": {
   "normal": "Normal",
@@ -19,366 +19,390 @@
   "battery_off": "Battery lost"
  },
  "signals_only": {
-  "alarm_at": 0.99,
-  "faults": 429,
-  "noticed": 306,
-  "named_right": 298,
-  "runs_with_false_alarm": 0,
-  "runs": 635,
-  "quiet_seconds": 31.19,
-  "ended_faults": 41,
-  "back_to_normal": 40,
+  "alarm_at": 0.98,
+  "faults": 324,
+  "noticed": 300,
+  "named_right": 294,
+  "runs_with_false_alarm": 1,
+  "runs": 511,
+  "quiet_seconds": 26.39,
+  "ended_faults": 31,
+  "back_to_normal": 31,
   "by_kind": {
    "battery_off": {
-    "runs": 39,
-    "noticed": 14,
-    "named_right": 13,
-    "ms_to_name_median": 7.3,
-    "ms_to_name_95": 14.5
-   },
-   "battery_short": {
-    "runs": 39,
-    "noticed": 26,
-    "named_right": 26,
-    "ms_to_name_median": 7.1,
-    "ms_to_name_95": 8.9
-   },
-   "bus_short": {
-    "runs": 39,
-    "noticed": 36,
-    "named_right": 36,
-    "ms_to_name_median": 3.3,
-    "ms_to_name_95": 18.9
-   },
-   "dispatch": {
-    "runs": 22,
-    "false_alarms": 0
-   },
-   "earth": {
-    "runs": 39,
-    "noticed": 36,
-    "named_right": 36,
-    "ms_to_name_median": 3.0,
-    "ms_to_name_95": 8.9
-   },
-   "feeder_short": {
-    "runs": 39,
-    "noticed": 4,
-    "named_right": 2,
-    "ms_to_name_median": 15.9,
-    "ms_to_name_95": 16.7
-   },
-   "frequency": {
-    "runs": 39,
-    "noticed": 16,
-    "named_right": 16,
-    "ms_to_name_median": 36.1,
-    "ms_to_name_95": 50.9
-   },
-   "grid_open": {
-    "runs": 39,
-    "noticed": 34,
-    "named_right": 34,
-    "ms_to_name_median": 7.4,
-    "ms_to_name_95": 21.7
-   },
-   "harmonics": {
-    "runs": 39,
-    "noticed": 29,
-    "named_right": 29,
-    "ms_to_name_median": 8.2,
-    "ms_to_name_95": 14.4
-   },
-   "load_step": {
-    "runs": 78,
-    "false_alarms": 0
-   },
-   "normal": {
-    "runs": 67,
-    "false_alarms": 0
-   },
-   "sag": {
-    "runs": 39,
-    "noticed": 38,
-    "named_right": 38,
-    "ms_to_name_median": 5.4,
-    "ms_to_name_95": 11.1
-   },
-   "starting": {
-    "runs": 39,
-    "false_alarms": 0
-   },
-   "unbalance": {
-    "runs": 39,
-    "noticed": 37,
-    "named_right": 32,
-    "ms_to_name_median": 8.5,
-    "ms_to_name_95": 19.8
-   },
-   "weak_grid": {
-    "runs": 39,
-    "noticed": 36,
-    "named_right": 36,
-    "ms_to_name_median": 6.9,
-    "ms_to_name_95": 19.1
-   }
-  },
-  "mixed_up": {
-   "feeder_short shown as normal": 37,
-   "battery_off shown as normal": 25,
-   "frequency shown as normal": 23,
-   "battery_short shown as normal": 13,
-   "harmonics shown as normal": 10,
-   "unbalance shown as normal": 7,
-   "grid_open shown as normal": 5,
-   "weak_grid shown as normal": 3,
-   "bus_short shown as normal": 3,
-   "earth shown as normal": 3,
-   "sag shown as normal": 1,
-   "battery_off shown as battery_short": 1
-  },
-  "with_3_times_more_noise": {
-   "noticed": 283,
-   "named_right": 279,
-   "runs_with_false_alarm": 10
-  }
- },
- "with_physics": {
-  "alarm_at": 0.9,
-  "faults": 429,
-  "noticed": 391,
-  "named_right": 360,
-  "runs_with_false_alarm": 9,
-  "runs": 635,
-  "quiet_seconds": 31.19,
-  "ended_faults": 41,
-  "back_to_normal": 39,
-  "by_kind": {
-   "battery_off": {
-    "runs": 39,
-    "noticed": 35,
-    "named_right": 30,
-    "ms_to_name_median": 5.0,
-    "ms_to_name_95": 33.3
-   },
-   "battery_short": {
-    "runs": 39,
-    "noticed": 35,
-    "named_right": 31,
-    "ms_to_name_median": 4.7,
-    "ms_to_name_95": 9.4
-   },
-   "bus_short": {
-    "runs": 39,
-    "noticed": 39,
-    "named_right": 39,
-    "ms_to_name_median": 3.0,
-    "ms_to_name_95": 5.2
-   },
-   "dispatch": {
-    "runs": 22,
-    "false_alarms": 1
-   },
-   "earth": {
-    "runs": 39,
-    "noticed": 39,
-    "named_right": 39,
-    "ms_to_name_median": 2.8,
-    "ms_to_name_95": 4.1
-   },
-   "feeder_short": {
-    "runs": 39,
+    "runs": 27,
     "noticed": 27,
-    "named_right": 10,
-    "ms_to_name_median": 8.7,
-    "ms_to_name_95": 17.8
-   },
-   "frequency": {
-    "runs": 39,
-    "noticed": 27,
-    "named_right": 26,
-    "ms_to_name_median": 35.2,
-    "ms_to_name_95": 55.2
-   },
-   "grid_open": {
-    "runs": 39,
-    "noticed": 39,
-    "named_right": 38,
-    "ms_to_name_median": 3.3,
-    "ms_to_name_95": 6.9
-   },
-   "harmonics": {
-    "runs": 39,
-    "noticed": 34,
-    "named_right": 34,
-    "ms_to_name_median": 6.7,
-    "ms_to_name_95": 10.6
-   },
-   "load_step": {
-    "runs": 78,
-    "false_alarms": 7
-   },
-   "normal": {
-    "runs": 67,
-    "false_alarms": 1
-   },
-   "sag": {
-    "runs": 39,
-    "noticed": 39,
-    "named_right": 39,
-    "ms_to_name_median": 3.9,
-    "ms_to_name_95": 5.3
-   },
-   "starting": {
-    "runs": 39,
-    "false_alarms": 0
-   },
-   "unbalance": {
-    "runs": 39,
-    "noticed": 39,
-    "named_right": 39,
-    "ms_to_name_median": 5.5,
-    "ms_to_name_95": 9.9
-   },
-   "weak_grid": {
-    "runs": 39,
-    "noticed": 38,
-    "named_right": 35,
-    "ms_to_name_median": 4.8,
-    "ms_to_name_95": 8.8
-   }
-  },
-  "mixed_up": {
-   "feeder_short shown as normal": 29,
-   "frequency shown as normal": 13,
-   "battery_short shown as normal": 5,
-   "battery_off shown as battery_short": 5,
-   "harmonics shown as normal": 5,
-   "weak_grid shown as normal": 4,
-   "battery_off shown as normal": 4,
-   "battery_short shown as battery_off": 3,
-   "grid_open shown as normal": 1
-  },
-  "with_3_times_more_noise": {
-   "noticed": 376,
-   "named_right": 356,
-   "runs_with_false_alarm": 36
-  }
- },
- "fresh_plants": {
-  "plants": 20,
-  "faults": 220,
-  "noticed": 194,
-  "named_right": 175,
-  "runs_with_false_alarm": 7,
-  "runs": 400,
-  "quiet_seconds": 22.91,
-  "ended_faults": 27,
-  "back_to_normal": 27,
-  "by_kind": {
-   "battery_off": {
-    "runs": 20,
-    "noticed": 16,
-    "named_right": 11,
-    "ms_to_name_median": 5.1,
-    "ms_to_name_95": 7.4
+    "named_right": 27,
+    "ms_to_name_median": 3.6,
+    "ms_to_name_95": 27.3
    },
    "battery_short": {
-    "runs": 20,
-    "noticed": 14,
-    "named_right": 11,
-    "ms_to_name_median": 4.6,
-    "ms_to_name_95": 8.0
-   },
-   "bus_short": {
-    "runs": 20,
-    "noticed": 20,
-    "named_right": 19,
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
     "ms_to_name_median": 2.8,
     "ms_to_name_95": 3.1
    },
+   "bus_fault": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
+    "ms_to_name_median": 2.8,
+    "ms_to_name_95": 2.9
+   },
+   "bus_short": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
+    "ms_to_name_median": 2.8,
+    "ms_to_name_95": 7.9
+   },
    "dispatch": {
-    "runs": 20,
+    "runs": 27,
     "false_alarms": 0
    },
    "earth": {
-    "runs": 20,
-    "noticed": 20,
-    "named_right": 20,
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
     "ms_to_name_median": 2.9,
-    "ms_to_name_95": 7.0
+    "ms_to_name_95": 6.3
    },
    "feeder_short": {
-    "runs": 20,
-    "noticed": 16,
-    "named_right": 6,
-    "ms_to_name_median": 7.9,
-    "ms_to_name_95": 17.4
+    "runs": 27,
+    "noticed": 26,
+    "named_right": 26,
+    "ms_to_name_median": 2.8,
+    "ms_to_name_95": 3.6
    },
    "frequency": {
-    "runs": 20,
-    "noticed": 11,
-    "named_right": 11,
-    "ms_to_name_median": 36.9,
-    "ms_to_name_95": 56.5
+    "runs": 27,
+    "noticed": 14,
+    "named_right": 12,
+    "ms_to_name_median": 31.2,
+    "ms_to_name_95": 40.8
    },
    "grid_open": {
-    "runs": 20,
-    "noticed": 20,
-    "named_right": 20,
-    "ms_to_name_median": 3.1,
-    "ms_to_name_95": 3.4
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
+    "ms_to_name_median": 4.9,
+    "ms_to_name_95": 24.9
    },
    "harmonics": {
-    "runs": 20,
-    "noticed": 17,
-    "named_right": 17,
-    "ms_to_name_median": 7.3,
-    "ms_to_name_95": 14.1
-   },
-   "load_step": {
-    "runs": 40,
-    "false_alarms": 5
-   },
-   "normal": {
-    "runs": 100,
-    "false_alarms": 2
-   },
-   "sag": {
-    "runs": 20,
+    "runs": 27,
     "noticed": 20,
     "named_right": 20,
-    "ms_to_name_median": 4.1,
-    "ms_to_name_95": 5.9
+    "ms_to_name_median": 7.2,
+    "ms_to_name_95": 21.0
+   },
+   "load_step": {
+    "runs": 54,
+    "false_alarms": 0
+   },
+   "normal": {
+    "runs": 79,
+    "false_alarms": 1
+   },
+   "sag": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
+    "ms_to_name_median": 5.2,
+    "ms_to_name_95": 8.5
    },
    "starting": {
-    "runs": 20,
+    "runs": 27,
     "false_alarms": 0
    },
    "unbalance": {
-    "runs": 20,
-    "noticed": 20,
-    "named_right": 20,
-    "ms_to_name_median": 5.4,
-    "ms_to_name_95": 10.4
+    "runs": 27,
+    "noticed": 26,
+    "named_right": 22,
+    "ms_to_name_median": 7.0,
+    "ms_to_name_95": 11.2
    },
    "weak_grid": {
-    "runs": 20,
-    "noticed": 20,
-    "named_right": 20,
-    "ms_to_name_median": 4.6,
-    "ms_to_name_95": 5.9
+    "runs": 27,
+    "noticed": 25,
+    "named_right": 25,
+    "ms_to_name_median": 5.7,
+    "ms_to_name_95": 11.3
    }
   },
   "mixed_up": {
-   "feeder_short shown as normal": 14,
-   "frequency shown as normal": 9,
-   "battery_short shown as normal": 7,
-   "battery_off shown as normal": 5,
-   "battery_off shown as battery_short": 4,
-   "harmonics shown as normal": 3,
-   "battery_short shown as battery_off": 2,
-   "bus_short shown as normal": 1
+   "frequency shown as normal": 13,
+   "harmonics shown as normal": 7,
+   "unbalance shown as normal": 5,
+   "weak_grid shown as normal": 2,
+   "frequency shown as weak_grid": 2,
+   "feeder_short shown as normal": 1
+  },
+  "with_3_times_more_noise": {
+   "noticed": 300,
+   "named_right": 296,
+   "runs_with_false_alarm": 2
+  }
+ },
+ "with_physics": {
+  "alarm_at": 0.98,
+  "faults": 324,
+  "noticed": 300,
+  "named_right": 297,
+  "runs_with_false_alarm": 3,
+  "runs": 511,
+  "quiet_seconds": 26.39,
+  "ended_faults": 31,
+  "back_to_normal": 31,
+  "by_kind": {
+   "battery_off": {
+    "runs": 27,
+    "noticed": 26,
+    "named_right": 25,
+    "ms_to_name_median": 3.5,
+    "ms_to_name_95": 11.4
+   },
+   "battery_short": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 26,
+    "ms_to_name_median": 2.8,
+    "ms_to_name_95": 4.1
+   },
+   "bus_fault": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
+    "ms_to_name_median": 2.8,
+    "ms_to_name_95": 6.7
+   },
+   "bus_short": {
+    "runs": 27,
+    "noticed": 26,
+    "named_right": 26,
+    "ms_to_name_median": 2.9,
+    "ms_to_name_95": 4.6
+   },
+   "dispatch": {
+    "runs": 27,
+    "false_alarms": 1
+   },
+   "earth": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
+    "ms_to_name_median": 3.3,
+    "ms_to_name_95": 5.2
+   },
+   "feeder_short": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 27,
+    "ms_to_name_median": 2.8,
+    "ms_to_name_95": 4.0
+   },
+   "frequency": {
+    "runs": 27,
+    "noticed": 15,
+    "named_right": 15,
+    "ms_to_name_median": 37.2,
+    "ms_to_name_95": 48.7
+   },
+   "grid_open": {
+    "runs": 27,
+    "noticed": 26,
+    "named_right": 26,
+    "ms_to_name_median": 3.9,
+    "ms_to_name_95": 10.5
+   },
+   "harmonics": {
+    "runs": 27,
+    "noticed": 22,
+    "named_right": 22,
+    "ms_to_name_median": 7.6,
+    "ms_to_name_95": 18.4
+   },
+   "load_step": {
+    "runs": 54,
+    "false_alarms": 0
+   },
+   "normal": {
+    "runs": 79,
+    "false_alarms": 2
+   },
+   "sag": {
+    "runs": 27,
+    "noticed": 27,
+    "named_right": 26,
+    "ms_to_name_median": 4.6,
+    "ms_to_name_95": 12.3
+   },
+   "starting": {
+    "runs": 27,
+    "false_alarms": 0
+   },
+   "unbalance": {
+    "runs": 27,
+    "noticed": 25,
+    "named_right": 25,
+    "ms_to_name_median": 6.6,
+    "ms_to_name_95": 12.0
+   },
+   "weak_grid": {
+    "runs": 27,
+    "noticed": 25,
+    "named_right": 25,
+    "ms_to_name_median": 5.6,
+    "ms_to_name_95": 7.8
+   }
+  },
+  "mixed_up": {
+   "frequency shown as normal": 12,
+   "harmonics shown as normal": 5,
+   "weak_grid shown as normal": 2,
+   "battery_off shown as normal": 2,
+   "unbalance shown as normal": 2,
+   "sag shown as bus_short": 1,
+   "grid_open shown as normal": 1,
+   "bus_short shown as normal": 1,
+   "battery_short shown as battery_off": 1
+  },
+  "with_3_times_more_noise": {
+   "noticed": 284,
+   "named_right": 279,
+   "runs_with_false_alarm": 3
+  }
+ },
+ "fresh_plants": {
+  "plants": 30,
+  "faults": 360,
+  "noticed": 330,
+  "named_right": 327,
+  "runs_with_false_alarm": 1,
+  "runs": 630,
+  "quiet_seconds": 35.11,
+  "ended_faults": 34,
+  "back_to_normal": 34,
+  "by_kind": {
+   "battery_off": {
+    "runs": 30,
+    "noticed": 30,
+    "named_right": 30,
+    "ms_to_name_median": 6.2,
+    "ms_to_name_95": 15.0
+   },
+   "battery_short": {
+    "runs": 30,
+    "noticed": 30,
+    "named_right": 29,
+    "ms_to_name_median": 2.9,
+    "ms_to_name_95": 7.0
+   },
+   "bus_fault": {
+    "runs": 30,
+    "noticed": 30,
+    "named_right": 30,
+    "ms_to_name_median": 2.8,
+    "ms_to_name_95": 4.2
+   },
+   "bus_short": {
+    "runs": 30,
+    "noticed": 29,
+    "named_right": 29,
+    "ms_to_name_median": 2.9,
+    "ms_to_name_95": 4.7
+   },
+   "dispatch": {
+    "runs": 30,
+    "false_alarms": 0
+   },
+   "earth": {
+    "runs": 30,
+    "noticed": 30,
+    "named_right": 30,
+    "ms_to_name_median": 3.2,
+    "ms_to_name_95": 5.9
+   },
+   "feeder_short": {
+    "runs": 30,
+    "noticed": 29,
+    "named_right": 29,
+    "ms_to_name_median": 2.7,
+    "ms_to_name_95": 3.8
+   },
+   "frequency": {
+    "runs": 30,
+    "noticed": 12,
+    "named_right": 12,
+    "ms_to_name_median": 39.0,
+    "ms_to_name_95": 55.9
+   },
+   "grid_open": {
+    "runs": 30,
+    "noticed": 30,
+    "named_right": 30,
+    "ms_to_name_median": 4.0,
+    "ms_to_name_95": 10.0
+   },
+   "harmonics": {
+    "runs": 30,
+    "noticed": 21,
+    "named_right": 21,
+    "ms_to_name_median": 8.2,
+    "ms_to_name_95": 15.3
+   },
+   "load_step": {
+    "runs": 60,
+    "false_alarms": 0
+   },
+   "normal": {
+    "runs": 150,
+    "false_alarms": 1
+   },
+   "sag": {
+    "runs": 30,
+    "noticed": 30,
+    "named_right": 30,
+    "ms_to_name_median": 4.5,
+    "ms_to_name_95": 13.9
+   },
+   "starting": {
+    "runs": 30,
+    "false_alarms": 0
+   },
+   "unbalance": {
+    "runs": 30,
+    "noticed": 29,
+    "named_right": 28,
+    "ms_to_name_median": 6.5,
+    "ms_to_name_95": 14.9
+   },
+   "weak_grid": {
+    "runs": 30,
+    "noticed": 30,
+    "named_right": 29,
+    "ms_to_name_median": 5.2,
+    "ms_to_name_95": 12.6
+   }
+  },
+  "mixed_up": {
+   "frequency shown as normal": 18,
+   "harmonics shown as normal": 9,
+   "unbalance shown as normal": 2,
+   "bus_short shown as normal": 1,
+   "feeder_short shown as normal": 1,
+   "battery_short shown as battery_off": 1,
+   "weak_grid shown as normal": 1
+  },
+  "with_sensor_noise": {
+   "noticed": 330,
+   "named_right": 327,
+   "runs_with_false_alarm": 1
+  },
+  "with_3_times_more_noise": {
+   "noticed": 324,
+   "named_right": 319,
+   "runs_with_false_alarm": 1
   }
  }
 }

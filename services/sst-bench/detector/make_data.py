@@ -24,11 +24,11 @@ SETTLE_SEC = 0.1
 BEFORE_SEC, AFTER_SEC = 0.02, 0.07
 REC = RECORD_STEPS * engine.DT
 KINDS = ("normal", "load_step", "load_step", "sag", "unbalance", "harmonics", "weak_grid", "frequency", "grid_open", "dispatch",
-         "earth", "bus_short", "feeder_short", "battery_short", "battery_off")
+         "earth", "bus_short", "bus_fault", "feeder_short", "battery_short", "battery_off")
 # Plants from number 1000 on get their grid power on request, also export, and the battery makes the difference. Those from
 # number 2000 on run for 0.5 s first, mostly at high load, and only every second one gets its power on request
 BATTERY_PU = 0.25
-ENDING = ("sag", "unbalance", "harmonics", "frequency", "bus_short", "feeder_short")  # some of these are over after a while
+ENDING = ("sag", "unbalance", "harmonics", "frequency", "bus_short", "bus_fault", "feeder_short")  # some of these are over after a while
 HOT_C, HOT_PAUSES = 92.0, 6
 
 
@@ -100,6 +100,8 @@ def disturbance(kind: str, rng: np.random.Generator, p: dict):
         return r, lambda s: {"gnd_fault_pole": pole, "R_fault_gnd": r}
     if kind == "bus_short":
         return ohm, lambda s: {"dc_fault_active": True, "R_fault_dc": ohm}
+    if kind == "bus_fault":  # between the breakers, so that the battery feeds it too
+        return ohm, lambda s: {"dc_bus_fault": True, "R_fault_dc": ohm}
     if kind == "feeder_short":
         n = int(rng.integers(1, 5))
         return n + ohm, lambda s: {"dc_feeder_fault": n, "R_fault_dc": ohm}

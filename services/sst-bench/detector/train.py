@@ -2,6 +2,8 @@
 
     python detector/train.py <folder> [rounds of 200 batches]      needs PyTorch, unlike everything else here
     python detector/train.py --fresh <folder>                      scores the finished detector on plants made afterwards
+    python detector/train.py <folder> [rounds] --out <folder>      as the training worker does it: writes there, no comparison without physics
+    python detector/train.py --score <folder> [weights.npz]        prints the score of a detector as JSON and changes nothing
 
 Plants are split into training (70 %), validation (15 %, for the alarm threshold and when to stop) and test (15 %). All
 numbers of the report are of the test plants. Their results did guide decisions about the design (which faults are classes,
@@ -15,12 +17,13 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from net import CLASSES, NAMES, SAMPLE_SEC, WEIGHTS, WINDOW, Detector, channels, shown, windows
+from net import CLASSES, NAMES, SAMPLE_SEC, WEIGHTS, WINDOW, Detector, channels, dead, shown, windows
 from torch import nn
 
 AFTER_SEC = 0.0005  # a fault is expected to be seen from this long after its start
 OVER_SEC = 0.03  # a grid fault has left the window, and the plant has settled, this long after its end
 HOLD = 3
+NOISE = 0.01  # of the sensors, in parts of a signal's usual size
 RECORDS = 220  # every run has at least these
 MOST_FALSE_PER_HOUR_TRIES = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.999)
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -39,16 +42,17 @@ class Net(nn.Module):
         return self.d2(self.drop(torch.relu(self.d1(x))))
 
 
-def load(files: list[Path], physics: bool) -> list[dict]:
-    runs = []
+def load(files: list[Path], physics: bool, noise: float = 0.0, seed: int = 0) -> list[dict]:
+    runs, rng = [], np.random.default_rng(seed)
     for file in files:
         with np.load(file) as d:
             keys = [str(k) for k in d["keys"]]
 
             def add(x: np.ndarray, kind: str, start: float, end: float, size: float) -> None:
                 cols = {k: x[:, n] for n, k in enumerate(keys)}  # noqa: B023 - used at once
-                label = CLASSES.index(kind) if kind in CLASSES else 0  # starting and load steps are normal
-                runs.append({"x": channels(cols, physics), "t": cols["t"], "kind": kind, "label": label, "start": start, "end": end,
+                name = "bus_short" if kind == "bus_fault" else kind  # one name for both places
+                label = CLASSES.index(name) if name in CLASSES else 0  # starting and load steps are normal
+                runs.append({"x": channels(cols, physics, noise, rng), "dead": dead(cols)[WINDOW - 1 :], "t": cols["t"], "kind": kind, "label": label, "start": start, "end": end,
                              "size": size})
 
             for i, kind in enumerate(d["label"]):
@@ -69,6 +73,11 @@ def targets(run: dict) -> np.ndarray:
     a short circuit, when breakers and controls are still at work."""
     t = run["t"][WINDOW - 1 :]
     y = np.where(t >= run["start"] + AFTER_SEC, run["label"], 0)
+    # A branch breaker has cut the short circuit within the first sample. Once that has left the window, what is left is a
+    # feeder without load or a lost battery; the alarm keeps the name (net.Alarm).
+    if run["kind"] in ("feeder_short", "battery_short"):
+        y[t >= run["start"] + WINDOW * SAMPLE_SEC] = CLASSES.index("battery_off") if run["kind"] == "battery_short" else 0
+        return y
     y[t >= run["end"]] = -1
     if run["kind"] in ("sag", "unbalance", "harmonics", "frequency"):
         y[t >= run["end"] + OVER_SEC] = 0
@@ -92,8 +101,8 @@ def train(runs: list[dict], check: list[dict], physics: bool, epochs: int, seed:
         r = torch.randint(len(x), (1024,), device=device)
         n = torch.randint(y.shape[1], (1024,), device=device)
         batch = x[r][torch.arange(1024, device=device)[:, None], :, n[:, None] + took].transpose(1, 2)
-        # Sensors are not perfect: noise on every sample, and a small gain error per signal
-        batch = batch * (1 + 0.01 * torch.randn(1024, batch.shape[1], 1, device=device)) + 0.01 * torch.randn_like(batch)
+        # Besides the noise that the runs already have, a small gain error per signal
+        batch = batch * (1 + 0.01 * torch.randn(1024, batch.shape[1], 1, device=device)) + 0.003 * torch.randn_like(batch)
         loss = nn.functional.cross_entropy(net.train()(batch), y[r, n], label_smoothing=0.01, ignore_index=-1)
         optimizer.zero_grad()
         loss.backward()
@@ -105,18 +114,18 @@ def train(runs: list[dict], check: list[dict], physics: bool, epochs: int, seed:
                 held = sum(float(nn.functional.cross_entropy(net(cx[i : i + 8192]), cy[i : i + 8192], reduction="sum", ignore_index=-1)) for i in range(0, len(cx), 8192)) / len(cx)
             if held < best:
                 best, kept = held, {k: v.clone() for k, v in net.state_dict().items()}
+            if step % 1000 == 999:
+                print(f"  pass {(step + 1) // 200} of {epochs}: error on plants it does not learn from {held:.4f}, best {best:.4f}", flush=True)
     net.load_state_dict(kept)
     print(f"  validation loss {best:.4f}", flush=True)
     return net.eval()
 
 
-def probabilities(net: Net, runs: list[dict], noise: float = 0.0) -> list[np.ndarray]:
-    rng, out = torch.Generator(device).manual_seed(5), []
+def probabilities(net: Net, runs: list[dict]) -> list[np.ndarray]:
+    out = []
     with torch.no_grad():
         for r in runs:
             x = torch.tensor(windows(r["x"]).copy(), device=device)
-            if noise:
-                x = x + noise * torch.randn(x.shape, generator=rng, device=device)
             out.append(torch.softmax(net(x), 1).cpu().numpy())
     return out
 
@@ -126,7 +135,7 @@ def evaluate(runs: list[dict], p: list[np.ndarray], alarm_at: float) -> dict:
     kinds: dict[str, dict] = {}
     false_runs, quiet_sec, mixed, over = 0, 0.0, {}, [0, 0]
     for run, q in zip(runs, p, strict=True):
-        t, lead = run["t"][WINDOW - 1 :], shown(q, alarm_at, HOLD)
+        t, lead = run["t"][WINDOW - 1 :], shown(q, run["dead"], alarm_at, HOLD)
         before = t < run["start"] if run["label"] else t < (0.0995 if run["kind"] == "starting" else 9.0)
         quiet_sec += before.sum() * SAMPLE_SEC
         false_runs += bool((lead[before] != 0).any())
@@ -140,7 +149,7 @@ def evaluate(runs: list[dict], p: list[np.ndarray], alarm_at: float) -> dict:
         during = (t >= run["start"]) & (t < run["end"])
         after = lead[during]
         if not run["label"]:
-            entry["false"] = entry.get("false", 0) + bool((lead != 0).any())
+            entry["false"] = entry.get("false", 0) + bool((lead[before] != 0).any())  # without the repeated end of a start
             continue
         entry["noticed"] += bool((after != 0).any())
         right = np.flatnonzero(after == run["label"])
@@ -174,40 +183,48 @@ def threshold(runs: list[dict], p: list[np.ndarray]) -> float:
     return min(MOST_FALSE_PER_HOUR_TRIES, key=harm)
 
 
-def main(folder: str, epochs: int = 40) -> None:
+def main(folder: str, epochs: int = 40, out: Path | None = None) -> None:
     files = sorted(Path(folder).glob("plant_????.npz"))
     order = np.random.default_rng(7).permutation(len(files))
     a, b = round(0.7 * len(files)), round(0.85 * len(files))
     split = [[files[i] for i in order[s]] for s in (slice(a), slice(a, b), slice(b, None))]
     print(f"plants: {[len(s) for s in split]}, on {device}", flush=True)
     report: dict = {"plants": dict(zip(("training", "validation", "test"), map(len, split), strict=True)), "classes": NAMES}
-    for physics in (False, True):
+    for physics in (False, True) if out is None else (True,):
         started = time.time()
-        fit, held, test = (load(s, physics) for s in split)
+        fit = [run for n, size in enumerate((0.3, 1, 2)) for run in load(split[0], physics, size * NOISE, n)]
+        held, test, rough = load(split[1], physics, NOISE, 3), load(split[2], physics), load(split[2], physics, 3 * NOISE, 4)
         net = train(fit, held, physics, epochs=epochs)
         at = threshold(held, probabilities(net, held))
         found = evaluate(test, probabilities(net, test), at)
-        noisy = evaluate(test, probabilities(net, test, noise=0.03), at)
+        noisy = evaluate(rough, probabilities(net, rough), at)
         report["with_physics" if physics else "signals_only"] = {"alarm_at": at, **found, "with_3_times_more_noise": {
             k: noisy[k] for k in ("noticed", "named_right", "runs_with_false_alarm")}}
         print(f"physics {physics}: {time.time() - started:.0f} s, alarm at {at}, named {found['named_right']}/{found['faults']}, "
               f"noticed {found['noticed']}, false {found['runs_with_false_alarm']}/{found['runs']}; noisy {noisy['named_right']}, {noisy['runs_with_false_alarm']}", flush=True)
     weights = {k: v.cpu().numpy() for k, v in net.state_dict().items()}
-    np.savez_compressed(WEIGHTS, **weights, physics=True, alarm_at=at, hold=HOLD)
+    place = out or WEIGHTS.parent
+    np.savez_compressed(place / WEIGHTS.name, **weights, physics=True, alarm_at=at, hold=HOLD)
     # The NumPy version must say the same as PyTorch.
     sample = windows(test[3]["x"])
-    gap = np.abs(Detector().probabilities(sample) - probabilities(net, test[3:4])[0]).max()
+    gap = np.abs(Detector(place / WEIGHTS.name).probabilities(sample) - probabilities(net, test[3:4])[0]).max()
     assert gap < 1e-4, gap
-    Path(__file__).with_name("report.json").write_text(json.dumps(report, indent=1) + "\n")
+    (place / "report.json").write_text(json.dumps(report, indent=1) + "\n")
 
+
+def score(folder: str, weights: Path = WEIGHTS) -> dict:
+    files = sorted(Path(folder).glob("plant_????.npz"))
+    detector, noise, scores = Detector(weights), {"with_sensor_noise": NOISE, "with_3_times_more_noise": 3 * NOISE}, {}
+    for name, size in {"": 0.0, **noise}.items():
+        runs = load(files, True, size, 5)
+        scores[name] = evaluate(runs, [detector.probabilities(windows(r["x"])) for r in runs], detector.alarm_at)
+    found = scores[""] | {name: {k: scores[name][k] for k in ("noticed", "named_right", "runs_with_false_alarm")} for name in noise}
+    return {"plants": len(files), **found}
 
 
 def fresh(folder: str) -> None:
-    files = sorted(Path(folder).glob("plant_????.npz"))
-    runs, detector = load(files, True), Detector()
-    found = evaluate(runs, [detector.probabilities(windows(r["x"])) for r in runs], detector.alarm_at)
     place = Path(__file__).with_name("report.json")
-    report = json.loads(place.read_text()) | {"fresh_plants": {"plants": len(files), **found}}
+    report = json.loads(place.read_text()) | {"fresh_plants": score(folder)}
     place.write_text(json.dumps(report, indent=1) + "\n")
     print(json.dumps(report["fresh_plants"]))
 
@@ -215,5 +232,9 @@ def fresh(folder: str) -> None:
 if __name__ == "__main__":
     if sys.argv[1] == "--fresh":
         fresh(sys.argv[2])
+    elif sys.argv[1] == "--score":
+        print(json.dumps(score(sys.argv[2], *map(Path, sys.argv[3:4]))))
+    elif "--out" in sys.argv:
+        main(sys.argv[1], int(sys.argv[2]), Path(sys.argv[-1]))
     else:
         main(sys.argv[1], *map(int, sys.argv[2:3]))

@@ -290,20 +290,25 @@ The hub accepts connections from this machine only. MCP edits always start from 
 
 ### The fault detector
 
-`detect_faults` and the banner of a played test case show what a small neural network makes of the last 20 ms of 23 measured signals. Six more inputs are calculated from them with the circuit's equations, such as the power that neither load nor capacitors explain. That is the only physics in it: it is not a physics-informed network (PINN) that solves the equations. It knows 11 kinds of fault.
+`detect_faults` and the banner of a played test case show what a small neural network makes of the last 20 ms of 27 measured signals, among them the currents that the solid-state breakers record when they cut a short circuit. Nine more inputs are calculated from them with the circuit's equations, such as the power that neither load nor capacitors explain and how the phase angle of the grid moves. That is the only physics in it: it is not a physics-informed network (PINN) that solves the equations. It knows 11 kinds of fault.
 
-It was trained on simulated runs of 182 variants of the transformer. The finished detector was then tried once on 20 new variants:
+It learned from simulated runs of 126 variants of the transformer; 27 more decided when to stop. The finished detector was then tried once on 30 new variants, beside the version before it:
 
-| 20 new plants, 400 runs | Result |
-| --- | --- |
-| Faults noticed | 194 of 220 |
-| Faults named correctly until their end | 175 of 220 |
-| Runs with a false alarm | 7 of 400, mostly after load steps |
-| Always noticed | Sag, unbalance, weak grid, grid disconnected, earth fault, short circuit on the 800 V bus; typically within 3 to 6 ms |
-| Weak | Feeder short circuit (16 of 20 noticed, 6 named), moving frequency (11 of 20), battery short circuit (14 noticed, 11 named), battery lost (16 noticed, 11 named) |
+| 30 new plants | Before | Now |
+| --- | --- | --- |
+| Faults named correctly until their end | 251 of 330 | 297 of 330 |
+| Runs with a false alarm | 10 of 600 | 1 of 600 |
+| Short circuit on the main bus, between the breakers (the version before had not learned it) | | 30 of 30 |
+| Feeder short circuit | 7 of 30 | 29 of 30 |
+| Battery short circuit | 15 of 30 | 29 of 30 |
+| Battery lost | 14 of 30 | 30 of 30 |
+| Harmonics | 25 of 30 | 21 of 30 |
+| Moving frequency | 16 of 30 | 12 of 30 |
 
-- On other test plants it named 360 of 429 faults; the same network without the six calculated inputs named 298. That is not all due to physics: the two got different alarm thresholds, and the one with physics gave more false alarms (9 of 635 runs against none, and 36 against 10 with three times the sensor noise).
-- It was not trained on starting, stopping or island operation. In those test cases (H01, H07, H10, PRT-12) and in DISPATCH it shows faults that are not there or the wrong name. It misses the weak grid of GRID_SCR3.
+- Most of the gain for short circuits comes from the added breaker currents, not from a cleverer network. Moving frequency stays weak: in a run of 70 ms the frequency has often hardly moved.
+- Most faults are named within 3 to 6 ms. With three times the sensor noise it names 319 of 360 and gives 1 false alarm.
+- Without the nine calculated inputs the network does nearly as well on other test plants (294 against 297 of 324).
+- It was not trained on starting, stopping or island operation. In H01, H07, H09, H10 and PRT-12 it shows the wrong name or a fault that is not there. It names no unbalance in PRT-11 NEGSEQ and misses the weak grid of GRID_SCR3.
 - It cannot see one bypassed module of 72. That message comes from the SST's own count of modules.
 - It is a second opinion on simulated test cases. It has never seen data of a real plant, does not watch the live data center, and trips nothing.
 

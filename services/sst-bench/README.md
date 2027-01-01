@@ -24,11 +24,11 @@ records voltages and currents; `services/sim-bridge/stability.py` runs it four t
 (needs PyTorch; `make_data.py` needs the packages of `services/sim-bridge` and takes hours on a few processor cores):
 
 ```bash
-python detector/make_data.py <folder> --plants 110                  # follows the load
-python detector/make_data.py <folder> --first 1000 --plants 90      # grid power on request, also export
-python detector/make_data.py <folder> --first 2000 --plants 60      # settled for 0.5 s, mostly high load
+python detector/make_data.py <folder> --plants 50                   # follows the load
+python detector/make_data.py <folder> --first 1000 --plants 60      # grid power on request, also export
+python detector/make_data.py <folder> --first 2000 --plants 70      # settled for 0.5 s, mostly high load
 python detector/train.py <folder> 60                                # writes weights.npz and report.json
-python detector/make_data.py <new folder> --first 3000 --plants 20
+python detector/make_data.py <new folder> --first 4000 --plants 30
 python detector/train.py --fresh <new folder>                       # the score that counts; change nothing after it
 ```
 
