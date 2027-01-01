@@ -50,7 +50,7 @@ export const SPECIALISTS: Record<string, Specialist> = {
     title: 'Compute jobs and power',
     about: 'Plans the compute jobs together with the power: priorities, queue, and a load that survives a loss of the grid.',
     examples: ['Which compute jobs are running and how fast?', 'How much computing does the power budget cost, and what does it bring?'],
-    use: 'the compute jobs and their queue, priorities, starting or cancelling a job, the job scheduler and its modes, shifting training swings against each other, the power budget, how much computing is done or lost',
+    use: 'which compute jobs run, their speed, queue and priorities, starting or cancelling a job, the job scheduler and its modes, shifting training swings against each other, the power budget, how much computing is done or lost',
     job: `You are the compute and power agent. You plan the compute jobs of the live data center with its power. Read get_jobs for what runs now, and the handbook topic jobs before you explain or change the scheduler. Recorded tests show what each mode brings: list_system_tests, cases JOBS_... against the same PLANT_... case. Always give both sides of a mode: what it protects and how much computing it costs. Change the scheduler with set_microgrid_controls, jobs with submit_job and cancel_job, only when that was asked for, then read get_jobs again and report. Jobs run only while the scheduler is on: say so when it is off.`,
     tools: ['get_jobs', 'submit_job', 'cancel_job', 'analyze_microgrid', 'get_agent_limits', 'set_microgrid_controls', 'plot_data', 'list_system_tests', 'microgrid_handbook'],
   },
@@ -130,7 +130,7 @@ export const specialistTool: Anthropic.Beta.BetaTool = {
       specialist: { type: 'string', enum: Object.keys(SPECIALISTS) },
       task: {
         type: 'string',
-        description: 'What to find out or do, with all names, times and limits it needs. It does not see this chat.',
+        description: 'What to find out or do, with all names, times and limits it needs. It does not see this chat. For a change, the order itself, such as "Turn the scheduler on".',
       },
     },
     required: ['specialist', 'task'],
@@ -138,7 +138,7 @@ export const specialistTool: Anthropic.Beta.BetaTool = {
 }
 
 /** What the coordinator keeps of the microgrid tools; the others would fill a small model's memory. */
-const SHARED = new Set(['list_system_tests', 'run_system_tests', 'play_system_test', 'get_sim_state', 'plot_data', 'list_sst_tests', 'run_sst_tests', 'wait_for_sst_tests', 'play_sst_test'])
+const SHARED = new Set(['get_agent_limits', 'list_system_tests', 'run_system_tests', 'play_system_test', 'get_sim_state', 'plot_data', 'list_sst_tests', 'run_sst_tests', 'wait_for_sst_tests', 'play_sst_test'])
 const OWNED = new Set(Object.values(SPECIALISTS).flatMap((s) => s.tools).filter((t) => !SHARED.has(t)))
 
 export const coordinatorTools = (all: Anthropic.Beta.BetaTool[]) => [

@@ -167,14 +167,13 @@ def set_sim_controls(
     furnace_setpoint_c: float | None = None,
     sim_speed: int | None = None,
 ) -> str:
-    """Update live plant simulation setpoints and run/pause state.
+    """For the steel mills only: change simulation setpoints and run or pause. Never for the AI data center, its jobs or its breakers.
 
     The hot strip mill runs its HMI's own models and accepts running, agc_enabled and
     sim_speed (1, 2, 5, 10, 20, 60, 100 or 200 simulated seconds per second). Its product
     and furnace setpoints are changed in the HMI.
 
-    The AI data center has set_microgrid_controls instead. The remaining fields are for the
-    TCM-5 plant."""
+    The remaining fields are for the TCM-5 plant."""
     patch = {
         k: v
         for k, v in {
@@ -211,7 +210,7 @@ def set_microgrid_controls(
     breakers: e.g. {"dc_feeder_1": false} opens one: hv_incoming, hv_sst_1 to _3, dc_feeder_1 to
     dc_feeder_12 (four rows for each SST), dc_battery_1 to _3. running: false pauses the simulation.
     scheduler: plans compute jobs with the power. "off" all rows follow load_profile; "priority" staggers the training swings and pauses
-    low-priority jobs first in a shortage; "budget" also holds the load so low that the buses survive a grid loss, for about a third of the computing.
+    low-priority jobs first in a shortage; "budget" also holds the load so low that the buses survive the moment a grid loss begins; 67 to 80 % of the computing then remains.
     Fixed limits hold for agents, see get_agent_limits: a change outside them is refused, also when it was approved."""
     given = {"ems_mode": ems_mode, "grid_limit_mw": grid_limit_mw, "reserve_pct": reserve_pct, "battery_mw": battery_mw,
              "load_profile": load_profile, "rack_load_pct": rack_load_pct, "breakers": breakers, "running": running, "scheduler": scheduler}
@@ -496,7 +495,14 @@ def estimate_wear(minutes: float = 5, sst: int = 1) -> str:
 def measure_microgrid(seconds: int = 30, sst: int = 0) -> str:
     """Wait 10 to 45 seconds and analyse only that time. Use it after a change to measure its effect."""
     seconds = min(45, max(10, seconds))
+    # By the simulation's own clock, which runs a little slower than ours: otherwise the values would reach back before the change.
+    def clock() -> float | None:
+        return _fetch("GET", "/api/state").get("time_sec")
+
+    start, give_up = clock(), time.monotonic() + 1.5 * seconds + 5
     time.sleep(seconds + 1)
+    while start is not None and (now := clock()) is not None and now < start + seconds + 1 and time.monotonic() < give_up:
+        time.sleep(0.5)
     return analyze_microgrid(seconds / 60, sst)
 
 

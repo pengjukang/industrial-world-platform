@@ -236,6 +236,7 @@ The world `ai_datacenter` shows the power path of a 26 MW AI data center: a 35 k
   - *SST*: the 42 cases of the SST dashboard, below.
   - *Battery converter*: 6 electrical cases on the same SST model (`services/sst-bench/converter_cases.py`): support in load steps, turning from discharging to charging, taking over after a grid loss, the power limit, losing the converter. 4 cases of minutes on the live data center's model: a module fault, lost cooling, a weak cell, charging. The switching and the fast inner current loop of the converter are not modelled.
   - *Whole data center* (`services/sim-bridge/plant_tests.py`): 13 cases on a copy of the live data center: training load, load steps, grid loss, an outage until the batteries are empty, losing one SST, a battery or a row, cooling faults, energy management, two faults at once. They are played at 1, 2 or 5 times real speed.
+  - *Job scheduler*: 5 cases: the training swings shifted against each other, and four of the faults again with the scheduler's power budget.
   - The limits of the 800 V bus (700 to 900 V) are the dashboard's own for an opening grid breaker. The simple model falls to about 676 V when a fully loaded SST loses the grid, the switched C model to 687 V, so these cases fail for now: that is a finding, not a fault of the test.
 - **SST test cases:** the part *SST* lists the 42 cases of the SST dashboard in PINN_SST_ISOP_improved (commit `1bcdafe`): load steps, sags, weak grid, islanding, earth faults, DC short circuits, module bypass, protection and more. *Run* computes a case and plays it in the 3D view at 1/50 of real speed (1/20 to 1/500 can be chosen), with sparks and a red pulse where the fault is, breakers opening, flows stopping and each of the 72 modules coloured by its link voltage. The panel shows the charts, the result of every check and a map of the modules; click a chart to go to that moment. Results and curves are kept in `services/sim-bridge/data/sst_tests`.
 - **A test case is not the live data center.** It is computed by the dashboard's own averaged model of a 50 Hz, 9.3 MW transformer, while the live model is 60 Hz and 9.72 MW for each SST. A banner says so, and the live values wait for everyone. They return 15 s after the end of the case, or at once with *Back to live values*. They are played on SST 1, and the other two stand still meanwhile. One case takes half a minute to a few minutes, all of them about ten minutes with 4 at a time (`FORGEWORLD_SST_JOBS`).
@@ -247,7 +248,7 @@ The world `ai_datacenter` shows the power path of a 26 MW AI data center: a 35 k
 
 ### Agents for the microgrid
 
-In the AI data center, the Studio's agent coordinates nine specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
+In the AI data center, the Studio's agent coordinates ten specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
 
 The **Team** tab of the agent panel shows all of them: what each does, who is working or waiting for you, and every task and report that was passed on in this chat. Choose a specialist there to ask it directly. They talk to the main agent only, not to each other, and they do nothing between your questions.
 
@@ -302,7 +303,7 @@ Two things do not depend on what a model says, or on what was approved in the ch
 With the job scheduler (**Live Power Flow → Jobs**, off at the start) each rack row runs a compute job with a priority, and the **Compute Jobs** card shows what runs, how fast, and what waits:
 
 - **Shift swings, important first**: the training swings of the jobs are shifted against each other, which lowers the grid peak from 27.1 to 23.2 MW without losing computing. In a shortage the low-priority jobs pause first.
-- **Also survive a grid loss**: in addition each SST's load is held so low that its 800 V bus stays above 700 V when the grid fails at full load. This costs about a third of the computing, so it is meant for times when a loss is more likely.
+- **Also survive a grid loss**: in addition each SST's load is held so low that its 800 V bus stays above 700 V when the grid fails at full load. About 80 % of the computing remains with training jobs and 67 % with steady ones, so it is meant for times when a loss is more likely.
 
 Without that power budget four system tests go below the limit (663 to 676 V), and no scheduler could react in time: the capacitors of the bus bridge about 2 ms, and the racks need 3 ms to cut their power. The `JOBS_...` system tests repeat these faults with the budget, under the same limits, and stay at 726 V. What is assumed stands at the top of [`jobs.py`](services/sim-bridge/jobs.py), most of all that racks follow a power cap within milliseconds and that all training jobs keep the same rhythm.
 

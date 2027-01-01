@@ -630,7 +630,7 @@ class AiDatacenter(SimulationAdapter):
         opened = [name for name, closed in c["breakers"].items() if not closed]
         plan = {"off": "off, all rows follow one load profile and a shortage slows all racks alike",
                 "priority": "the training swings are staggered and the lowest priority pauses first when the supply is short",
-                "budget": "as priority, and the load is held so low that the 800 V buses survive a loss of the grid"}[c["scheduler"]]
+                "budget": "as priority, and the load is held so low that the 800 V buses survive the moment the grid fails; 67 to 80 % of the computing remains"}[c["scheduler"]]
         return (f"Job scheduler {c['scheduler']}: {plan}. "
                 f"ems_mode {c['ems_mode']}: {ems}. The three SSTs share battery power and grid limit equally. Racks at {c['rack_load_pct']:g} %, load profile {c['load_profile']}. "
                 f"Open breakers: {', '.join(opened) or 'none'}")

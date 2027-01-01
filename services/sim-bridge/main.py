@@ -750,7 +750,13 @@ async def set_controls(patch: ControlsPatch, request: Request = None) -> dict[st
 def get_jobs() -> dict[str, Any]:
     """The compute jobs, also while the scheduler is off and they stand still."""
     plant = _datacenter()
-    return {"scheduler": plant.controls["scheduler"], **plant.jobs.report()}
+    mode, report = plant.controls["scheduler"], plant.jobs.report()
+    if mode != "off":
+        return {"scheduler": mode, **report}
+    # They have rows but do not run, so a speed would mislead.
+    placed = [{k: v for k, v in j.items() if k != "speed_pct"} | {"state": "not running"} for j in report["running"]]
+    return {"scheduler": "off", "note": "No job runs, as the scheduler is off: all rows follow the load profile. Jobs start with the modes priority or budget.",
+            "jobs_on_rows": placed, "waiting": report["waiting"], "ended": report["ended"]}
 
 
 @app.post("/api/jobs")
@@ -762,7 +768,9 @@ async def submit_job(job: JobRequest, request: Request = None) -> dict[str, Any]
         added = _datacenter().submit_job(**asked)
         if by == "agent":
             agent_pace.count()
-    return {"ok": True, "job": added, "scheduler": _datacenter().controls["scheduler"]}
+    free = [len(w.free_rows()) for w in _datacenter().jobs.works]
+    return {"ok": True, "job": added, "scheduler": _datacenter().controls["scheduler"], "free_rows_on_sst_1_to_3": free,
+            "starts": "within seconds" if max(free) >= job.rows else f"when {job.rows} rows of one SST are free: a job there has to finish or be cancelled"}
 
 
 @app.post("/api/jobs/{number}/cancel")
