@@ -57,7 +57,8 @@ coils = {"simulation": twin.history, **plant_coils(DATA_DIR)}
 tests = AiDatacenter.tests = SstTests(DATA_DIR / "sst_tests")
 plant_tests = AiDatacenter.plant_tests = PlantTests(DATA_DIR / "system_tests")
 tests.companion = detection.Companion()
-tunings = {"sst": Tuning(DATA_DIR / "sst_tuning.json"), "dcdc": Tuning(DATA_DIR / "dcdc_tuning.json", converter="dcdc")}
+tunings = {"sst": Tuning(DATA_DIR / "sst_tuning.json"), "dcdc": Tuning(DATA_DIR / "dcdc_tuning.json", converter="dcdc"),
+           "pll": Tuning(DATA_DIR / "pll_tuning.json", converter="pll")}
 stability = StabilityStudies(DATA_DIR / "stability")
 plot_store = plots.PlotStore(DATA_DIR / "plots")
 work_orders = WorkOrders(DATA_DIR / "work_orders.json")
@@ -273,11 +274,11 @@ def ems_options(aim: str) -> dict[str, Any]:
 
 class TuningCommand(BaseModel):
     gains: list[str] = []
-    converter: Literal["sst", "dcdc"] = "sst"
+    converter: Literal["sst", "dcdc", "pll"] = "sst"
 
 
 @app.get("/api/sst-tuning")
-def get_tuning(converter: Literal["sst", "dcdc"] = "sst") -> dict[str, Any]:
+def get_tuning(converter: Literal["sst", "dcdc", "pll"] = "sst") -> dict[str, Any]:
     return tunings[converter].progress()
 
 
@@ -301,7 +302,7 @@ class SweepCommand(BaseModel):
     load_pct: float | None = Field(default=None, ge=5, le=100)
     battery_mw: float = Field(default=0.0, ge=-7.5, le=7.5)
     ssts: int = Field(default=3, ge=1, le=BLOCKS)
-    gains: dict[str, Annotated[float, Field(ge=0.2, le=3)]] = {}
+    gains: dict[str, Annotated[float, Field(ge=0.2, le=4)]] = {}
 
 
 @app.get("/api/stability")

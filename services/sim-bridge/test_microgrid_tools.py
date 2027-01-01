@@ -169,6 +169,26 @@ class TuningTest(unittest.TestCase):
         self.assertIn("1 now", found["settings"]["response_time"])
         self.assertIn("cannot be tuned here", found["limits_of_the_model"])
 
+    def test_the_pll_is_judged_by_its_margins_on_a_weak_grid(self) -> None:
+        asked = []
+
+        def run(gains: dict[str, float], plant: str, converter: str) -> dict[str, float]:
+            asked.append(plant)
+            close = 4.0 - 0.6 * gains.get("pll_damping", 1.0)
+            return {"tripped": 0.0, "one_over_distance": close, "size_at_180_deg": 0.7, "one_over_phase_margin": 0.05}
+
+        search = Tuning(None, 2, run, "pll")
+        search.start([])
+        for _ in range(500):
+            if search.status["state"] != "searching":
+                break
+            time.sleep(0.01)
+        self.assertEqual(search.status["state"], "done", search.status)
+        self.assertEqual({p: asked.count(p) for p in set(asked)}, {"scr_2.5": 11, "scr_4": 2, "scr_10": 2})
+        self.assertEqual(search.total, 15)
+        self.assertGreater(search.status["gains_as_multiples_of_design"]["pll_damping"], 2)
+        self.assertIn("0.707 now", search.status["settings"]["pll_damping"])
+
     def test_the_verdict_gives_the_real_reason(self) -> None:
         before = {p: dict.fromkeys(DCDC_GAINS, 0) | {k: 20.0 for k in CONVERTERS["dcdc"].floor} for p in ("strong_low_lc", "weak_high_lc")}
         after = {**before, "weak_high_lc": {**before["weak_high_lc"], "ripple_v": 25.0}}

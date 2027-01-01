@@ -21,7 +21,10 @@ GAINS = {
     "feedforward": ("ctl02.f_ff_normal", "ctl02.f_ff_weak"),
     "bus_trim": ("ctl02.Ki_bus_trim",),
     "current_p": ("ctl01.Kp_i",),
+    "pll_grid_comp": ("pll.k_pll_zg",),
 }
+# The PLL, which synchronises the SST with the grid: bandwidth, damping, and how much of the grid's resistance is made up for
+PLL_GAINS = ("pll_speed", "pll_damping", "pll_grid_comp")
 # The battery's DC/DC converter. Its inner current loop is not modelled: the response time stands for it.
 DCDC_GAINS = ("droop", "response_time", "restoration")
 # short-circuit ratio of the grid, and the real reactor and link capacitor as parts of their design values
@@ -37,6 +40,11 @@ def set_gains(bench: engine.LiveEngine, gains: dict[str, float]) -> None:
             controller.P.bus.R_d *= factor
         elif name == "response_time":
             plant.P.bus.tau_bess *= factor
+        elif name == "pll_speed":  # bandwidth at the same damping; the controller still lowers it with the grid strength
+            controller.pll.Kp *= factor
+            controller.pll.Ki *= factor**2
+        elif name == "pll_damping":
+            controller.pll.Kp *= factor
         elif name == "restoration":
             controller.ctl07.Ki_sec *= factor
         else:

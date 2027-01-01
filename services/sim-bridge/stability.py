@@ -28,7 +28,7 @@ import numpy as np
 from blocks import BLOCKS
 from sst_tests import BENCH, CATALOGUE, MODEL
 from stability_plots import PLOTS
-from tuning import DCDC_GAINS, GAINS
+from tuning import DCDC_GAINS, GAINS, PLL_GAINS
 
 logger = logging.getLogger("uvicorn.error")
 RUNS = ("none", "positive", "negative", "bus")
@@ -47,9 +47,9 @@ TO_DQ = np.array([[0.5, 0.5], [-0.5j, 0.5j]])  # from (d + jq, d - jq) to (d, q)
 
 def setting_of(scr: float, load_pct: float, battery_mw: float, ssts: int, gains: dict[str, float]) -> dict[str, Any]:
     """What one SST has to be simulated with. `scr` is the strength of the grid in ratings of all three SSTs, which share it."""
-    unknown = [g for g in gains if g not in GAINS and g not in DCDC_GAINS]
+    unknown = [g for g in gains if g not in {**GAINS, **DCDC_GAINS, **PLL_GAINS}]
     if unknown:
-        raise ValueError(f"Unknown gain '{unknown[0]}'. Gains: {', '.join([*GAINS, *DCDC_GAINS])}")
+        raise ValueError(f"Unknown gain '{unknown[0]}'. Gains: {', '.join([*GAINS, *DCDC_GAINS, *PLL_GAINS])}")
     load = round(load_pct / 100, 2)
     setting = {"scr": round(scr, 2), "load": load, "ssts": ssts, "scr_per_sst": round(scr * BLOCKS / ssts, 2)}
     if battery_mw:
@@ -238,6 +238,16 @@ def _run(kind: str, setting: dict[str, Any], folder: Path) -> None:
                           capture_output=True, text=True, timeout=1200, env=env, check=False, preexec_fn=lambda: os.nice(12))
     if done.returncode:
         raise RuntimeError(done.stderr.strip()[-300:])
+
+
+def record(setting: dict[str, Any], folder: Path) -> dict[str, dict[str, Any]]:
+    """The four records of one setting, one after the other."""
+    found = {}
+    for kind in RUNS:
+        _run(kind, setting, folder)
+        with np.load(folder / f"{kind}.npz") as file:
+            found[kind] = dict(file)
+    return found
 
 
 class StabilityStudies:

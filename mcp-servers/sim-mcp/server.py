@@ -464,7 +464,8 @@ def _tuning_report(found: dict) -> str:
         return json.dumps(found, ensure_ascii=False)
     better, best = found["better_than_design"], found["gains_as_multiples_of_design"]
     units = ("dip_v, overshoot_v, ripple_v: volts on the 800 V bus, smaller is better. sag_dip_v: in a grid voltage sag. link_max_v: highest link voltage in volts. "
-             "grid_loss_dip_v, grid_loss_error_v: dip and remaining error when the battery holds the bus alone. battery_overshoot_mw: peak above its final power")
+             "grid_loss_dip_v, grid_loss_error_v: dip and remaining error when the battery holds the bus alone. battery_overshoot_mw: peak above its final power. PLL: distance is the closest approach of the Nyquist curves to -1, larger is better, "
+             "as are gain_margin_db and phase_margin_deg")
     return json.dumps({
         "verdict": found.get("verdict") or ("Worth trying" if better else "Keep the design: nothing found that is clearly better"),
         "gains_to_use": best if better else "the design, all 1.0",
@@ -475,10 +476,11 @@ def _tuning_report(found: dict) -> str:
 
 
 @mcp.tool()
-def search_sst_tuning(converter: Literal["sst", "dcdc"], gains: list[str] | None = None, again: bool = False) -> str:
+def search_sst_tuning(converter: Literal["sst", "dcdc", "pll"], gains: list[str] | None = None, again: bool = False) -> str:
     """Start a search for better controller gains on the full SST model, on a strong and a weak grid.
-    converter: "dcdc" when the DC/DC converter of the battery (DAB, BESS converter) is asked about, "sst" for the SST controller.
-    gains: sst: energy_p, energy_i, feedforward, bus_trim, current_p; dcdc: droop, response_time, restoration; all when left
+    converter: "dcdc" when the DC/DC converter of the battery (DAB, BESS converter) is asked about, "pll" for the PLL (grid
+    synchronisation) and for margins on weak grids, "sst" for the SST controller otherwise.
+    gains: sst: energy_p, energy_i, feedforward, bus_trim, current_p; dcdc: droop, response_time, restoration; pll: pll_speed, pll_damping; all when left
     out. It computes for ten minutes to half an hour in the background and changes nothing. Do not wait for it: say that it runs. When there is
     a result already it is returned instead, unless again is true."""
     latest = _fetch("GET", f"/api/sst-tuning?converter={converter}")
@@ -488,8 +490,8 @@ def search_sst_tuning(converter: Literal["sst", "dcdc"], gains: list[str] | None
 
 
 @mcp.tool()
-def get_sst_tuning(converter: Literal["sst", "dcdc"]) -> str:
-    """The latest search for controller gains of the SST ("sst") or of the battery's DC/DC converter ("dcdc"): how far it is, or the proposed gains as multiples of the
+def get_sst_tuning(converter: Literal["sst", "dcdc", "pll"]) -> str:
+    """The latest search for controller gains of the SST ("sst") or of the battery's DC/DC converter ("dcdc") or of the PLL ("pll"): how far it is, or the proposed gains as multiples of the
     design with bus dip, overshoot, ripple and current before and after. Read it once; it does not wait."""
     return _tuning_report(_fetch("GET", f"/api/sst-tuning?converter={converter}"))
 
@@ -525,7 +527,7 @@ def run_stability_sweep(scr: float = 10, load_pct: float | None = None, battery_
     full SST model, sweeps 2 Hz to 5 kHz with small injections, and works out impedances, Middlebrook ratio, Nyquist curves,
     gain and phase margins. scr: short-circuit ratio of the grid for the whole plant, 1.2 to 40. load_pct: load of each SST,
     as now in the live twin when left out. battery_mw: of the whole plant, discharging positive. ssts: how many are connected.
-    gains: multiples of the design gains to try (energy_p, energy_i, feedforward, bus_trim, current_p;
+    gains: multiples of the design gains to try (energy_p, energy_i, feedforward, bus_trim, current_p; pll_speed, pll_damping;
     of the battery's DC/DC converter: droop, response_time, restoration). Takes some minutes
     and changes nothing in the live twin; the same setting is not computed twice. Then get_stability_result."""
     body = {"scr": scr, "battery_mw": battery_mw, "ssts": ssts, "gains": gains or {}} | ({"load_pct": load_pct} if load_pct else {})

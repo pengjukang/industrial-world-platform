@@ -13,6 +13,7 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +32,7 @@ GAINS = {"energy_p": (0.4, 2.5), "energy_i": (0.25, 3.0), "feedforward": (0.4, 3
 # time: the inner current loop is not in the model and is laid out for 2 kHz, so the droop must not be faster than five times that.
 DCDC_GAINS = {"droop": (0.5, 1.23), "response_time": (0.4, 3.0), "restoration": (0.3, 3.0)}
 DCDC_DESIGN = {"droop": (40.6, "V at rated current"), "response_time": (1.0, "ms"), "restoration": (25.0, "1/s, integral gain in the SST controller that takes the load back from the battery")}
-PLANTS = {"strong_low_lc": "a strong grid with reactor and capacitor 15 % low", "weak_high_lc": "a weak grid with reactor and capacitor 15 % high"}
+PLANTS = {"scr_4": "a grid with a short-circuit ratio of 4", "scr_10": "a strong grid (short-circuit ratio 10)", "strong_low_lc": "a strong grid with reactor and capacitor 15 % low", "weak_high_lc": "a weak grid with reactor and capacitor 15 % high"}
 SEARCH_ON, CHECK_ON = ("strong", "weak"), ("strong_low_lc", "weak_high_lc")
 ROUNDS = ((9, 1.0), (8, 0.45), (6, 0.2))  # candidates, and how far around the best so far
 # What the score adds up, with the share each has; 1.0 is the design
@@ -40,6 +41,12 @@ WEIGHTS = {"dip_v": 0.35, "overshoot_v": 0.2, "sag_dip_v": 0.1, "ripple_v": 0.15
 FLOOR = {"dip_v": 10, "overshoot_v": 10, "sag_dip_v": 15, "ripple_v": 2, "link_over_v": 40, "grid_current_pu": 0.5}
 DCDC_WEIGHTS = {"dip_v": 0.2, "overshoot_v": 0.2, "grid_loss_dip_v": 0.25, "grid_loss_error_v": 0.15, "ripple_v": 0.05, "battery_overshoot_mw": 0.15}
 DCDC_FLOOR = {"dip_v": 10, "overshoot_v": 10, "grid_loss_dip_v": 5, "grid_loss_error_v": 2, "ripple_v": 1, "battery_overshoot_mw": 0.05}
+# The PLL, judged by the margins at the 35 kV connection of a weak grid (stability.py), with three SSTs at 95 % load
+PLL_GAINS = {"pll_speed": (0.35, 1.5), "pll_damping": (0.7, 4.0)}
+PLL_DESIGN = {"pll_speed": (25.0, "Hz bandwidth on a strong grid; the controller lowers it with the grid strength (f_pll_SCR_tab)"), "pll_damping": (0.707, "damping ratio (zeta_pll)")}
+PLL_WEIGHTS = {"one_over_distance": 0.6, "size_at_180_deg": 0.25, "one_over_phase_margin": 0.15}
+PLL_FLOOR = {"one_over_distance": 1.25, "size_at_180_deg": 0.35, "one_over_phase_margin": 1 / 60}
+PLL_ROUNDS = ((6, 1.0), (4, 0.4))
 LINK_V = 1490.0
 WORSE_ALLOWED = 1.1  # no single value may get more than 10 % worse than the design
 
@@ -50,12 +57,45 @@ class Converter:
     gains: dict[str, tuple[float, float]]
     weights: dict[str, float]
     floor: dict[str, float]
+    rounds: tuple[tuple[int, float], ...] = ROUNDS
+    search_on: tuple[str, ...] = SEARCH_ON
+    check_on: tuple[str, ...] = CHECK_ON
 
 
-CONVERTERS = {"sst": Converter("SST controller", GAINS, WEIGHTS, FLOOR), "dcdc": Converter("DC/DC converter of the battery", DCDC_GAINS, DCDC_WEIGHTS, DCDC_FLOOR)}
+CONVERTERS = {
+    "sst": Converter("SST controller", GAINS, WEIGHTS, FLOOR),
+    "dcdc": Converter("DC/DC converter of the battery", DCDC_GAINS, DCDC_WEIGHTS, DCDC_FLOOR),
+    "pll": Converter("PLL of the SST", PLL_GAINS, PLL_WEIGHTS, PLL_FLOOR, PLL_ROUNDS, ("scr_2.5",), ("scr_4", "scr_10")),
+}
+
+
+def _margins(gains: dict[str, float], plant: str) -> dict[str, float]:
+    """One frequency sweep at the 35 kV connection: four runs of the SST model."""
+    import stability  # which needs the gains of this module first
+
+    scr = float(plant.removeprefix("scr_"))
+    setting = {"scr": scr, "load": 0.95, "ssts": 3, "scr_per_sst": scr, "gains": gains}
+    with tempfile.TemporaryDirectory() as folder:
+        runs = stability.record(setting, Path(folder))
+    base = runs["none"]
+    if not bool(base["grid_connected"]) or float(base["swing"]) > stability.STEADY_PU:
+        return {"stable": 0.0, "tripped": 1.0, "distance": 0.0, "gain_margin_db": 0.0, "phase_margin_deg": 0.0,
+                "one_over_distance": 99.0, "size_at_180_deg": 1.0, "one_over_phase_margin": 1.0}
+    m = stability.measure(runs)
+    found = stability.margins(m["f"], m["z"] @ m["y"])
+    size = 10 ** (-found["gain_margin"][0] / 20) if found["gain_margin"] else 0.0
+    return {
+        "stable": float(found["stable"]), "tripped": float(not found["stable"]), "distance": round(found["distance"][0], 3),
+        "gain_margin_db": round(found["gain_margin"][0], 1) if found["gain_margin"] else None,
+        "phase_margin_deg": round(found["phase_margin"][0], 1) if found["phase_margin"] else None,
+        "one_over_distance": round(1 / found["distance"][0], 3), "size_at_180_deg": round(size, 3),
+        "one_over_phase_margin": round(1 / max(0.1, found["phase_margin"][0]), 4) if found["phase_margin"] else 0.0,
+    }
 
 
 def _run(gains: dict[str, float], plant: str, converter: str = "sst") -> dict[str, float]:
+    if converter == "pll":
+        return _margins(gains, plant)
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
     done = subprocess.run([sys.executable, "-B", str(BENCH / "tune.py"), json.dumps(gains), plant, converter], capture_output=True, text=True,
                           timeout=900, env=env, check=False, preexec_fn=lambda: os.nice(12))
@@ -90,7 +130,8 @@ class Tuning:
 
     @property
     def total(self) -> int:
-        return 2 * (1 + sum(n for n, _ in ROUNDS)) + 2 * len(CHECK_ON)
+        how = CONVERTERS[self.converter]
+        return len(how.search_on) * (1 + sum(n for n, _ in how.rounds)) + 2 * len(how.check_on)
 
     def progress(self) -> dict[str, Any]:
         """The status, and while it searches also how long it has taken and may still take."""
@@ -115,7 +156,7 @@ class Tuning:
     def _verdict(self, best_cost: float, check: dict[str, float], before: dict[str, Any], after: dict[str, Any]) -> str:
         percent = 100 * (1 - best_cost)
         if best_cost >= 0.97:
-            return f"Keep the design: the best of {sum(n for n, _ in ROUNDS)} combinations is only {percent:.1f} % better, too little to matter"
+            return f"Keep the design: the best of {sum(n for n, _ in CONVERTERS[self.converter].rounds)} combinations is only {percent:.1f} % better, too little to matter"
         plant = max(check, key=lambda p: check[p])
         if check[plant] < 1.0:
             return f"Worth trying: {percent:.0f} % better than the design"
@@ -133,6 +174,9 @@ class Tuning:
             found["limits_of_the_model"] = (
                 "The inner current loop and the switching of the DC/DC converter are not in this model, so their gains cannot be tuned here. The "
                 "model may judge a fast response too kindly: confirm it on the switching model. The droop also shares the load between battery and SST.")
+        if self.converter == "pll":
+            found["settings"] = {n: f"{v:g} now, {v * best.get(n, 1.0):.3g} found, {unit}" for n, (v, unit) in PLL_DESIGN.items()}
+            found["limits_of_the_model"] = "Small-signal margins of the averaged model. How the PLL rides through sags, phase jumps and frequency changes is not judged here: run the SST test cases with the new setting."
         return found
 
     def _evaluate(self, pool: ThreadPoolExecutor, settings: list[dict[str, float]], plants: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -148,22 +192,23 @@ class Tuning:
     def _search(self, names: list[str]) -> None:
         try:
             rng = np.random.default_rng(1)
+            how = CONVERTERS[self.converter]
             with ThreadPoolExecutor(self.jobs) as pool:
-                design = self._evaluate(pool, [{}], SEARCH_ON)[0]
+                design = self._evaluate(pool, [{}], how.search_on)[0]
                 best, best_cost, best_found = dict.fromkeys(names, 1.0), 1.0, design
-                for count, reach in ROUNDS:
+                for count, reach in how.rounds:
                     low, high = (np.log([self.gains[n][i] for n in names]) for i in (0, 1))
                     # Spread evenly along every gain, in random combinations
                     even = (np.array([rng.permutation(count) for _ in names]).T + rng.random((count, len(names)))) / count
                     middle = (low + high) / 2 if reach == 1.0 else np.log([best[n] for n in names])
                     picks = np.clip(middle + reach * (even - 0.5) * (high - low), low, high)
                     settings = [dict(zip(names, np.exp(x).round(3).tolist(), strict=True)) for x in picks]
-                    for setting, found in zip(settings, self._evaluate(pool, settings, SEARCH_ON), strict=True):
-                        worst = max(cost(found[p], design[p], self.converter) for p in SEARCH_ON)
+                    for setting, found in zip(settings, self._evaluate(pool, settings, how.search_on), strict=True):
+                        worst = max(cost(found[p], design[p], self.converter) for p in how.search_on)
                         if worst < best_cost:
                             best, best_cost, best_found = setting, worst, found
-                before, after = self._evaluate(pool, [{}, best], CHECK_ON)
-            check = {p: round(cost(after[p], before[p], self.converter), 3) for p in CHECK_ON}
+                before, after = self._evaluate(pool, [{}, best], how.check_on)
+            check = {p: round(cost(after[p], before[p], self.converter), 3) for p in how.check_on}
             better = best_cost < 0.97 and all(c < 1.0 for c in check.values())
             result = {
                 "state": "done", "engine": CATALOGUE["engine"], "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
