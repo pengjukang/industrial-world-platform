@@ -231,6 +231,7 @@ Link capacitance: energy against power during load changes. Sets the energy loop
 Transformer resistance, two tanks in each of the 72 modules: gives the winding temperature; alarm when it is 60 K above the heat balance (ageing or poor cooling).
 Resonance of each tank: the switching frequency follows it within 5 %; alarm at 2.5 % drift (ageing resonant capacitor).
 All but the grid measurement need a changing load; at constant load they keep the last value. The gains move by at most 0.5 per second with reactor and capacitance.
+How the SCR estimation is doing: estimate_parameters without a case lists every recorded case with a completed measurement, beside the simulated grid. A case shorter than about 0.8 s has none; the 5 it shows is the declared start value.
 To see them: estimate_parameters with a case. Z_EST_DOUBLET (SCR 5, 2.5, 2), WEAK_GRID_SCR and GRID_SCR3 for the grid, PLANT_DRIFT for ageing. Signals: scr measured, scr_true simulated, probes count, k_pll, k_l, k_c gain factors, L and C part of design, al_r and al_f number of alarms, al_scr measured strength far from the declared one.
 The live data center is a simple model without these estimators: its grid has SCR 10, assumed. Never conclude from that, or from scr 10 in a stability sweep, that the SST's design has a fixed SCR.
 

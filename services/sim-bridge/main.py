@@ -258,9 +258,11 @@ def datacenter_parameters(minutes: float = Query(default=5, gt=0, le=60), sst: i
     _datacenter()
     try:
         columns = {k: history.values(k, minutes, sst) for k in analysis.LIVE}
-        return {"of": f"SST {sst}", **parameters.live(columns, history.values("grid_mw", minutes))}
+        found = parameters.live(columns, history.values("grid_mw", minutes))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+    runs = {case: run for case in CASES if (run := tests.run_of(case)) is not None and run.status == "done"}
+    return {"of": f"SST {sst}", **found, "grid_strength_in_sst_test_cases": parameters.measured_in_tests(runs)}
 
 
 @app.get("/api/datacenter/condition")

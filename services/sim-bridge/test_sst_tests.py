@@ -74,6 +74,17 @@ class EstimatorTest(unittest.TestCase):
         del data["transformers"]
         self.assertEqual(len(parameters.of_test(Run.from_json(data))["parameters"]), 4)
 
+    def test_the_start_value_of_the_grid_strength_is_not_shown_as_measured(self) -> None:
+        run = recorded()
+        n = len(run.cols["t"])
+        run.cols.update(scr=[5.0] * n, scr_true=[10.0] * n, probes=[0] * n)
+        grid = parameters.of_test(run)["parameters"][0]
+        self.assertIsNone(grid["estimate"])
+        self.assertIn("start value 5", grid["note"])
+        self.assertEqual(parameters.measured_in_tests({"SAG_60": run})["cases"], {})
+        run.cols.update(scr=[9.9] * n, probes=[0] * (n - 1) + [1])
+        self.assertEqual(parameters.measured_in_tests({"SAG_60": run})["cases"], {"SAG_60": {"measured": 9.9, "simulated": 10.0, "measurements": 1}})
+
     def test_the_engine_gives_them(self) -> None:
         last = worker("DC_SHORT_FULL", "0.01")[-1]["transformers"]
         self.assertEqual([len(last[k]) for k in ("r", "f", "al_r", "al_f")], [72] * 4)

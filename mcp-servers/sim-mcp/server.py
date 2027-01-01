@@ -472,7 +472,8 @@ def compare_ems_options(aim: str) -> str:
 @mcp.tool()
 def estimate_parameters(case: str = "", minutes: float = 5, sst: int = 1) -> str:
     """Estimate plant parameters from measured values, beside the design. Without case, of one SST (1, 2 or 3) of the live data
-    center: SST loss curve, junction temperature, grid resistance, battery capacity. With case, of an SST
+    center: SST loss curve, junction temperature, grid resistance, battery capacity; and, for how the SCR estimation is doing, every
+    recorded test case in which the SST's controller measured the grid. With case, of an SST
     test: what the SST controller's own online estimators found (grid strength SCR, reactor, link capacitor, resistance and
     resonance of the 72 transformers with their ageing alarms), the gains they set, and losses."""
     path = f"/api/sst-tests/{quote(case, safe='')}/parameters" if case else f"/api/datacenter/parameters?{urlencode({'minutes': minutes, 'sst': sst})}"

@@ -54,9 +54,32 @@ def live(col: Mapping[str, np.ndarray], plant_mw: np.ndarray) -> dict[str, Any]:
     found.append(_entry("battery capacity", energy / (moved / 100) if abs(moved) > 1 else None, datacenter.BATTERY_KWH, "kWh"))
     if abs(moved) <= 1:
         found[-1]["note"] = "the charge moved by less than 1 %"
+    found.append({"parameter": "grid strength (short-circuit ratio)", "estimate": None, "assumed": datacenter.SHORT_CIRCUIT_RATIO,
+                  "note": "The live model has no estimator of it, so there is never a value here, whatever the load does. Its grid is simply assumed."})
     return {"covers_sec": round(len(p) * 0.1, 1), "parameters": found, "how": "least squares on the live values. Only a "
             "verdict of drifted points to wear, a wrong sensor or a changed grid. This is a calculation of the twin. The SST's own "
             "controller measures the grid strength and the ageing of its parts online; that is in the test cases, not in the live model."}
+
+
+def grid_strength(run: Any) -> dict[str, Any]:
+    """The short-circuit ratio that the controller measured in an SST test case. Before its first accepted measurement it
+    works with a declared value, which must not pass for a result."""
+    c, t = run.cols, np.asarray(run.cols["t"])
+    found = {"parameter": "grid strength (short-circuit ratio)", "estimate": None, "simulated": round(_end(c["scr_true"], t), 3),
+             "by": "controller, from current probes", "measurements_completed": int(c["probes"][-1])}
+    if found["measurements_completed"]:
+        return found | {"estimate": round(_end(c["scr"], t), 3)}
+    return found | {"note": f"Not measured in this case: no measurement was completed in its {t[-1]:.2g} s. The controller worked with the declared "
+                            f"start value {_end(c['scr'], t):.3g}, which is not a result."}
+
+
+def measured_in_tests(runs: Mapping[str, Any]) -> dict[str, Any]:
+    """Every recorded case in which the controller completed a measurement of the grid."""
+    found = {case: grid_strength(run) for case, run in runs.items()}
+    return {"what": "SCR measured by the SST's controller at the end of these recorded 50 Hz test cases, beside the simulated grid",
+            "cases": {case: {"measured": g["estimate"], "simulated": g["simulated"], "measurements": g["measurements_completed"]}
+                      for case, g in found.items() if g["estimate"] is not None},
+            "other_cases": "no completed measurement; most are too short or disturbed"}
 
 
 def _end(values: Sequence[float], t: np.ndarray) -> float:
@@ -89,8 +112,7 @@ def of_test(run: Any) -> dict[str, Any]:
     """Of an SST test case: what the controller's own estimators found, and losses fitted to the record."""
     c, t = run.cols, np.asarray(run.cols["t"])
     found = [
-        {"parameter": "grid strength (short-circuit ratio)", "estimate": round(_end(c["scr"], t), 3),
-         "simulated": round(_end(c["scr_true"], t), 3), "by": "controller, from current probes"},
+        grid_strength(run),
         {"parameter": "reactor inductance with the grid's share, part of design", "estimate": round(_end(c["L"], t), 3), "by": "controller"},
         {"parameter": "link capacitance, part of design", "estimate": round(_end(c["C"], t), 3), "by": "controller, disturbed by load steps"},
         *_transformers(run.transformers),
@@ -101,12 +123,10 @@ def of_test(run: Any) -> dict[str, Any]:
     p, loss, vbus = (np.asarray(c[k]) for k in ("Pdc", "loss", "vbus"))
     for i in range(20, len(t)):
         steady[i] = quiet[i] and np.ptp(p[i - 20 : i + 1]) < 0.15 * max(1.0, p[i])
-    probes = int(c["probes"][-1])
     if steady.sum() > 60 and np.ptp(p[steady]) > 1.0:
         curve = _fit([p[steady], p[steady] ** 2], loss[steady])
         if curve is not None:
             found.append({"parameter": "SST losses", "estimate": f"{curve[0]:.3g} kW/MW x P + {curve[1]:.3g} kW/MW2 x P^2", "by": "fit to the record"})
     gains = {name: round(_end(c[k], t), 3) for k, name in (("k_pll", "PLL bandwidth"), ("k_l", "current loop"), ("k_c", "energy loop"))
              if k in c}
-    return {"parameters": found, "probes_sent": probes, "gain_factors_in_use": gains, "note": "1.0 means as designed. Without probes the grid strength is the "
-            "start value of the estimator, not a measurement." if probes == 0 else "1.0 means as designed."}
+    return {"parameters": found, "gain_factors_in_use": gains, "note": "1.0 means as designed."}
