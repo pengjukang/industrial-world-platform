@@ -211,18 +211,26 @@ def _window(cols: Mapping[str, Sequence[float]], t_from: float, t_to: float | No
     return window
 
 
+def _known(run: Any, keys: Sequence[str]) -> list[str]:
+    """The recorded names of the signals; capitals may differ where that leaves no doubt."""
+    found, unknown = [], []
+    for key in keys:
+        alike = [key] if key in run.cols else [k for k in run.cols if k.lower() == key.lower()]
+        (found if len(alike) == 1 else unknown).append(alike[0] if len(alike) == 1 else key)
+    if unknown:
+        raise ValueError(f"Unknown signal {', '.join(unknown)}. Signals: {', '.join(sorted(run.cols))}")
+    return found
+
+
 def part_of(run: Any, key: str, t_from: float, t_to: float | None) -> tuple[np.ndarray, float]:
-    if key not in run.cols:
-        raise ValueError(f"Unknown signal {key}. Signals: {', '.join(sorted(run.cols))}")
+    key = _known(run, [key])[0]
     window = _window(run.cols, t_from, t_to)
     return np.asarray(run.cols[key])[window], float(run.cols["t"][window][0])
 
 
 def analyze_test(run: Any, modes: Mapping[str, str], keys: Sequence[str], t_from: float, t_to: float | None) -> dict[str, Any]:
     """Extremes with their times, and every switching, trip and change of mode in order."""
-    unknown = [k for k in keys if k not in run.cols]
-    if unknown:
-        raise ValueError(f"Unknown signal {', '.join(unknown)}. Signals: {', '.join(sorted(run.cols))}")
+    keys = _known(run, keys)
     window = _window(run.cols, t_from, t_to)
     t = np.asarray(run.cols["t"])[window]
     signals = {}

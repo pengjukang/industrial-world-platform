@@ -209,6 +209,8 @@ def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None) 
     """Inject an entry strip gauge disturbance (mm). With equipment_id, also raise a fault
     alarm on that equipment, which stays on until clear_faults or reset_simulation.
 
+    It acts on the live plant. To show or explain a fault use run_sst_tests instead.
+
     In the AI data center only equipment_id counts: a breaker (see set_microgrid_controls) trips and
     stays open until the fault is cleared and it is closed again; grid_line loses the 35 kV supply;
     cdu_1_a to cdu_4_b stops that coolant pump, and its 8 racks slow down at 60 C and switch off at 66 C."""
@@ -478,7 +480,8 @@ def select_sim_world(world_id: str) -> str:
 
 @mcp.tool()
 def reset_simulation() -> str:
-    """Reset the live industrial simulation to nominal defaults and clear faults."""
+    """Reset the live plant to its defaults and clear faults: its history is lost for everyone. Only when the
+    person asks for a reset. Never needed before an SST test case."""
     return _req("POST", "/api/reset")
 
 

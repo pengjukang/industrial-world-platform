@@ -83,7 +83,7 @@ export const specialistTool: Anthropic.Beta.BetaTool = {
 }
 
 /** What the coordinator keeps of the microgrid tools; the others would fill a small model's memory. */
-const SHARED = new Set(['get_sim_state', 'list_sst_tests'])
+const SHARED = new Set(['get_sim_state', 'list_sst_tests', 'run_sst_tests', 'wait_for_sst_tests'])
 const OWNED = new Set(Object.values(SPECIALISTS).flatMap((s) => s.tools).filter((t) => !SHARED.has(t)))
 
 export const coordinatorTools = (all: Anthropic.Beta.BetaTool[]) => [
