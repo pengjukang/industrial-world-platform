@@ -7,7 +7,7 @@ import { looksStraightDown, planView } from './planView.ts'
 const FOV = 42
 const INSETS = { left: 312, right: 0, top: 112, bottom: 156 }
 
-for (const id of ['es_hsm_v31', 'hsm_hot_strip_mill', 'tcm5_plant']) {
+for (const id of ['es_hsm_v31', 'hsm_hot_strip_mill', 'tcm5_plant', 'ai_datacenter']) {
   const world: WorldDocument = JSON.parse(
     readFileSync(new URL(`../../../../worlds/${id}.world.json`, import.meta.url), 'utf8')
   )

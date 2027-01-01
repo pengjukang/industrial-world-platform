@@ -1,0 +1,151 @@
+import { Activity, PlugZap } from 'lucide-react'
+import { canOperate } from '../live/access'
+import type { DatacenterState, TelemetryFrame } from '../types/telemetry'
+
+interface DatacenterCardProps {
+  telemetry: TelemetryFrame
+  state: DatacenterState
+  /** Left out where nothing may be changed, as on a phone. */
+  setControls?: (patch: Partial<TelemetryFrame['controls']>) => void
+  send?: (msg: unknown) => void
+}
+
+const BREAKER_NAMES: [id: string, name: string][] = [
+  ['hv_incoming', '35 kV incoming'],
+  ['hv_sst', '35 kV SST'],
+  ['dc_feeder_1', 'Row 1'],
+  ['dc_feeder_2', 'Row 2'],
+  ['dc_feeder_3', 'Row 3'],
+  ['dc_feeder_4', 'Row 4'],
+  ['dc_battery', 'Battery'],
+]
+const BATTERY_SETTINGS = [-2.5, -1, 0, 1, 2.5]
+const LOAD_SETTINGS = [100, 75, 50, 25, 0]
+
+const batteryText = (mw: number) =>
+  Math.abs(mw) < 0.02 ? 'Standing by' : `${mw > 0 ? 'Gives' : 'Takes'} ${Math.abs(mw).toFixed(2)} MW`
+
+export function DatacenterCard({ telemetry, state, setControls, send }: DatacenterCardProps) {
+  const { controls, faults, alarms } = telemetry
+  const supply =
+    state.restart_sec !== null
+      ? `SST restarts in ${state.restart_sec.toFixed(0)} s`
+      : { grid: 'Grid through the SST', battery: 'Battery only', off: 'None' }[state.state]
+  const values: [name: string, value: string][] = [
+    ['800 V Supply', supply],
+    ['Load Served', `${state.served_pct} %`],
+    ['Grid Power', `${state.grid_mw.toFixed(2)} MW`],
+    ['Grid Voltage', state.grid_hz === null ? 'lost' : `${state.grid_kv.toFixed(1)} kV, ${state.grid_hz.toFixed(0)} Hz`],
+    ['Racks', `${state.racks_mw.toFixed(2)} MW`],
+    ['SST Losses', `${state.loss_kw.toFixed(0)} kW`],
+    ['800 V Bus', `${state.bus_v.toFixed(0)} V`],
+    ['Bus, Last 0.1 s', `${state.bus_min_v.toFixed(0)}–${state.bus_max_v.toFixed(0)} V`],
+    ['Module Links', `${state.link_v.toFixed(0)} V`],
+    ['Hottest Junction', `${state.junction_c.toFixed(0)} °C`],
+    ['Battery', batteryText(state.battery_mw)],
+    ['Battery Charge', `${state.soc_pct.toFixed(1)} %${state.battery_min === null ? '' : `, ${state.battery_min.toFixed(0)} min`}`],
+  ]
+  return (
+    <section className="card">
+      <div className="card-title">
+        <Activity size={14} className="ok" />
+        <span>Live Power Flow (simulation)</span>
+      </div>
+      <div className="kv-grid" style={{ marginBottom: 8 }}>
+        {values.map(([name, value]) => (
+          <div key={name}>
+            <span>{name}</span>
+            <strong>{value}</strong>
+          </div>
+        ))}
+      </div>
+      {canOperate && setControls && send && (
+        <>
+          <div className="chip-grid">
+            <button
+              type="button"
+              className={`chip ${controls.load_profile === 'training' ? 'active' : ''}`}
+              aria-pressed={controls.load_profile === 'training'}
+              onClick={() => setControls({ load_profile: controls.load_profile === 'training' ? 'steady' : 'training' })}
+              title="AI training: every 2 s all racks drop to 40 % for a moment. Off: constant power"
+            >
+              Training swings: {controls.load_profile === 'training' ? 'ON' : 'OFF'}
+            </button>
+            <select
+              className="chip"
+              aria-label="Rack load"
+              value={controls.rack_load_pct}
+              onChange={(e) => setControls({ rack_load_pct: Number(e.target.value) })}
+            >
+              {[...new Set([controls.rack_load_pct ?? 100, ...LOAD_SETTINGS])]
+                .sort((a, b) => b - a)
+                .map((pct) => (
+                  <option key={pct} value={pct}>
+                    Racks {pct} %
+                  </option>
+                ))}
+            </select>
+            <select
+              className="chip"
+              aria-label="Battery power"
+              value={controls.battery_mw}
+              onChange={(e) => setControls({ battery_mw: Number(e.target.value) })}
+            >
+              {[...new Set([controls.battery_mw ?? 0, ...BATTERY_SETTINGS])]
+                .sort((a, b) => a - b)
+                .map((mw) => (
+                  <option key={mw} value={mw}>
+                    Battery: {mw === 0 ? 'stand by' : `${mw > 0 ? 'discharge' : 'charge'} ${Math.abs(mw)} MW`}
+                  </option>
+                ))}
+            </select>
+            {faults.includes('grid_line') || (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => send({ type: 'disturbance', delta_mm: 0, equipment_id: 'grid_line' })}
+                title="The 35 kV supply fails until you clear the faults"
+              >
+                <PlugZap size={11} style={{ marginRight: 3 }} />
+                Lose the grid
+              </button>
+            )}
+            {faults.length > 0 && (
+              <button type="button" className="chip" onClick={() => send({ type: 'clear_faults' })}>
+                Clear faults
+              </button>
+            )}
+          </div>
+          <p className="muted" style={{ margin: '8px 0 4px' }}>
+            Breakers: click to open or close
+          </p>
+          <div className="chip-grid">
+            {BREAKER_NAMES.map(([id, name]) => {
+              const closed = controls.breakers?.[id] ?? true
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`chip ${closed ? 'active' : ''}`}
+                  aria-pressed={closed}
+                  onClick={() => setControls({ breakers: { [id]: !closed } })}
+                >
+                  {name}: {closed ? 'closed' : faults.includes(id) ? 'tripped' : 'open'}
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {alarms.length > 0 && (
+        <ul className="issue-list" style={{ marginTop: 8 }}>
+          {alarms.map((a) => (
+            <li key={`${a.equipmentId}:${a.message}`} className={a.severity === 'alarm' ? 'error' : 'warning'}>
+              <strong>{a.severity.toUpperCase()}</strong>: {a.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}

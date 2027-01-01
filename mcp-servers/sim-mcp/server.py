@@ -119,12 +119,21 @@ def set_sim_controls(
     agc_enabled: bool | None = None,
     furnace_setpoint_c: float | None = None,
     sim_speed: int | None = None,
+    load_profile: str | None = None,
+    rack_load_pct: float | None = None,
+    battery_mw: float | None = None,
+    breakers: dict[str, bool] | None = None,
 ) -> str:
     """Update live plant simulation setpoints and run/pause state.
 
     The hot strip mill runs its HMI's own models and accepts running, agc_enabled and
     sim_speed (1, 2, 5, 10, 20, 60, 100 or 200 simulated seconds per second). Its product
-    and furnace setpoints are changed in the HMI. The other fields are for the TCM-5 plant."""
+    and furnace setpoints are changed in the HMI.
+
+    The AI data center accepts running, load_profile ("training" swings the racks' power,
+    "steady" holds it), rack_load_pct (0-100), battery_mw (-2.5 charging to 2.5 discharging) and
+    breakers, e.g. {"dc_feeder_1": false} to open one: hv_incoming, hv_sst, dc_feeder_1 to
+    dc_feeder_4, dc_battery. The remaining fields are for the TCM-5 plant."""
     patch = {
         k: v
         for k, v in {
@@ -134,6 +143,10 @@ def set_sim_controls(
             "agc_enabled": agc_enabled,
             "furnace_setpoint_c": furnace_setpoint_c,
             "sim_speed": sim_speed,
+            "load_profile": load_profile,
+            "rack_load_pct": rack_load_pct,
+            "battery_mw": battery_mw,
+            "breakers": breakers,
         }.items()
         if v is not None
     }
@@ -143,7 +156,10 @@ def set_sim_controls(
 @mcp.tool()
 def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None) -> str:
     """Inject an entry strip gauge disturbance (mm). With equipment_id, also raise a fault
-    alarm on that equipment, which stays on until clear_faults or reset_simulation."""
+    alarm on that equipment, which stays on until clear_faults or reset_simulation.
+
+    In the AI data center only equipment_id counts: a breaker (see set_sim_controls) trips and
+    stays open until the fault is cleared and it is closed again; grid_line loses the 35 kV supply."""
     return _req(
         "POST",
         "/api/disturbance",
@@ -159,7 +175,7 @@ def clear_faults() -> str:
 
 @mcp.tool()
 def select_sim_world(world_id: str) -> str:
-    """Run the simulation that matches a world, e.g. tcm5_plant or es_hsm_v31."""
+    """Run the simulation that matches a world, e.g. tcm5_plant, es_hsm_v31 or ai_datacenter."""
     return _req("POST", f"/api/world/{quote(world_id, safe='')}")
 
 

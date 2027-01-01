@@ -2,6 +2,7 @@ import { Activity, Zap } from 'lucide-react'
 import { canOperate } from '../live/access'
 import { useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
 import type { TelemetryFrame } from '../types/telemetry'
+import { DatacenterCard } from './DatacenterCard'
 
 type TelemetryCardProps =
   | {
@@ -32,6 +33,10 @@ export function TelemetryCard(props: TelemetryCardProps) {
         <p className="muted">{waiting}</p>
       </section>
     ) : null
+  }
+  if (telemetry.datacenter) {
+    const operate = props.readOnly ? {} : { setControls: props.setControls, send: props.send }
+    return <DatacenterCard telemetry={telemetry} state={telemetry.datacenter} {...operate} />
   }
   const { summary, controls, alarms, faults, process, signals } = telemetry
   const missing = Object.entries(signals?.missing ?? {})

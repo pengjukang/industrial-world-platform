@@ -222,6 +222,18 @@ Temperatures between the stands and cooling banks, the slabs in the furnace, coi
 
 The TCM-5 plant still uses demo formulas (`services/sim-bridge/adapter.py`).
 
+## AI Data Center Power System
+
+The world `ai_datacenter` shows the power path of an AI data center: a 35 kV yard and switchgear, a 9.72 MW solid-state transformer (SST, 3 phases of 24 modules), 800 V DC switchgear, a 2.5 MW battery (417 kWh), 64 racks in 4 rows and 8 coolant distribution units (CDUs). Choose it in the world menu. The simulation then switches for everyone who is connected; the mill keeps running in the background.
+
+- **Live power flow:** marks run along every cable while power flows, and turn round when the battery charges. The side panel, the bar below and the phone show power, voltages, losses, battery charge and coolant temperatures. The lights of the racks follow their power.
+- **Things to try:** training swings on or off, rack load, battery charging or discharging, opening any of the 7 breakers, and *Lose the grid*. The battery then carries the 800 V bus and the racks are cut back to what it can supply, for about 4 minutes. Once the grid is back, the SST restarts in 5 s.
+- **The model** (`services/sim-bridge/datacenter.py`) is a simple one, made to run live. Its losses, junction temperature, bus voltage swings and load shedding were fitted to the switched C model of the SST in PINN_SST_ISOP_improved (commit `8992de7`); `test_datacenter.py` compares it with that model's results at a grid short-circuit ratio of 10.
+- **Assumed, not from a real site:** the layout and all sizes, 130 kW per rack, 0.5 MW for cooling and controls, the shape of the training swings, the grid strength, the coolant flow (1000 L/min per CDU) and temperatures, the 5 s restart, and the alarm limits.
+- **Not modelled yet:** differences between the modules of a phase, the temperature of the SST's transformers, CDU pump failures, and the battery smoothing the training swings.
+
+Agents use the same tools as for the mill: `set_sim_controls` and `inject_disturbance` list what the data center accepts.
+
 The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true.
 
 ## Connecting AI Agents (MCP)

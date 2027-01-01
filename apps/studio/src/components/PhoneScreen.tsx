@@ -1,8 +1,9 @@
 import { useEffect, type ReactNode } from 'react'
 import { AlertTriangle, Box, ChartLine, Eye, EyeOff, Gauge, X } from 'lucide-react'
 import type { CameraBookmark, EquipmentNode, WorldDocument } from '@forgeworld/schema'
+import { liveValues } from '../live/liveValues'
 import { useIsTwin, useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
-import type { StudioViewMode } from '../scene/viewColors'
+import { VIEW_NAMES, type StudioViewMode } from '../scene/viewColors'
 import { CoilQuality } from './CoilQuality'
 import { ScadaTelemetryBar } from './ScadaTelemetryBar'
 import { TelemetryCard } from './TelemetryCard'
@@ -40,14 +41,7 @@ function Status({ connected }: { connected: boolean }) {
 /** What one machine measures now. */
 function Machine({ machine, onClose }: { machine: EquipmentNode; onClose: () => void }) {
   const live = useTelemetry((f) => f?.equipment[machine.id])
-  const values = [
-    live?.temp_c !== undefined && `${live.temp_c.toFixed(0)} °C`,
-    live?.force_kn !== undefined && `${(live.force_kn / 1000).toFixed(1)} MN`,
-    live?.exit_gauge_mm !== undefined && `${live.exit_gauge_mm.toFixed(2)} mm`,
-    live?.speed_ms !== undefined && `${live.speed_ms.toFixed(1)} m/s`,
-    live?.tension_mpa !== undefined && `${live.tension_mpa.toFixed(0)} MPa`,
-    live?.power_kw !== undefined && `${(live.power_kw / 1000).toFixed(2)} MW`,
-  ].filter(Boolean)
+  const values = liveValues(live)
   return (
     <div className="phone-machine">
       <div>
@@ -134,7 +128,7 @@ export function PhoneScreen(props: PhoneScreenProps) {
           <div className="phone-row" role="group" aria-label="View">
             {viewModes.map((mode) => (
               <button key={mode} type="button" className={`chip ${viewMode === mode ? 'active' : ''}`} onClick={() => onViewMode(mode)}>
-                {mode[0].toUpperCase() + mode.slice(1)}
+                {VIEW_NAMES[mode]}
               </button>
             ))}
             <button type="button" className={`chip ${showLabels ? 'active' : ''}`} aria-pressed={showLabels} onClick={() => onLabels(!showLabels)}>

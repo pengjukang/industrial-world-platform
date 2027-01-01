@@ -1,5 +1,6 @@
 import { Activity, Flame, Gauge } from 'lucide-react'
 import { useTelemetry, useTelemetryHistory } from '../live/telemetryStore'
+import { DatacenterBar } from './DatacenterBar'
 import { MillStatus } from './MillStatus'
 
 interface ScadaTelemetryBarProps {
@@ -17,6 +18,16 @@ export function ScadaTelemetryBar({
   const telemetry = useTelemetry((f) => f)
   const history = useTelemetryHistory()
   if (!telemetry) return null
+  if (telemetry.datacenter) {
+    return (
+      <DatacenterBar
+        telemetry={telemetry}
+        state={telemetry.datacenter}
+        selectedId={selectedId}
+        onSelectEquipment={onSelectEquipment}
+      />
+    )
+  }
 
   const isHsm = Boolean(telemetry.equipment['hsm_f1'])
   const standIds = isHsm ? HSM_STAND_IDS : TCM_STAND_IDS

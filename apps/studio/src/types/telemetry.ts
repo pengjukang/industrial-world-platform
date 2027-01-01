@@ -7,6 +7,15 @@ export interface EquipmentTelemetry {
   tension_mpa?: number
   temp_c?: number
   power_kw?: number
+  /** Electrical equipment. The power of a battery is positive while it discharges. */
+  voltage_v?: number
+  current_a?: number
+  /** Whether a breaker is closed. */
+  closed?: boolean
+  soc_pct?: number
+  /** Coolant distribution units; temp_c is the returning coolant. */
+  flow_lpm?: number
+  supply_c?: number
 }
 
 export interface TelemetryAlarm {
@@ -100,6 +109,33 @@ interface DescalingBar {
   temp_c: number | null
 }
 
+/** The power flow of the AI data center. Powers of the battery are positive while it discharges. */
+export interface DatacenterState {
+  /** What supplies the 800 V bus. */
+  state: 'grid' | 'battery' | 'off'
+  /** Seconds until the SST takes over again, while it restarts. */
+  restart_sec: number | null
+  grid_mw: number
+  sst_mw: number
+  battery_mw: number
+  load_mw: number
+  racks_mw: number
+  loss_kw: number
+  grid_kv: number
+  grid_hz: number | null
+  bus_v: number
+  /** Lowest and highest bus voltage since the last frame. */
+  bus_min_v: number
+  bus_max_v: number
+  link_v: number
+  junction_c: number
+  soc_pct: number
+  /** Minutes until the battery reaches its reserve, while it discharges. */
+  battery_min: number | null
+  served_pct: number
+  modules: number
+}
+
 export type LiveSource = 'simulation' | 'plant'
 
 export interface TelemetryFrame {
@@ -116,6 +152,11 @@ export interface TelemetryFrame {
     furnace_setpoint_c?: number
     /** Simulated seconds per real second (hot strip mill only). */
     sim_speed?: number
+    /** AI data center only. */
+    load_profile?: 'training' | 'steady'
+    rack_load_pct?: number
+    battery_mw?: number
+    breakers?: Record<string, boolean>
   }
   /** A value is null while nothing is being measured, for example with no strip in the mill. */
   summary: {
@@ -134,6 +175,7 @@ export interface TelemetryFrame {
   /** Changes when a coil joins the quality history. */
   latest_coil?: string | null
   process?: MillProcess
+  datacenter?: DatacenterState
   /** Only for the hot strip mill, which can show either. */
   live_source?: LiveSource
   /** The plant's signals come from the simulated PLC for trying out, not from a real mill. */

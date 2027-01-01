@@ -4,6 +4,8 @@ import { Html, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import type { EquipmentNode } from '@forgeworld/schema'
 import { telemetryStore, useTelemetry } from '../live/telemetryStore'
+import { labelValue } from '../live/liveValues'
+import { POWER_ARCHETYPES, PowerEquipment3D } from './PowerEquipment3D'
 import { SCREEN_ONLY } from './plantExport'
 import { viewColor, type ColoredView, type StudioViewMode } from './viewColors'
 
@@ -557,7 +559,7 @@ function HeatShell({ node, viewMode }: { node: EquipmentNode; viewMode: ColoredV
   const color = useTelemetry((f) => {
     const live = f?.equipment[node.id]
     const value = viewMode === 'thermal' ? live?.temp_c : live?.tension_mpa
-    return value === undefined ? null : viewColor(viewMode, value, telemetryStore.isTwin())
+    return value === undefined ? null : viewColor(viewMode, value, telemetryStore.plantKind())
   })
   if (!color) return null
   const [w, h, d] = node.dimensions
@@ -586,10 +588,8 @@ function EquipmentLabel({
   alarmActive: boolean
 }) {
   const reading = useTelemetry((f) => {
-    const live = f?.equipment[node.id]
-    if (live?.force_kn) return ` • ${(live.force_kn / 1000).toFixed(1)} MN`
-    if (live?.temp_c) return ` • ${live.temp_c.toFixed(0)}°C`
-    return ''
+    const value = labelValue(f?.equipment[node.id])
+    return value ? ` • ${value}` : ''
   })
   const [, name, note] = node.name.match(/^(.+?)(\s*\(.*\))?$/) ?? [null, node.name]
   return (
@@ -628,7 +628,11 @@ export const EquipmentMesh3D = memo(function EquipmentMesh3D({
   const warnActive = status === 'warning'
   const beaconColor = alarmActive ? '#ef4444' : warnActive ? '#f59e0b' : '#22c55e'
 
-  const procedural = (
+  // 64 racks would bury the view in labels and lights; each rack shows its own state.
+  const isRack = node.archetype === 'server_rack'
+  const procedural = POWER_ARCHETYPES.has(node.archetype) ? (
+    <PowerEquipment3D node={node} selected={selected} />
+  ) : (
     <ProceduralArchetype node={node} selected={selected} running={running} />
   )
 
@@ -666,7 +670,7 @@ export const EquipmentMesh3D = memo(function EquipmentMesh3D({
       )}
 
       {/* Live Telemetry Status Beacon */}
-      {status && (
+      {status && !isRack && (
         <mesh position={[0, h + 0.25, 0]} userData={SCREEN_ONLY}>
           <sphereGeometry args={[0.14, 14, 14]} />
           <meshStandardMaterial
@@ -677,7 +681,7 @@ export const EquipmentMesh3D = memo(function EquipmentMesh3D({
         </mesh>
       )}
 
-      {showLabels && (
+      {showLabels && (!isRack || selected || alarmActive) && (
         <EquipmentLabel node={node} selected={selected} alarmActive={alarmActive} />
       )}
     </group>

@@ -19,6 +19,16 @@ export const EquipmentArchetypeSchema = z.enum([
   'pipe_rack',
   'agv',
   'control_pulpit',
+  // 35 kV substation and data center
+  'line_gantry',
+  'surge_arrester',
+  'disconnector',
+  'instrument_transformer',
+  'switchgear_panel',
+  'sst_phase',
+  'battery_container',
+  'server_rack',
+  'cdu',
   'generic_machine',
 ])
 export type EquipmentArchetype = z.infer<typeof EquipmentArchetypeSchema>
@@ -113,6 +123,8 @@ export const FlowEdgeSchema = z.object({
   }),
   width: z.number().positive().default(1.4),
   color: z.string().default('#cbd5e1'),
+  /** Corners in world coordinates, for a cable or pipe that does not run straight from port to port. */
+  path: z.array(Vec3Schema).optional(),
   telemetryTag: z.string().optional(),
 })
 export type FlowEdge = z.infer<typeof FlowEdgeSchema>
@@ -193,5 +205,14 @@ export const ARCHETYPE_DEFAULT_DIMENSIONS: Record<EquipmentArchetype, Vec3> = {
   pipe_rack: [10.0, 5.2, 1.8],
   agv: [2.8, 1.6, 1.8],
   control_pulpit: [5.4, 5.2, 3.4],
+  line_gantry: [1.2, 9.0, 8.0],
+  surge_arrester: [1.0, 4.2, 5.0],
+  disconnector: [2.6, 4.2, 5.0],
+  instrument_transformer: [1.0, 4.2, 5.0],
+  switchgear_panel: [1.0, 2.4, 1.4],
+  sst_phase: [6.4, 3.8, 1.6],
+  battery_container: [6.06, 2.9, 2.44],
+  server_rack: [0.6, 2.3, 1.2],
+  cdu: [0.8, 2.3, 1.2],
   generic_machine: [2.4, 2.6, 2.2],
 }

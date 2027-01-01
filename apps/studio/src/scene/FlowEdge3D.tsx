@@ -121,11 +121,11 @@ export const FlowEdge3D = memo(function FlowEdge3D({
   let emissiveIntensity = 0
 
   if (viewMode === 'thermal' && tempC !== undefined) {
-    color = viewColor('thermal', tempC, isTwin)
+    color = viewColor('thermal', tempC, telemetryStore.plantKind())
     emissive = color
     emissiveIntensity = 0.85
   } else if (viewMode === 'tension' && tensionMpa !== undefined) {
-    color = viewColor('tension', tensionMpa, isTwin)
+    color = viewColor('tension', tensionMpa, telemetryStore.plantKind())
     emissive = color
     emissiveIntensity = 0.85
   } else if (flow.kind === 'strip' && (tempC ?? 0) > 650) {

@@ -20,6 +20,7 @@ import { BuildingBay3D } from './BuildingBay3D'
 import { EquipmentMesh3D } from './EquipmentMesh3D'
 import { FloorDrawing3D, FloorPicker } from './FloorDrawing3D'
 import { FlowEdge3D } from './FlowEdge3D'
+import { RoutedFlow3D } from './RoutedFlow3D'
 import type { StudioViewMode } from './viewColors'
 import { useIsTwin } from '../live/telemetryStore'
 import { LabelLayout } from './LabelLayout'
@@ -262,7 +263,9 @@ export const WorldScene = memo(function WorldScene({
         ))}
 
         {/* Flow Edges */}
-        {world.flows.map((flow) => (
+        {world.flows.map((flow) => flow.path ? (
+          <RoutedFlow3D key={flow.id} flow={flow} equipById={equipById} running={running} />
+        ) : (
           <FlowEdge3D
             key={flow.id}
             flow={flow}

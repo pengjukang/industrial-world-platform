@@ -1,6 +1,6 @@
 # ForgeWorld
 
-3D twin of a hot strip mill, driven by the mill HMI's own process models. The README describes the parts and how data flows.
+3D twin of a hot strip mill, driven by the mill HMI's own process models, and of an AI data center's power system. The README describes the parts and how data flows.
 
 ## Commands
 
@@ -12,6 +12,7 @@
 ## Rules
 
 - `es_hsm_v31` is the main world. `tcm5_plant` runs on demo formulas.
+- `ai_datacenter` runs on `services/sim-bridge/datacenter.py`, a simple model fitted to the C model in the user's PINN_SST_ISOP_improved project. Never edit that project from here. Keep the reference values in `test_datacenter.py` as they came from the C model, and say which numbers are assumed (the README lists them) when presenting results. Its machines are found by id too (`rack_1_01`, `cdu_1_a`, `dc_feeder_1`, ...).
 - Someone may be editing the open world in the Studio. Change worlds with the `forgeworld-world` tools, which merge with their edits; do not edit the open world's file by hand.
 - The twin finds machines by id (`hsm_f1`–`hsm_f7`, `hsm_rougher_rm`, `hsm_coiler_1`, ... in `services/sim-bridge/twin.py`). Renaming or removing one breaks its live data.
 - Lengths are metres, rotations are radians, y is up. The mill runs along +x, and its strip is 1.82 m above the floor.

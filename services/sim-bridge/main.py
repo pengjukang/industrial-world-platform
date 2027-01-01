@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from adapter import SimulationAdapter, Tcm5PlantAdapter
 from coils import CoilHistory
+from datacenter import AiDatacenter
 from mill_state import MillState
 from plant import PlantAdapter, plant_coils
 from plant_client import PlantConfigError
@@ -32,7 +33,7 @@ logger = logging.getLogger("uvicorn.error")
 
 # The hub also opens the TCM-5 world by default, so start on its simulation.
 # FORGEWORLD_START_WORLD changes the first world of both.
-ADAPTERS = {cls.name: cls for cls in (Tcm5PlantAdapter, HsmTwin)}
+ADAPTERS = {cls.name: cls for cls in (Tcm5PlantAdapter, HsmTwin, AiDatacenter)}
 sim: SimulationAdapter = Tcm5PlantAdapter()
 # One for the whole run, because the HMI copies connect to it.
 DATA_DIR = Path(__file__).parent / "data"
@@ -154,6 +155,11 @@ class ControlsPatch(BaseModel):
     target_exit_gauge_mm: float | None = Field(default=None, gt=0, le=50)
     agc_enabled: bool | None = None
     furnace_setpoint_c: float | None = Field(default=None, ge=0, le=2000)
+    # AI data center
+    load_profile: Literal["training", "steady"] | None = None
+    rack_load_pct: float | None = Field(default=None, ge=0, le=100)
+    battery_mw: float | None = Field(default=None, ge=-2.5, le=2.5)  # discharging is positive
+    breakers: dict[str, bool] | None = None  # True is closed
 
 
 class DisturbanceRequest(BaseModel):

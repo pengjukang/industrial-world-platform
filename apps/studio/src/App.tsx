@@ -38,7 +38,7 @@ import {
 } from '@forgeworld/schema'
 import { WorldScene, type GizmoMode } from './scene/WorldScene'
 import { PLANT, plantToGlb } from './scene/plantExport'
-import type { StudioViewMode } from './scene/viewColors'
+import { VIEW_NAMES, type StudioViewMode } from './scene/viewColors'
 import { ViewLegend } from './components/ViewLegend'
 import { MODEL_FILES, ModelImport, type ImportedModel } from './components/ModelImport'
 import { FloorDrawingCard, type PickFloor } from './components/FloorDrawingCard'
@@ -49,7 +49,8 @@ import { TelemetryCard } from './components/TelemetryCard'
 import { PhoneScreen, type PhoneTab } from './components/PhoneScreen'
 import { PhoneCamera } from './scene/PhoneCamera'
 import { HMI_URL, useSimulation } from './live/useSimulation'
-import { useIsTwin, useLiveSource, useWaitingMessage } from './live/telemetryStore'
+import { liveValues } from './live/liveValues'
+import { useIsTwin, useLiveSource, usePlantKind, useTelemetry, useWaitingMessage } from './live/telemetryStore'
 import { usePhone } from './live/usePhone'
 import { useWorld } from './live/useWorld'
 import { canOperate, visitor } from './live/access'
@@ -68,19 +69,34 @@ const SPAWN_ARCHETYPES: { type: EquipmentArchetype; label: string }[] = [
   { type: 'laminar_cooling', label: 'Laminar Cooling' },
   { type: 'conveyor', label: 'Conveyor' },
   { type: 'tank', label: 'Process Tank' },
-  { type: 'cabinet', label: 'SST / Switchgear' },
+  { type: 'cabinet', label: 'Cabinet' },
   { type: 'robot_cell', label: 'Robot Cell' },
   { type: 'pipe_rack', label: 'Pipe/Cable Rack' },
   { type: 'agv', label: 'Coil AGV' },
   { type: 'control_pulpit', label: 'Control Pulpit' },
+  { type: 'line_gantry', label: 'Line Gantry' },
+  { type: 'surge_arrester', label: 'Surge Arresters' },
+  { type: 'disconnector', label: 'Disconnector' },
+  { type: 'instrument_transformer', label: 'CT/VT' },
+  { type: 'switchgear_panel', label: 'Switchgear Panel' },
+  { type: 'sst_phase', label: 'SST Phase' },
+  { type: 'battery_container', label: 'Battery Container' },
+  { type: 'server_rack', label: 'Server Rack' },
+  { type: 'cdu', label: 'CDU' },
 ]
 
 const BRIGHTNESS_KEY = 'forgeworld.brightness'
 
+/** What the selected machine measures now. */
+function LiveValues({ id }: { id: string }) {
+  const text = useTelemetry((f) => liveValues(f?.equipment[id]).join(' • '))
+  return text ? <p style={{ margin: '8px 0 0' }}>{text}</p> : null
+}
+
 export default function App() {
   const phone = usePhone()
   const [phoneTab, setPhoneTab] = useState<PhoneTab>('view')
-  const [viewMode, setViewMode] = useState<StudioViewMode>('metallic')
+  const [chosenView, setViewMode] = useState<StudioViewMode>('metallic')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>(canOperate ? 'translate' : 'off')
   const [activeCamera, setActiveCamera] = useState<CameraBookmark | null>(null)
@@ -95,6 +111,9 @@ export default function App() {
   // Once opened it stays mounted while hidden, so the chat is not lost.
   const [agentUsed, setAgentUsed] = useState(false)
   const isTwin = useIsTwin()
+  // A data center has no strip and so no tension to show.
+  const viewModes = usePlantKind() === 'datacenter' ? VIEW_MODES.filter((m) => m !== 'tension') : VIEW_MODES
+  const viewMode = viewModes.includes(chosenView) ? chosenView : 'metallic'
   const liveSource = useLiveSource()
   const isPlant = liveSource === 'plant'
   const plantSilent = useWaitingMessage() !== null && isPlant
@@ -412,7 +431,7 @@ export default function App() {
           onSelect={setSelectedId}
           activeCamera={activeCamera}
           onCamera={setActiveCamera}
-          viewModes={VIEW_MODES}
+          viewModes={viewModes}
           viewMode={viewMode}
           onViewMode={setViewMode}
           showLabels={showLabels}
@@ -581,14 +600,14 @@ export default function App() {
               <Bot size={14} /> Agent
             </button>}
             <div className="segmented" role="group" aria-label="3D overlay mode">
-              {VIEW_MODES.map((m) => (
+              {viewModes.map((m) => (
                 <button
                   key={m}
                   type="button"
                   className={`seg-btn ${viewMode === m ? 'active' : ''}`}
                   onClick={() => setViewMode(m)}
                 >
-                  {m === 'metallic' ? 'Metallic' : m === 'thermal' ? 'Thermal' : 'Tension'}
+                  {VIEW_NAMES[m]}
                 </button>
               ))}
             </div>
@@ -786,6 +805,7 @@ export default function App() {
                   <strong>{selectedEquip.dimensions.join('×')} m</strong>
                 </div>
               </div>
+              <LiveValues id={selectedEquip.id} />
               {canOperate && <div className="chip-grid" style={{ marginTop: 8 }}>
                 <button
                   type="button"

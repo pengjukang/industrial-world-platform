@@ -8,12 +8,26 @@ export interface TelemetryHistoryPoint {
 
 const HISTORY_LENGTH = 80
 
+export interface PowerHistoryPoint {
+  t: number
+  grid: number
+  load: number
+  battery: number
+}
+
+/** 30 seconds at 10 frames a second. */
+const POWER_HISTORY_LENGTH = 300
+
+/** Which kind of plant the values come from. */
+export type PlantKind = 'hot' | 'cold' | 'datacenter'
+
 /**
  * Live telemetry arrives 10 times a second, so it lives outside React state:
  * components subscribe to just the value they show, and animations read `get()`.
  */
 let frame: TelemetryFrame | null = null
 let history: TelemetryHistoryPoint[] = []
+let powerHistory: PowerHistoryPoint[] = []
 /** Why a process-driven plant has no data right now, or null. */
 let waiting: string | null = null
 /** Whether the mill is the simulation or the real plant; null for worlds without that choice. */
@@ -35,13 +49,22 @@ export const telemetryStore = {
   waiting: () => waiting,
   /** True when the 3D line must follow a process model instead of decorative motion. */
   isTwin: () => Boolean(frame?.process || waiting),
+  plantKind: (): PlantKind => (frame?.datacenter ? 'datacenter' : telemetryStore.isTwin() ? 'hot' : 'cold'),
   set(next: TelemetryFrame | null, waitingFor: string | null = null, from: LiveSource | null = null) {
     if (next === frame && waitingFor === waiting && from === source) return
     source = from
     const sameRun =
       next !== null && frame?.adapter === next.adapter && next.time_sec >= frame.time_sec
     const error = next?.summary.exit_gauge_error_um ?? null
-    if (!sameRun) history = []
+    if (!sameRun) {
+      history = []
+      powerHistory = []
+    }
+    // While paused the time stands still, and so does the chart.
+    if (next?.datacenter && powerHistory.at(-1)?.t !== next.time_sec) {
+      const { grid_mw: grid, load_mw: load, battery_mw: battery } = next.datacenter
+      powerHistory = [...powerHistory.slice(1 - POWER_HISTORY_LENGTH), { t: next.time_sec, grid, load, battery }]
+    }
     if (next && error !== null) {
       history = [...history.slice(1 - HISTORY_LENGTH), { t: next.time_sec, exitGaugeErrorUm: error }]
     }
@@ -78,6 +101,14 @@ export function useLiveSource(): LiveSource | null {
 
 export function useIsTwin(): boolean {
   return useSyncExternalStore(subscribe, telemetryStore.isTwin)
+}
+
+export function usePlantKind(): PlantKind {
+  return useSyncExternalStore(subscribe, telemetryStore.plantKind)
+}
+
+export function usePowerHistory(): PowerHistoryPoint[] {
+  return useSyncExternalStore(subscribe, () => powerHistory)
 }
 
 export function useWaitingMessage(): string | null {
