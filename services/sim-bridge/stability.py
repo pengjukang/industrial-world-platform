@@ -218,6 +218,16 @@ def meaning(name: str, found: dict[str, Any]) -> str:
             + (" At a converter's grid connection this is usual at high frequency, where both sides are inductive." if name == "poc_35kv" else ""))
 
 
+def no_margin(found: dict[str, Any]) -> dict[str, str]:
+    """A margin without a number is unlimited, not missing: the curve never comes to where it would be read."""
+    size = 10 ** (found["largest_ratio"]["db"] / 20)
+    return {
+        "phase_margin": "unlimited, which is the best case: the loop never reaches size 1 (0 dB) between 2 Hz and 5 kHz, and the phase margin is read there"
+        + (f"; at most it is {size:.2g}, at {found['largest_ratio']['at_hz']} Hz. No phase shift could make it unstable" if size < 1 else ""),
+        "gain_margin": "unlimited: no curve crosses the negative real axis between 2 Hz and 5 kHz, and the gain margin is read there",
+    }
+
+
 def _plain(value: Any) -> Any:
     return [_plain(v) for v in value] if isinstance(value, list) else np.round(value, 4).tolist()
 
@@ -250,6 +260,7 @@ class StabilityStudies:
         for name in ("poc_35kv", "bus_800v"):
             if "middlebrook_met" in shown.get(name, {}):
                 shown[name] = {**shown[name], "middlebrook_meaning": meaning(name, shown[name])}
+                shown[name] |= {k: why for k, why in no_margin(shown[name]).items() if not shown[name][k]}
         return shown
 
     def start(self, setting: dict[str, Any]) -> dict[str, Any]:
