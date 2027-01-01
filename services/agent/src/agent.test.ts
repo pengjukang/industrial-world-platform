@@ -215,6 +215,48 @@ test('a specialist works on its own, and only its report comes back', async () =
   assert.equal((c.events.at(-1) as any).costUsd, 0.05)
 })
 
+test('a specialist can be asked directly, and the coordinator remembers it', async () => {
+  const c = chat([
+    message('end_turn', text('The bus is at 800 V.')),
+    message('tool_use', call('analyze_microgrid')),
+    message('end_turn', text('SST 2 is fine.')),
+    message('end_turn', text('As said, fine.')),
+  ])
+  await c.conversation.ask('how is the bus?', 'claude')
+  await c.conversation.ask('and SST 2?', 'claude', 'monitoring')
+  // Only the specialist worked, it knows what was said before, and its report is the answer.
+  assert.equal(c.given.length, 3)
+  assert.match(JSON.stringify(c.seen[1]), /and SST 2\?.*how is the bus.*800 V/)
+  const tools = c.events.filter((e) => e.type === 'tool') as any[]
+  assert.deepEqual(tools.map((e) => [e.name, e.to, e.by]), [
+    ['ask_specialist', 'Condition monitoring', undefined],
+    ['analyze_microgrid', undefined, 'Condition monitoring'],
+  ])
+  assert.equal((c.events.filter((e) => e.type === 'text').at(-1) as any)?.text, 'SST 2 is fine.')
+  await c.conversation.ask('sure?', 'claude')
+  assert.deepEqual(c.seen[3].map((m) => m.role), ['user', 'assistant', 'user', 'assistant', 'user'])
+  assert.match(JSON.stringify(c.seen[3]), /Condition monitoring specialist directly.*SST 2 is fine/)
+  await assert.rejects(c.conversation.ask('x', 'claude', 'constructor'), /no such specialist/)
+})
+
+test('a specialist that looked nothing up is sent back once', async () => {
+  const c = chat([
+    message('end_turn', text('From memory.')),
+    message('tool_use', call('microgrid_handbook')),
+    message('end_turn', text('From the handbook.')),
+  ])
+  await c.conversation.ask('how does it work?', 'claude', 'ems')
+  assert.equal(c.ran.length, 1)
+  assert.match(JSON.stringify(c.seen[1].at(-1)), /not used any tool/)
+  assert.deepEqual(c.events.filter((e) => e.type === 'text').map((e: any) => e.text), ['From the handbook.'])
+})
+
+test('a specialist that fails when asked directly is shown as an error', async () => {
+  const c = chat([new Error('no model')])
+  await c.conversation.ask('x', 'claude', 'ems')
+  assert.match((c.events.at(-1) as any).error, /could not finish: no model/)
+})
+
 test('plots of a tool reach the chat even when the model forgets them', async () => {
   const result = JSON.stringify({ ok: true, plots_shown: 'Shown:\n```plot\ndata/20270101-140000-1\n```' })
   const plotted = (answer: string) =>

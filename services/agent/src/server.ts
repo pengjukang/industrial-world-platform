@@ -2,6 +2,7 @@ import http from 'node:http'
 import { WebSocketServer } from 'ws'
 import { Conversation } from './conversation.js'
 import { listModels, openModel } from './models.js'
+import { TEAM } from './specialists.js'
 import { openToolbox } from './tools.js'
 
 const PORT = Number.parseInt(process.env.FORGEWORLD_AGENT_PORT || '4300', 10)
@@ -49,7 +50,7 @@ wss.on('connection', (ws) => {
     else if (msg.type === 'ask') {
       const text = typeof msg.text === 'string' ? msg.text.trim() : ''
       if (!text || text.length > MAX_TEXT) throw new Error(`Write 1 to ${MAX_TEXT} characters`)
-      await conversation.ask(text, String(msg.model))
+      await conversation.ask(text, String(msg.model), msg.specialist === undefined ? undefined : String(msg.specialist))
     }
   }
   ws.on('message', (data) => {
@@ -59,6 +60,7 @@ wss.on('connection', (ws) => {
   })
   // Nobody is left to approve anything.
   ws.on('close', () => conversation.stop())
+  send({ type: 'team', members: TEAM })
   void sendModels()
 })
 

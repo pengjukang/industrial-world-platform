@@ -24,7 +24,7 @@ test('a change waits, and only its own answer settles it', () => {
 test('a specialist is named, and its report and steps are kept', () => {
   const input = { specialist: 'ems', task: 'Lower the peak' }
   const log = play(
-    { type: 'tool', id: 'a', name: 'ask_specialist', input, approval: false },
+    { type: 'tool', id: 'a', name: 'ask_specialist', input, approval: false, to: 'Energy management' },
     { type: 'tool', id: 'b', name: 'analyze_microgrid', input: {}, approval: false, by: 'Energy management' },
     { type: 'tool_done', id: 'b', outcome: 'done' },
     { type: 'tool_done', id: 'a', outcome: 'done', report: 'Use 8 MW.' }
@@ -33,7 +33,7 @@ test('a specialist is named, and its report and steps are kept', () => {
     [undefined, 'Use 8 MW.', 'done'],
     ['Energy management', undefined, 'done'],
   ])
-  assert.equal(toolTitle('ask_specialist', input), 'Energy management agent')
+  assert.equal(toolTitle('ask_specialist', 'Energy management'), 'Energy management agent')
 })
 
 test('an allowed change runs, and another one goes on waiting', () => {

@@ -2,14 +2,21 @@
 export type AgentEvent =
   | { type: 'started' }
   | { type: 'text'; text: string }
-  | { type: 'tool'; id: string; name: string; input: Record<string, unknown> | null; approval: boolean; by?: string }
+  | { type: 'tool'; id: string; name: string; input: Record<string, unknown> | null; approval: boolean; by?: string; to?: string }
   | { type: 'tool_done'; id: string; outcome: 'done' | 'failed' | 'declined'; detail?: string; report?: string }
   | { type: 'finished'; costUsd: number; stopped?: boolean; error?: string }
 
 export type ToolState = 'waiting' | 'running' | 'done' | 'failed' | 'declined'
 
 export type LogItem =
-  | { kind: 'question' | 'answer' | 'note' | 'error'; text: string }
+  | {
+      kind: 'question' | 'answer' | 'note' | 'error'
+      text: string
+      /** When it began, in ms. */
+      at?: number
+      /** The specialist that was asked directly. */
+      to?: string
+    }
   | {
       kind: 'tool'
       id: string
@@ -21,30 +28,34 @@ export type LogItem =
       report?: string
       /** The specialist agent that uses this tool; nothing for the coordinator. */
       by?: string
+      /** The specialist agent that gets this task. */
+      to?: string
+      at?: number
+      endedAt?: number
     }
 
 /** The chat after one more event. */
-export function addEvent(log: LogItem[], event: AgentEvent): LogItem[] {
+export function addEvent(log: LogItem[], event: AgentEvent, now = Date.now()): LogItem[] {
   switch (event.type) {
     case 'text': {
       const last = log.at(-1)
       return last?.kind === 'answer'
         ? [...log.slice(0, -1), { ...last, text: last.text + event.text }]
-        : [...log, { kind: 'answer', text: event.text }]
+        : [...log, { kind: 'answer', text: event.text, at: now }]
     }
     case 'tool': {
-      const { id, name, input, approval, by } = event
-      return [...log, { kind: 'tool', id, name, input: input ?? {}, state: approval ? 'waiting' : 'running', by }]
+      const { id, name, input, approval, by, to } = event
+      return [...log, { kind: 'tool', id, name, input: input ?? {}, state: approval ? 'waiting' : 'running', by, to, at: now }]
     }
     case 'tool_done':
       return log.map((item) =>
         item.kind === 'tool' && item.id === event.id
-          ? { ...item, state: event.outcome, detail: event.detail, report: event.report }
+          ? { ...item, state: event.outcome, detail: event.detail, report: event.report, endedAt: now }
           : item
       )
     case 'finished': {
       const next = log.slice()
-      if (event.error) next.push({ kind: 'error', text: event.error })
+      if (event.error) next.push({ kind: 'error', text: event.error, at: now })
       else if (event.stopped) next.push({ kind: 'note', text: 'Stopped.' })
       if (event.costUsd > 0) next.push({ kind: 'note', text: `Cost: ${formatCost(event.costUsd)}` })
       return next
@@ -104,19 +115,13 @@ const TITLES: Record<string, string> = {
   compare_sst_tests: 'Compare the SST tests',
   play_sst_test: 'Play an SST test in 3D',
   stop_sst_tests: 'Stop the SST tests',
+  list_work_orders: 'Read the work orders',
+  create_work_order: 'Write a work order',
+  close_work_order: 'Close a work order',
 }
 
-const SPECIALISTS: Record<string, string> = {
-  monitoring: 'Condition monitoring',
-  health: 'Health and lifetime',
-  ems: 'Energy management',
-  rca: 'Root cause analysis',
-  service: 'Service and maintenance',
-  optimization: 'Optimization',
-}
-
-export function toolTitle(name: string, input: Record<string, unknown> = {}): string {
-  if (name === 'ask_specialist') return `${SPECIALISTS[String(input.specialist)] ?? 'Specialist'} agent`
+export function toolTitle(name: string, to?: string): string {
+  if (name === 'ask_specialist') return `${to ?? 'Specialist'} agent`
   const words = name.replace(/_/g, ' ')
   return TITLES[name] ?? words[0].toUpperCase() + words.slice(1)
 }

@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Keybo
 import { Ban, Check, Loader2, Plus, Send, Square, X, XCircle } from 'lucide-react'
 import { serviceUrl } from '../live/access'
 import { useSocket } from '../live/useSocket'
+import { AgentTeam } from './AgentTeam'
+import { type Member } from './teamLog'
 import { addEvent, allowed, inputLines, toolTitle, type LogItem, type ToolState } from './agentLog'
 
 // With the formula fonts and the Markdown reader, loaded with the first answer.
@@ -80,9 +82,9 @@ function ToolStep({
   )
   if (item.state === 'waiting') {
     return (
-      <div className="agent-approval" role="group" aria-label={`Approve: ${toolTitle(item.name, item.input)}`}>
+      <div className="agent-approval" role="group" aria-label={`Approve: ${toolTitle(item.name, item.to)}`}>
         {item.by && <span className="muted">{item.by} agent asks: </span>}
-        <strong>{toolTitle(item.name, item.input)}?</strong>
+        <strong>{toolTitle(item.name, item.to)}?</strong>
         {values}
         <div className="agent-buttons">
           <button type="button" className="btn primary" onClick={() => onDecide(true)}>
@@ -98,7 +100,7 @@ function ToolStep({
   return (
     <details className={`agent-step ${item.by ? 'of-specialist' : ''}`}>
       <summary>
-        <StateIcon state={item.state} /> {toolTitle(item.name, item.input)}
+        <StateIcon state={item.state} /> {toolTitle(item.name, item.to)}
         <span className="muted">{STATE_TEXT[item.state]}</span>
       </summary>
       {values}
@@ -124,11 +126,16 @@ export function AgentPanel({
   const [text, setText] = useState('')
   const [models, setModels] = useState<ModelInfo[]>([])
   const [picked, setPicked] = useState(() => localStorage.getItem(MODEL_KEY))
+  const [team, setTeam] = useState<Member[]>([])
+  const [tab, setTab] = useState<'chat' | 'team'>('chat')
+  /** The specialist that gets the next question, instead of the main agent. */
+  const [addressee, setAddressee] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const askedModel = useRef<string | null>(null)
 
   const { connected, send } = useSocket(AGENT_URL, (msg) => {
     if (msg.type === 'models') setModels(msg.models)
+    else if (msg.type === 'team') setTeam(msg.members)
     else if (msg.type === 'error') setLog((prev) => [...prev, { kind: 'error', text: msg.message }])
     else {
       if (msg.type === 'started') setBusy(true)
@@ -168,13 +175,14 @@ export function AgentPanel({
   }, [connected, hidden, send])
 
   useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
-  }, [log, busy, hidden])
+    if (tab === 'chat') logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
+  }, [log, busy, hidden, tab])
 
   // Claude is used only when picked: when a local model goes away, plant data must not go out.
   const model =
     models.find((m) => m.id === picked) ?? models.find((m) => m.local && m.ready) ?? models[0]
   const waiting = log.some((i) => i.kind === 'tool' && i.state === 'waiting')
+  const member = datacenter ? team.find((m) => m.id === addressee) : undefined
   const canSend = Boolean(connected && model?.ready && !busy)
 
   const reset = () => {
@@ -187,15 +195,18 @@ export function AgentPanel({
     // The service does the same: nothing said to one model reaches another.
     reset()
   }
-  const ask = (question: string) => {
+  const ask = (question: string, specialist = member?.id) => {
     if (!canSend || !question.trim()) return
-    if (send({ type: 'ask', text: question, model: model!.id })) {
+    if (send({ type: 'ask', text: question, model: model!.id, specialist })) {
       setBusy(true)
       const goesOn = askedModel.current === model!.id
       askedModel.current = model!.id
-      setLog((prev) => [...(goesOn ? prev : []), { kind: 'question', text: question.trim() }])
+      setLog((prev) => [...(goesOn ? prev : []), { kind: 'question', text: question.trim(), at: Date.now(), to: team.find((m) => m.id === specialist)?.title }])
       setText('')
     }
+  }
+  const decide = (id: string, yes: boolean) => {
+    if (send({ type: 'decide', id, allowed: yes }) && yes) setLog((prev) => allowed(prev, id))
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -240,7 +251,36 @@ export function AgentPanel({
           {connected ? 'Looking for models…' : 'The agent service is not running. It starts with npm start or npm run dev:agent.'}
         </p>
       )}
-      <div className="agent-log scroller" ref={logRef} role="log">
+      {team.length > 0 && (
+        <div className="segmented" role="group" aria-label="Show the chat or the team">
+          <button type="button" className={`seg-btn ${tab === 'chat' ? 'active' : ''}`} aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>
+            Chat
+          </button>
+          <button type="button" className={`seg-btn ${tab === 'team' ? 'active' : ''}`} aria-pressed={tab === 'team'} onClick={() => setTab('team')}>
+            Team
+          </button>
+        </div>
+      )}
+      {tab === 'team' && (
+        <div className="agent-log scroller">
+          {log.map(
+            (item, i) =>
+              item.kind === 'tool' && item.state === 'waiting' && <ToolStep key={i} item={item} onDecide={(yes) => decide(item.id, yes)} />
+          )}
+          <AgentTeam
+            team={team}
+            log={log}
+            busy={busy}
+            available={datacenter}
+            canSend={canSend}
+            addressee={addressee}
+            onAddress={setAddressee}
+            onAsk={ask}
+            renderText={(t) => <Answer text={t} finished />}
+          />
+        </div>
+      )}
+      <div className="agent-log scroller" ref={logRef} role="log" hidden={tab !== 'chat'}>
         {log.length === 0 && (
           <div className="agent-empty">
             <p className="muted">
@@ -259,9 +299,7 @@ export function AgentPanel({
             <ToolStep
               key={i}
               item={item}
-              onDecide={(yes) => {
-                if (send({ type: 'decide', id: item.id, allowed: yes }) && yes) setLog((prev) => allowed(prev, item.id))
-              }}
+              onDecide={(yes) => decide(item.id, yes)}
             />
           ) : item.kind === 'answer' ? (
             <div key={i} className="agent-answer">
@@ -269,6 +307,7 @@ export function AgentPanel({
             </div>
           ) : (
             <p key={i} className={`agent-${item.kind}`}>
+              {item.kind === 'question' && item.to && <span className="agent-to">To {item.to}</span>}
               {item.text}
             </p>
           )
@@ -279,11 +318,19 @@ export function AgentPanel({
           </p>
         )}
       </div>
+      {member && (
+        <p className="agent-addressee">
+          To <strong>{member.title}</strong>
+          <button type="button" className="chip" onClick={() => setAddressee(null)}>
+            Back to the main agent
+          </button>
+        </p>
+      )}
       <form onSubmit={submit}>
         <textarea
           className="scroller"
           aria-label="Your request"
-          placeholder="Ask or request a change…"
+          placeholder={member ? `Ask ${member.title} directly…` : 'Ask or request a change…'}
           rows={3}
           maxLength={8000}
           value={text}

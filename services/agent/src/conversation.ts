@@ -20,7 +20,7 @@ ${RULES}
 export type AgentEvent =
   | { type: 'started' }
   | { type: 'text'; text: string }
-  | { type: 'tool'; id: string; name: string; input: unknown; approval: boolean; by?: string }
+  | { type: 'tool'; id: string; name: string; input: unknown; approval: boolean; by?: string; to?: string }
   | { type: 'tool_done'; id: string; outcome: 'done' | 'failed' | 'declined'; detail?: string; report?: string }
   | { type: 'finished'; costUsd: number; stopped?: boolean; error?: string }
 
@@ -31,6 +31,8 @@ export interface Deps {
 
 const DECLINED = 'DECLINED: the person pressed Decline, so this did not run and nothing was changed. Acknowledge that and ask what they would like instead.'
 const LOG = '\n\nLog of its actions, which is what really happened:\n'
+const LOOK_IT_UP =
+  'You have not used any tool, so nothing in this answer is checked. Use your tools now to look up what the task asks, then write the report again from what they say. Only when the task needs no facts, repeat your answer.'
 const STOPPED = 'STOPPED: the person stopped the request before this ran. Nothing was changed.'
 
 function resultText({ content }: ToolResult): string {
@@ -65,6 +67,23 @@ function explain(err: unknown): string {
   if (err instanceof Anthropic.RateLimitError) return 'Too many requests to Claude. Try again in a minute.'
   if (err instanceof Anthropic.APIConnectionError) return 'Could not reach the model.'
   return err instanceof Error ? err.message : String(err)
+}
+
+/** Who gets a task, for the Studio. */
+function addressee(input: unknown): { to?: string } {
+  const id = String((input as Record<string, unknown> | null)?.specialist)
+  return Object.hasOwn(SPECIALISTS, id) ? { to: SPECIALISTS[id].title } : {}
+}
+
+/** The last question and answer of the chat, so that a specialist understands "and for SST 2?". */
+function lastExchange(messages: Anthropic.Beta.BetaMessageParam[]): string {
+  const said = (role: string) => {
+    const texts = messages.filter((m) => m.role === role).map((m) =>
+      typeof m.content === 'string' ? m.content : (m.content ?? []).map((b) => (b.type === 'text' ? b.text : '')).join('').trim())
+    return (texts.filter(Boolean).at(-1) ?? '').slice(0, 1500)
+  }
+  const [question, answer] = [said('user'), said('assistant')]
+  return question && answer ? `\n\nJust before, they asked: ${question}\nand were told: ${answer}` : ''
 }
 
 /** The model declined, so the question must not stay in the history. */
@@ -118,7 +137,9 @@ export class Conversation {
     this.pending.delete(id)
   }
 
-  async ask(text: string, modelId: string) {
+  /** With a specialist, the question goes straight to that one and its report is the answer. */
+  async ask(text: string, modelId: string, specialist?: string) {
+    if (specialist !== undefined && !Object.hasOwn(SPECIALISTS, specialist)) throw new Error('There is no such specialist')
     if (this.abort) throw new Error('The previous request is still running')
     if (modelId !== this.modelId) this.reset()
     this.modelId = modelId
@@ -136,8 +157,9 @@ export class Conversation {
         this.deps.openModel(modelId),
         this.deps.openToolbox().then((t) => (toolbox = t)),
       ])
-      this.addUserContent(messages, [{ type: 'text', text }])
-      const answer = await this.work({
+      const earlier = specialist ? lastExchange(messages) : ''
+      this.addUserContent(messages, [{ type: 'text', text: specialist ? `(Asked the ${SPECIALISTS[specialist].title} specialist directly) ${text}` : text }])
+      const job: Job = {
         model,
         toolbox: tools,
         system: SYSTEM,
@@ -146,7 +168,8 @@ export class Conversation {
         maxSteps: MAX_STEPS,
         signal,
         question: text,
-      })
+      }
+      const answer = specialist ? await this.askDirectly({ ...job, question: text + earlier }, specialist, text) : await this.work(job)
       const missing = [...this.plots].filter((name) => !answer.includes(name))
       if (missing.length) this.emit({ type: 'text', text: `\n\n\`\`\`plot\n${missing.join('\n')}\n\`\`\`\n` })
     } catch (err) {
@@ -178,6 +201,11 @@ export class Conversation {
         const kept = content.filter((b) => b.type !== 'tool_use')
         if (kept.some((b) => b.type === 'text')) messages.push({ role: 'assistant', content: kept })
         if (stop_reason === 'max_tokens') throw new Error('The answer was cut off because it got too long.')
+        // A small model likes to answer from memory, and then makes things up.
+        if (by && step === 0) {
+          this.addUserContent(messages, [{ type: 'text', text: LOOK_IT_UP }])
+          continue
+        }
         return kept.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
       }
 
@@ -195,6 +223,19 @@ export class Conversation {
       }
       messages.push({ role: 'user', content: results })
     }
+  }
+
+  /** The person talks to one specialist. The coordinator does not work, but the chat keeps the report for later questions. */
+  private async askDirectly(job: Job, specialist: string, task: string): Promise<string> {
+    const call = { type: 'tool_use' as const, id: 'direct', name: ASK_SPECIALIST, input: { specialist, task } }
+    const result = await this.runTool(job, call)
+    job.signal.throwIfAborted()
+    const [report] = resultText(result).split(LOG)
+    if (result.isError) throw new Error(report)
+    this.emit({ type: 'text', text: report })
+    // With the log of its actions, as the coordinator would have got it
+    job.messages.push({ role: 'assistant', content: [{ type: 'text', text: resultText(result) }] })
+    return report
   }
 
   /** A specialist starts with an empty history, and only its report comes back. */
@@ -249,7 +290,7 @@ export class Conversation {
     const allowed = approval
       ? new Promise<boolean>((resolve) => this.pending.set(id, resolve))
       : Promise.resolve(true)
-    this.emit({ type: 'tool', id, name: call.name, input: call.input, approval, ...(by ? { by } : {}) })
+    this.emit({ type: 'tool', id, name: call.name, input: call.input, approval, ...(by ? { by } : {}), ...(delegated ? addressee(call.input) : {}) })
     if (!(await allowed)) {
       this.emit({ type: 'tool_done', id, outcome: 'declined' })
       job.log?.push(`declined: ${call.name} ${JSON.stringify(call.input)}`)

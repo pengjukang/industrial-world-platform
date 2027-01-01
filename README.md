@@ -244,6 +244,8 @@ The world `ai_datacenter` shows the power path of a 26 MW AI data center: a 35 k
 
 In the AI data center, the Studio's agent coordinates eight specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
 
+The **Team** tab of the agent panel shows all of them: what each does, who is working or waiting for you, and every task and report that was passed on in this chat. Choose a specialist there to ask it directly. They talk to the main agent only, not to each other, and they do nothing between your questions.
+
 | Specialist | For example |
 |---|---|
 | Condition monitoring | "Is anything abnormal?" "How are the battery cells?" "Which harmonics are in the grid current in case H03?" |

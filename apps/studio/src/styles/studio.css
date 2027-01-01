@@ -1932,3 +1932,234 @@ body,
   display: block;
   margin: 0 0 8px auto;
 }
+
+/* The agents behind the chat: the main agent, the specialists, and what they pass on. */
+.agent-log[hidden] {
+  display: none;
+}
+
+.agent-to {
+  display: block;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.agent-addressee {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.agent-addressee .chip {
+  margin-left: auto;
+}
+
+.team {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.team h3 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+}
+
+.team-map {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 28px;
+}
+
+.team-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 52px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.72);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.74rem;
+  text-align: left;
+}
+
+button.team-tile {
+  cursor: pointer;
+}
+
+button.team-tile:hover,
+.team-tile[aria-pressed='true'] {
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.team-tile.main {
+  grid-column: 1 / -1;
+  justify-self: center;
+  min-width: 62%;
+  text-align: center;
+  border-left-width: 1px;
+}
+
+.team-tile span {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+/* The lines: a stem in the middle, and a branch to each specialist */
+.team-tile:not(.main)::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 14px;
+  border-top: 2px solid var(--border);
+}
+
+.team-tile:not(.main)::after {
+  content: '';
+  position: absolute;
+  left: calc(100% + 13px);
+  top: -9px;
+  height: calc(50% + 10px);
+  border-left: 2px solid var(--border);
+}
+
+.team-tile:not(.main):nth-child(2n)::after {
+  height: calc(100% + 10px);
+}
+
+.team-tile:not(.main):nth-last-child(-n + 2)::after {
+  height: calc(50% + 10px);
+}
+
+.team-tile:nth-child(2n + 3)::before {
+  left: auto;
+  right: 100%;
+}
+
+.team-tile:nth-child(2n + 3)::after {
+  display: none;
+}
+
+.team-tile.is-working {
+  border-color: var(--accent);
+}
+
+.team-tile.is-waiting {
+  border-color: var(--warn);
+}
+
+.team-tile.is-done {
+  border-left-color: var(--ok);
+}
+
+.team-tile.is-failed {
+  border-left-color: var(--err);
+}
+
+.team-tile.is-working:not(.main)::before {
+  border-top-color: var(--accent);
+  animation: team-line 1s ease-in-out infinite alternate;
+}
+
+.team-tile.is-waiting:not(.main)::before {
+  border-top-color: var(--warn);
+}
+
+@keyframes team-line {
+  to {
+    opacity: 0.25;
+  }
+}
+
+.team-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+.team-card .chip {
+  text-align: left;
+}
+
+.team-card details {
+  width: 100%;
+}
+
+.team summary {
+  cursor: pointer;
+}
+
+.team-message,
+.team-message summary {
+  display: flex;
+  gap: 8px;
+}
+
+details.team-message {
+  display: block;
+}
+
+.team-message summary {
+  list-style: none;
+}
+
+.team-message time {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-message svg {
+  vertical-align: -1px;
+}
+
+.team-message.of-tool {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.team-message.of-tool strong {
+  font-weight: 500;
+}
+
+.team-message.of-error .team-first {
+  color: #fca5a5;
+}
+
+.team-first {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.74rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.team-message[open] .team-first {
+  display: none;
+}
+
+.team-message .agent-rich {
+  margin: 4px 0 4px 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-tile::before {
+    animation: none !important;
+  }
+}
