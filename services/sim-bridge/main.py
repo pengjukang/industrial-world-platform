@@ -57,7 +57,7 @@ logger = logging.getLogger("uvicorn.error")
 ADAPTERS = {cls.name: cls for cls in (Tcm5PlantAdapter, HsmTwin, AiDatacenter)}
 sim: SimulationAdapter = Tcm5PlantAdapter()
 # One for the whole run, because the HMI copies connect to it.
-DATA_DIR = Path(__file__).parent / "data"
+DATA_DIR = Path(os.environ.get("FORGEWORLD_SIM_DATA_DIR") or Path(__file__).parent / "data")
 twin = HsmTwin(CoilHistory(DATA_DIR / "coils.jsonl"), MillState(DATA_DIR / "mill_state.json", MODEL_VERSION))
 coils = {"simulation": twin.history, **plant_coils(DATA_DIR)}
 tests = AiDatacenter.tests = SstTests(DATA_DIR / "sst_tests")

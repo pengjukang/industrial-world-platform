@@ -307,6 +307,25 @@ With the job scheduler (**Live Power Flow → Jobs**, off at the start) each rac
 
 Without that power budget four system tests go below the limit (663 to 676 V), and no scheduler could react in time: the capacitors of the bus bridge about 2 ms, and the racks need 3 ms to cut their power. The `JOBS_...` system tests repeat these faults with the budget, under the same limits, and stay at 726 V. What is assumed stands at the top of [`jobs.py`](services/sim-bridge/jobs.py), most of all that racks follow a power cap within milliseconds and that all training jobs keep the same rhythm.
 
+#### Checking the agent's answers
+
+`npm test` checks the code; this checks whether the agent answers well. It asks a fixed set of questions with known answers:
+
+```bash
+npm run eval:agent                                  # all questions, with the model loaded in LM Studio
+npm run eval:agent -- --only limits,jobs-off        # some groups or questions
+npm run eval:agent -- --only pll-to-ems --repeat 3  # the same question several times
+npm run eval:agent -- --list                        # the questions
+npm run eval:agent -- --model claude                # another model; Claude costs money, within the daily limit
+```
+
+- Run it after a change to a prompt, a tool or a specialist, and before you switch to another model. The services may keep running: it starts a hub and a simulation of its own on free ports, with data in a temporary folder, and a new simulation for every question. It shares the local model with the chat in the Studio, so both are slower meanwhile.
+- The right value is read from that simulation at the moment of the question. Other checks look at which tools were used, which changes were asked for, and whether exactly the wanted settings are different afterwards.
+- Questions about recorded tests, stability or the private library are skipped where these are missing. For this reason, and as it needs a model, it is not part of `npm test` or the GitHub checks.
+- A model does not answer the same every time. The end of a run names the questions that came out worse than the last time with the same model; ask those again with `--repeat 3` before you look for a cause.
+- The last 30 runs, with all answers and tool calls, are kept in `services/agent/data/evals`. The exit code is 1 when a question failed.
+- The questions are in `services/agent/src/evals/cases.ts`. When the agent gives a wrong answer in daily use, add that question there.
+
 ### The fault detectors
 
 There are two small neural networks: one for the SST test cases, and one that watches the live data center.

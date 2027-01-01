@@ -122,7 +122,7 @@ export async function openToolbox(): Promise<Toolbox> {
       SERVERS.map(async (server) => {
         const client = new Client({ name: 'forgeworld-agent', version: '0.1.0' })
         clients.push(client)
-        await client.connect(new StdioClientTransport({ ...server, env: serverEnv(), stderr: 'inherit' }))
+        await client.connect(new StdioClientTransport({ ...server, env: serverEnv(), stderr: process.env.FORGEWORLD_TOOL_LOG === 'off' ? 'ignore' : 'inherit' }))
         const { tools } = await client.listTools()
         return mcpTools(tools, client as unknown as MCPClientLike)
       })
