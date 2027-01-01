@@ -52,6 +52,18 @@ class CoilToolsTest(unittest.TestCase):
         missing = {"ok": False, "status": 404, "error": "No coil"}
         self.assertEqual(self.ask(server.get_coil, {"/api/coils/x%2Fy": missing}, key="x/y")[0], missing)
 
+    def test_rejected_gains_are_not_shown_as_a_proposal(self):
+        found = {"state": "done", "verdict": "v", "gains_as_multiples_of_design": {"droop": 0.9}, "score": 0.9, "score_other_plants": {}, "design": {},
+                 "proposed": {}, "finished_at": "", "about": "", "settings": {"droop": "40 now, 36 found"}, "better_than_design": False}
+        self.assertNotIn("0.9}", server._tuning_report(dict(found)))
+        self.assertNotIn("36 found", server._tuning_report(dict(found)))
+        self.assertIn("36 found", server._tuning_report({**found, "better_than_design": True}))
+
+    def test_a_running_search_is_not_waited_for(self):
+        with mock.patch.object(server, "_fetch", return_value={"state": "searching", "runs_done": 3, "runs_total": 52}) as fetch:
+            self.assertIn("Do not read it again now", server.get_sst_tuning("dcdc"))
+        fetch.assert_called_once_with("GET", "/api/sst-tuning?converter=dcdc")
+
     def test_sst_tests_are_listed_without_details(self):
         case = {"id": "SAG_60", "title": "Sag", "group": "G", "status": "done", "passed": True, "finished_at": "x",
                 "note": "long", "check": [[True, "bus 714 to 868 V"]], "views": []}

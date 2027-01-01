@@ -416,9 +416,9 @@ def _tuning_report(found: dict) -> str:
     return json.dumps({
         "verdict": found.get("verdict") or ("Worth trying" if better else "Keep the design: nothing found that is clearly better"),
         "gains_to_use": best if better else "the design, all 1.0",
-        "best_found_as_multiples_of_design": best, "score_design_is_1": found["score"], "score_on_other_plants": found["score_other_plants"],
-        "design": found["design"], "best_found": found["proposed"], "units": units, "finished_at": found["finished_at"],
-        **{k: found[k] for k in ("settings", "at_the_edge_of_the_range", "limits_of_the_model") if k in found}, "about": found["about"],
+        **({"best_found_as_multiples_of_design": best} if better else {}), "score_design_is_1": found["score"],
+        "score_on_other_plants": found["score_other_plants"], "design": found["design"], "best_found" if better else "rejected": found["proposed"], "units": units, "finished_at": found["finished_at"],
+        **{k: found[k] for k in ("settings", "at_the_edge_of_the_range", "limits_of_the_model") if k in found and (better or k == "limits_of_the_model")}, "about": found["about"],
     }, ensure_ascii=False)
 
 
