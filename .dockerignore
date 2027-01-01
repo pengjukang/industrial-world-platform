@@ -11,6 +11,7 @@
 services/sim-bridge/data
 services/agent/data
 services/gateway/data
+library
 assets/previews
 assets/uploads
 mcp-servers/asset-pipeline-mcp

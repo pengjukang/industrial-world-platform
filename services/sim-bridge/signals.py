@@ -15,7 +15,7 @@ def _r(x: float) -> float:
     return float(f"{x:.4g}")
 
 
-def _clean(values: np.ndarray) -> np.ndarray:
+def clean(values: np.ndarray) -> np.ndarray:
     x = np.asarray(values, dtype=float)
     good = np.isfinite(x)
     if len(x) < MIN_SAMPLES or good.sum() < MIN_SAMPLES:
@@ -35,7 +35,7 @@ def _sine_amplitude(x: np.ndarray, sample_sec: float, hz: float) -> float:
 
 def spectrum(values: np.ndarray, sample_sec: float, fundamental_hz: float | None = None, count: int = 8) -> dict[str, Any]:
     """The strongest frequencies. With a fundamental also its harmonics and their total distortion (THD)."""
-    x = _clean(values)
+    x = clean(values)
     n = len(x)
     slope = np.polyfit(np.arange(n), x, 1)
     flat = x - np.polyval(slope, np.arange(n))
@@ -79,7 +79,7 @@ def spectrum(values: np.ndarray, sample_sec: float, fundamental_hz: float | None
 
 def wavelet(values: np.ndarray, sample_sec: float, t0: float = 0.0, bands: int = 10) -> dict[str, Any]:
     """Morlet wavelets: when each frequency band is strongest, and the moments of sudden change."""
-    x = _clean(values)
+    x = clean(values)
     n = len(x)
     flat = x - np.polyval(np.polyfit(np.arange(n), x, 1), np.arange(n))
     lowest, highest = max(4 / (n * sample_sec), 1e-3), 0.35 / sample_sec

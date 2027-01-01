@@ -16,6 +16,17 @@ export interface EquipmentTelemetry {
   /** Coolant distribution units; temp_c is the returning coolant. */
   flow_lpm?: number
   supply_c?: number
+  pump_pct?: number
+  strainer_kpa?: number
+  /** Battery converters */
+  modules_on?: number
+  loss_kw?: number
+  limit_kw?: number
+  /** Battery containers, as their management system (BMS) sees them */
+  online?: boolean
+  cell_min_mv?: number
+  cell_max_mv?: number
+  cell_max_c?: number
 }
 
 export interface TelemetryAlarm {
@@ -109,8 +120,10 @@ interface DescalingBar {
   temp_c: number | null
 }
 
-/** The power flow of the AI data center. Powers of the battery are positive while it discharges. */
-export interface DatacenterState {
+/** One SST of the AI data center with its 800 V bus, battery and racks. Powers of the battery are positive while it discharges. */
+export interface SstState {
+  /** 1, 2 or 3 */
+  sst: number
   /** What supplies the 800 V bus. */
   state: 'grid' | 'battery' | 'off'
   /** Seconds until the SST takes over again, while it restarts. */
@@ -121,8 +134,6 @@ export interface DatacenterState {
   load_mw: number
   racks_mw: number
   loss_kw: number
-  grid_kv: number
-  grid_hz: number | null
   bus_v: number
   /** Lowest and highest bus voltage since the last frame. */
   bus_min_v: number
@@ -132,8 +143,19 @@ export interface DatacenterState {
   soc_pct: number
   /** Minutes until the battery reaches its reserve, while it discharges. */
   battery_min: number | null
+  /** What converter and BMS allow. Not given while a test case is played. */
+  battery_limit_mw?: number
   served_pct: number
   modules: number
+}
+
+/** The whole AI data center: powers added up, and of the other values the one that needs attention. */
+export interface DatacenterState extends Omit<SstState, 'sst' | 'state'> {
+  state: SstState['state'] | 'mixed'
+  grid_kv: number
+  grid_hz: number | null
+  /** While a test case is played, only the SST it is played on. */
+  ssts: SstState[]
 }
 
 /** One measured result of a test case: whether it is as expected, and what was measured. */

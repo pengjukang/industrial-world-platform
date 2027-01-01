@@ -28,8 +28,8 @@ def _entry(name: str, value: float | None, design: float, unit: str, method_pct:
             "verdict": "drifted" if abs(value / design - 1) > method_pct / 100 else "as designed, within the error of the method"}
 
 
-def live(col: Mapping[str, np.ndarray]) -> dict[str, Any]:
-    """Of the live data center, from ten values a second."""
+def live(col: Mapping[str, np.ndarray], plant_mw: np.ndarray) -> dict[str, Any]:
+    """Of one SST of the live data center, from ten values a second. plant_mw: power all SSTs take from the grid."""
     on = (col["grid_mw"] > 0.3) & (col["sst_mw"] > 0.3) & (col["bus_v"] > 700)
     if on.sum() < 100:
         raise ValueError("The SST was not running long enough in this time")
@@ -42,12 +42,12 @@ def live(col: Mapping[str, np.ndarray]) -> dict[str, Any]:
     middle = float(np.median(p))
     found.append(_entry(f"junction temperature at {middle:.1f} MW", None if heat is None else float(heat @ [1, middle, middle**2]),
                         datacenter.junction_c(middle), "C"))
-    grid = np.maximum(col["grid_mw"][on], 0.01)
+    grid = np.maximum(plant_mw[on], 0.01)
     # At unity power factor V^2 is close to V0^2 - 2 R P - (something) P^2; the last part is mostly the reactance
     weak = _fit([np.ones_like(grid), grid, grid * grid], col["grid_kv"][on] ** 2)
     drop = None if weak is None else -weak[1] / 2
-    z = datacenter.V_GRID_KV**2 / (datacenter.SHORT_CIRCUIT_RATIO * datacenter.SST_RATED_MW)
-    found.append(_entry("grid resistance, seen from the SST", drop, z / np.hypot(1, datacenter.GRID_XR), "ohm", 15.0))
+    z = datacenter.V_GRID_KV**2 / (datacenter.SHORT_CIRCUIT_RATIO * datacenter.BLOCKS * datacenter.SST_RATED_MW)
+    found.append(_entry("grid resistance, seen from the plant", drop, z / np.hypot(1, datacenter.GRID_XR), "ohm", 15.0))
     battery, soc = col["battery_mw"], col["soc_pct"]
     moved = float(soc[0] - soc[-1])
     energy = float(battery.sum()) * 0.1 / 3.6

@@ -13,6 +13,7 @@ import datacenter
 import main
 import sst_tests
 from adapter import Tcm5PlantAdapter
+from blocks import global_id
 from sst_tests import BENCH, CASES, CATALOGUE, Run, SstTests
 
 
@@ -195,8 +196,13 @@ class TwinTest(unittest.TestCase):
         self.assertEqual((eq["dc_feeder_1"]["power_kw"], eq["dc_feeder_2"]["power_kw"]), (0.0, 2000.0))
         self.assertEqual((eq["rack_1_01"]["voltage_v"], eq["rack_2_01"]["power_kw"]), (0.0, 125.0))
         self.assertEqual(frame["tags"]["dc.row2.power"], 2.0)
-        self.assertEqual(eq["dc_main"]["status"], "alarm")
-        self.assertEqual(eq["sst_b"]["status"], "warning")
+        self.assertEqual(eq["dc_main_1"]["status"], "alarm")
+        self.assertEqual(frame["sst_test"]["on"][0][0], "dc_main_1")
+        self.assertEqual(eq["sst_1"]["status"], "warning")
+        # The other SSTs are not part of the test.
+        self.assertEqual((eq["sst_2"]["status"], eq["sst_2"]["power_kw"], eq["rack_5_01"]["power_kw"]), ("offline", 0.0, 0.0))
+        self.assertEqual(frame["tags"]["dc.sst2.power"], 0.0)
+        self.assertEqual([s["sst"] for s in frame["datacenter"]["ssts"]], [1])
         self.assertIn("Module 2 of phase B is bypassed", [a["message"] for a in frame["alarms"]])
         self.assertEqual((frame["sst_test"]["mode"], frame["sst_test"]["mode_ok"]), ("Ride-through", False))
         self.assertEqual(frame["datacenter"]["served_pct"], 60)
@@ -206,13 +212,13 @@ class TwinTest(unittest.TestCase):
         world = json.loads((Path(__file__).parents[2] / "worlds/ai_datacenter.world.json").read_text("utf-8"))
         machines = {e["id"] for e in world["equipment"]}
         text = (BENCH / "worker.py").read_text("utf-8")
-        for name in ("grid_line", "hv_sst", "hv_relays", "dc_main", "dc_battery", "ess_dcdc", "sst_a", "sst_c", "dc_feeder_4"):
-            self.assertIn(name, machines)
-            self.assertIn(name.rstrip("ac4"), text)
+        for name in ("grid_line", "hv_sst", "hv_relays", "dc_main", "dc_battery", "ess_dcdc", "sst", "dc_feeder_4"):
+            self.assertIn(global_id(name, 1), machines)
+            self.assertIn(name.rstrip("4"), text)
 
     def test_the_live_plant_waits_and_comes_back_unchanged(self) -> None:
         before = self.dc.step(0.1)
-        volts, charge = self.dc.v, self.dc.soc
+        volts, charge = self.dc.blocks[0].v, self.dc.blocks[0].soc
         self.show({"cf1": 0}, [])
         for _ in range(10):
             self.dc.step(0.1)
@@ -221,7 +227,7 @@ class TwinTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "being played"):
             self.dc.inject_disturbance(equipment_id="grid_line")
         self.dc.update_controls({"running": True})
-        self.assertEqual((self.dc.v, self.dc.soc), (volts, charge))
+        self.assertEqual((self.dc.blocks[0].v, self.dc.blocks[0].soc), (volts, charge))
         self.tests.leave()
         after = self.dc.step(0.1)
         self.assertNotIn("sst_test", after)

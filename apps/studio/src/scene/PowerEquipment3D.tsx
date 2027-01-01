@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { EquipmentArchetype, EquipmentNode, Vec3 } from '@forgeworld/schema'
 import { telemetryStore, useTelemetry } from '../live/telemetryStore'
+import type { TelemetryFrame } from '../types/telemetry'
 import { BoxInstances } from './BoxInstances'
 import { MODULE_COLORS, MODULES_PER_PHASE, moduleColor } from './moduleColors'
 
@@ -13,7 +14,7 @@ export const POWER_ARCHETYPES: ReadonlySet<EquipmentArchetype> = new Set<Equipme
   'disconnector',
   'instrument_transformer',
   'switchgear_panel',
-  'sst_phase',
+  'sst',
   'battery_container',
   'server_rack',
   'cdu',
@@ -22,6 +23,8 @@ export const POWER_ARCHETYPES: ReadonlySet<EquipmentArchetype> = new Set<Equipme
 /** Where the three phases lie across the yard, as in the world's ports. */
 const PHASE_Z = [-1.6, 0, 1.6]
 const SELECTED = '#2563eb'
+/** Modules side by side on one face of an SST. */
+const WIDE = MODULES_PER_PHASE / 2
 const LAMP = { on: '#22c55e', open: '#f59e0b', alarm: '#ef4444', off: '#334155' }
 
 /** An insulator with sheds, 1 m high and standing on its base. Scaled to the height needed. */
@@ -70,18 +73,23 @@ function Lamp({ id, position, size }: { id: string; position: Vec3; size: Vec3 }
   )
 }
 
-function SstPhase({ node, body }: { node: EquipmentNode; body: string }) {
+/** A test case is played on one SST of the plant. */
+const isTested = (f: TelemetryFrame | null, id: string) => f?.datacenter?.ssts.length === 1 && id === `sst_${f.datacenter.ssts[0].sst}`
+
+/** One SST: its three phases are the three tiers, each with 12 modules in front and 12 behind. */
+function Sst({ node, body }: { node: EquipmentNode; body: string }) {
   const [w, h, d] = node.dimensions
   const { modules, lamps, feet } = useMemo(() => {
-    // 24 modules in three tiers of eight. Module 1 is at the top left, where the next cabinet does not hide it.
+    // In the order of the modules of a test case: phase A is the top tier, module 1 in front on the left.
     const modules: Vec3[] = []
     const lamps: Vec3[] = []
     for (let tier = 0; tier < 3; tier++) {
-      for (let n = 0; n < 8; n++) {
-        const x = -w / 2 + ((n + 0.5) * w) / 8
+      for (let n = 0; n < MODULES_PER_PHASE; n++) {
+        const side = n < WIDE ? 1 : -1
+        const x = side * (-w / 2 + (((n % WIDE) + 0.5) * w) / WIDE)
         const y = 1.05 + (2 - tier) * 0.98
-        modules.push([x, y, 0])
-        lamps.push([x + 0.24, y + 0.26, d / 2 - 0.02])
+        modules.push([x, y, (side * d) / 4])
+        lamps.push([x + side * 0.24, y + 0.26, side * (d / 2 - 0.02)])
       }
     }
     const feet = [-w * 0.45, -w * 0.15, w * 0.15, w * 0.45].flatMap((x): Vec3[] => [
@@ -96,14 +104,12 @@ function SstPhase({ node, body }: { node: EquipmentNode; body: string }) {
   })
   // While a test case is played, every module has a voltage of its own. Joined, so that it only
   // counts as new when a colour changes.
-  const first = 'abc'.indexOf(node.id.at(-1) ?? '') * MODULES_PER_PHASE
   const played = useTelemetry((f) => {
     const test = f?.sst_test
-    if (!test?.link || !test.bypass || first < 0) return ''
-    const end = first + MODULES_PER_PHASE
-    return test.link.slice(first, end).map((v, i) => moduleColor(v, Boolean(test.bypass![first + i]))).join()
+    if (!test?.link || !test.bypass || !isTested(f, node.id)) return ''
+    return test.link.map((v, i) => moduleColor(v, Boolean(test.bypass![i]))).join()
   })
-  const colors = useMemo(() => (played || Array(MODULES_PER_PHASE).fill(body).join()).split(','), [played, body])
+  const colors = useMemo(() => (played || Array(3 * MODULES_PER_PHASE).fill(body).join()).split(','), [played, body])
   const lampColors = useMemo(
     () => colors.map((c) => (!played ? lampColor : c === MODULE_COLORS.bypassed ? LAMP.open : c === MODULE_COLORS.empty ? LAMP.off : LAMP.on)),
     [colors, played, lampColor]
@@ -111,12 +117,12 @@ function SstPhase({ node, body }: { node: EquipmentNode; body: string }) {
   // The bar on top shows the state of the whole SST.
   const stateColor = useTelemetry((f) => {
     const test = f?.sst_test
-    if (!test?.mode) return lampColor
+    if (!test?.mode || !isTested(f, node.id)) return lampColor
     return test.mode_ok ? LAMP.on : test.mode === 'Off' || test.mode === 'Blocked' ? LAMP.alarm : LAMP.open
   })
   return (
     <group>
-      {/* A phase stands at up to 35 kV, so it rests on insulators. */}
+      {/* The modules stand at up to 35 kV, so the SST rests on insulators. */}
       {feet.map((p) => (
         <Insulator key={p.join()} position={p} height={0.5} wide={0.8} />
       ))}
@@ -126,16 +132,18 @@ function SstPhase({ node, body }: { node: EquipmentNode; body: string }) {
       {[-w / 2, 0, w / 2].flatMap((x) =>
         [-d / 2, d / 2].map((z) => <Steel key={`${x}_${z}`} size={[0.07, h - 0.85, 0.07]} position={[x, h / 2 + 0.07, z]} />)
       )}
-      <BoxInstances size={[w / 8 - 0.1, 0.76, d - 0.1]} positions={modules} colors={colors} shadows>
+      <BoxInstances size={[w / WIDE - 0.1, 0.76, d / 2 - 0.1]} positions={modules} colors={colors} shadows>
         <meshStandardMaterial roughness={0.45} metalness={0.3} />
       </BoxInstances>
       <BoxInstances size={[0.07, 0.07, 0.06]} positions={lamps} colors={lampColors}>
         <meshBasicMaterial toneMapped={false} />
       </BoxInstances>
-      <mesh position={[0, h - 0.27, d / 2 - 0.05]}>
-        <boxGeometry args={[w * 0.9, 0.08, 0.08]} />
-        <meshStandardMaterial color={stateColor} emissive={stateColor} emissiveIntensity={stateColor === LAMP.off ? 0 : 1.4} />
-      </mesh>
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[0, h - 0.27, side * (d / 2 - 0.05)]}>
+          <boxGeometry args={[w * 0.9, 0.08, 0.08]} />
+          <meshStandardMaterial color={stateColor} emissive={stateColor} emissiveIntensity={stateColor === LAMP.off ? 0 : 1.4} />
+        </mesh>
+      ))}
     </group>
   )
 }
@@ -312,8 +320,8 @@ export const PowerEquipment3D = memo(function PowerEquipment3D({
         </group>
       )
 
-    case 'sst_phase':
-      return <SstPhase node={node} body={body('#3f6ea8')} />
+    case 'sst':
+      return <Sst node={node} body={body('#3f6ea8')} />
     case 'battery_container':
       return <BatteryContainer node={node} body={body('#cbd5e1')} />
     case 'server_rack':

@@ -11,9 +11,9 @@ const SERIES = [
 
 const WIDTH = 320
 const HEIGHT = 64
-/** Fixed, so a swing looks as large as it is: the battery takes at most 2.5 MW, the SST gives 9.72 MW. */
-const MIN_MW = -2.5
-const MAX_MW = 10
+/** Fixed, so a swing looks as large as it is: the batteries take at most 7.5 MW, the three SSTs give 29.2 MW. */
+const MIN_MW = -7.5
+const MAX_MW = 30
 const SPAN_SEC = 30
 const y = (mw: number) => 2 + ((MAX_MW - mw) / (MAX_MW - MIN_MW)) * (HEIGHT - 4)
 
@@ -46,7 +46,7 @@ function PowerChart({ points }: { points: PowerHistoryPoint[] }) {
         }}
         onPointerLeave={() => setHover(null)}
       >
-        {[0, 5, 10].map((mw) => (
+        {[0, 10, 20, 30].map((mw) => (
           <line key={mw} x1="0" x2={WIDTH} y1={y(mw)} y2={y(mw)} className={mw === 0 ? 'zero' : 'grid'} />
         ))}
         {SERIES.map(({ key, color }) => (
@@ -97,6 +97,7 @@ export function DatacenterBar({
   onSelectEquipment: (id: string) => void
 }) {
   const points = usePowerHistory()
+  const rows = state.ssts.flatMap(({ sst }) => [1, 2, 3, 4].map((n) => (sst - 1) * 4 + n))
   const bar = (id: string, label: string, value: string, share: number) => (
     <Bar
       key={id}
@@ -114,7 +115,7 @@ export function DatacenterBar({
       <div className="scada-card">
         <div className="scada-header">
           <Activity size={13} />
-          <span>Power, Last {SPAN_SEC} s (grid lines at 0, 5 and 10 MW)</span>
+          <span>Power, Last {SPAN_SEC} s (grid lines every 10 MW)</span>
         </div>
         <PowerChart points={points} />
       </div>
@@ -125,10 +126,10 @@ export function DatacenterBar({
           <span>Rack Rows (MW)</span>
           <small style={{ marginLeft: 'auto' }}>{state.load_mw.toFixed(2)} MW</small>
         </div>
-        <div className="scada-bars" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-          {[1, 2, 3, 4].map((row) => {
+        <div className="scada-bars" style={{ gridTemplateColumns: `repeat(${rows.length}, 1fr)` }}>
+          {rows.map((row) => {
             const mw = (telemetry.equipment[`dc_feeder_${row}`]?.power_kw ?? 0) / 1000
-            return bar(`dc_feeder_${row}`, `Row ${row}`, mw.toFixed(2), mw / 2.43)
+            return bar(`dc_feeder_${row}`, `${row}`, mw.toFixed(1), mw / 2.43)
           })}
         </div>
       </div>
@@ -136,16 +137,14 @@ export function DatacenterBar({
       <div className="scada-card">
         <div className="scada-header">
           <Thermometer size={13} />
-          <span>Coolant Return (°C)</span>
+          <span>Coolant Return by Row, hotter CDU (°C)</span>
           <small style={{ marginLeft: 'auto' }}>supply {telemetry.equipment.cdu_1_a?.supply_c?.toFixed(0) ?? '–'} °C</small>
         </div>
-        <div className="scada-bars" style={{ gridTemplateColumns: 'repeat(8, 1fr)' }}>
-          {[1, 2, 3, 4].flatMap((row) =>
-            (['a', 'b'] as const).map((side) => {
-              const temp = telemetry.equipment[`cdu_${row}_${side}`]?.temp_c ?? 0
-              return bar(`cdu_${row}_${side}`, `${row}${side.toUpperCase()}`, temp.toFixed(0), (temp - 30) / 35)
-            })
-          )}
+        <div className="scada-bars" style={{ gridTemplateColumns: `repeat(${rows.length}, 1fr)` }}>
+          {rows.map((row) => {
+            const [a, b] = ['a', 'b'].map((side) => telemetry.equipment[`cdu_${row}_${side}`]?.temp_c ?? 0)
+            return bar(`cdu_${row}_${b > a ? 'b' : 'a'}`, `${row}`, Math.max(a, b).toFixed(0), (Math.max(a, b) - 30) / 35)
+          })}
         </div>
       </div>
     </footer>

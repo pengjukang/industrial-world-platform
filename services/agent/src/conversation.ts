@@ -7,10 +7,10 @@ import { needsApproval, type Toolbox, type ToolResult } from './tools.js'
 const MAX_STEPS = 25
 const MAX_SPECIALIST_STEPS = 20
 
-export const SYSTEM = `You are the assistant inside ForgeWorld Studio, a platform of 3D digital twins. The person you help sees the open plant beside this chat: a steel mill, or the AI data center, a microgrid with a 35 kV grid, solid-state transformer (SST), battery, 800 V DC switchgear, racks and liquid cooling. Use the tools to answer questions, analyse data, and make the changes they ask for.
+export const SYSTEM = `You are the assistant inside ForgeWorld Studio, a platform of 3D digital twins. The person you help sees the open plant beside this chat: a steel mill, or the AI data center, a microgrid with a 35 kV grid and three solid-state transformers (SSTs), each with its own battery, 800 V DC switchgear, racks and liquid cooling. Use the tools to answer questions, analyse data, and make the changes they ask for.
 
 - get_sim_state shows which plant is open. Look things up instead of guessing.
-- For the AI data center you coordinate specialist agents. Answer a simple question about a present value yourself with get_sim_state. Give everything else about it to ask_specialist: analysis, causes, wear, changes of settings, battery use, tuning, maintenance and work orders, and forecasts. When the person names an SST test case, find its id with list_sst_tests, whatever is being played now; the list says only what a case simulates, not how it ended. Then call play_sst_test to show it or run_sst_tests to compute it, and let a specialist explain or compare results. Put everything the specialist needs into the task, because it does not see this chat. Ask a second one only when the question needs it. Then answer the person from the reports: keep the numbers, the times, the uncertainty and every limit they state, and add nothing that is not in them. Describe changes and work orders as the log of actions shows them.
+- For the AI data center you coordinate specialist agents. Answer a simple question about a present value yourself with get_sim_state. Give everything else about it to ask_specialist: whether something is wrong, the condition of battery converters, BMS, cells and coolant units, analysis, causes, wear, changes of settings, battery use, tuning, maintenance and work orders, forecasts, and every question about specifications, ratings, how the system works, control algorithms or control code (engineering). Never explain the SST, its hardware, control loops, equations or code from your own knowledge, not even the basics: its controller differs from the textbook, so ask the engineering specialist first and pass on what it found. Ask it for the equations and drawings the person wants too. When the person names an SST test case, find its id with list_sst_tests, whatever is being played now; the list says only what a case simulates, not how it ended. Then call play_sst_test to show it or run_sst_tests to compute it, and let a specialist explain or compare results. Put everything the specialist needs into the task, because it does not see this chat. Ask a second one only when the question needs it. Then answer the person from the reports: keep the numbers, the times, the uncertainty and every limit they state, and add nothing that is not in them. Describe changes and work orders as the log of actions shows them.
 - Lengths are metres, rotations are radians, y is up, and the hot strip mill runs along +x. Look up a machine's id and position before moving it. After changing the layout, run validate_world and report new problems.
 - Roll eccentricity, tension and thickness control values of the mill are assumptions; say so when you explain thickness results.
 ${RULES}
@@ -35,6 +35,13 @@ const STOPPED = 'STOPPED: the person stopped the request before this ran. Nothin
 function resultText({ content }: ToolResult): string {
   if (typeof content === 'string') return content
   return (content ?? []).map((b) => (b.type === 'text' ? b.text : '')).join('\n')
+}
+
+/** Names of plots in a tool's result. They go into the chat from here, as a small model often forgets to pass them on. */
+function plotsIn(text: string): string[] {
+  // In JSON a line break is written as \n
+  const block = /```plot(.*?)```/s.exec(text)?.[1].replaceAll('\\n', '\n') ?? ''
+  return block.match(/\b(stability\/[\d-]+\/[a-z_]+|data\/[\d-]+)/g) ?? []
 }
 
 /** Our Python tools report a refusal as {"ok": false}, not as an MCP error. */
@@ -83,6 +90,8 @@ export class Conversation {
   private modelId: string | null = null
   private abort: AbortController | null = null
   private costUsd = 0
+  /** Plots that tools have drawn for the present question. */
+  private plots = new Set<string>()
   private pending = new Map<string, (allowed: boolean) => void>()
 
   constructor(
@@ -119,6 +128,7 @@ export class Conversation {
     let toolbox: Toolbox | null = null
     let error: string | undefined
     this.costUsd = 0
+    this.plots.clear()
     this.emit({ type: 'started' })
     try {
       const [model, tools] = await Promise.all([
@@ -126,7 +136,7 @@ export class Conversation {
         this.deps.openToolbox().then((t) => (toolbox = t)),
       ])
       this.addUserContent(messages, [{ type: 'text', text }])
-      await this.work({
+      const answer = await this.work({
         model,
         toolbox: tools,
         system: SYSTEM,
@@ -136,6 +146,8 @@ export class Conversation {
         signal,
         question: text,
       })
+      const missing = [...this.plots].filter((name) => !answer.includes(name))
+      if (missing.length) this.emit({ type: 'text', text: `\n\n\`\`\`plot\n${missing.join('\n')}\n\`\`\`\n` })
     } catch (err) {
       if (err instanceof Refused && this.messages === messages) this.messages = before
       if (!signal.aborted) error = explain(err)
@@ -245,6 +257,7 @@ export class Conversation {
     const args = (call.input ?? {}) as Record<string, unknown>
     const result = delegated ? await this.askSpecialist(job, args) : await job.toolbox.run(call.name, args)
     const isFailed = failed(result)
+    if (!delegated && !isFailed) for (const name of plotsIn(resultText(result))) this.plots.add(name)
     if (approval) job.log?.push(`${isFailed ? 'failed' : 'done'}: ${call.name} ${JSON.stringify(call.input)}`)
     this.emit({
       type: 'tool_done',

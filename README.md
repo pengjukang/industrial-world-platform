@@ -150,6 +150,8 @@ Labels, status lights, selection boxes, the floor grid, the floor drawing and th
 
 It reads data and moves the camera by itself. Anything that changes the layout or the mill waits until you press **Allow**; the panel shows every value first. The Studio's Undo does not cover these changes, so ask the agent to put something back.
 
+Answers can hold tables, LaTeX equations, diagrams and charts in Mermaid, and SVG drawings; ask for one when you want it. A button on each drawing shows it larger. Drawings are shown as pictures, so they can neither run scripts nor load anything.
+
 Pick a model in the panel. Switching starts a new conversation, so what you told a local model is not sent to Claude.
 
 **LM Studio** is free, and nothing leaves this machine. Start its server and load a model that supports tools, with a context length of at least 16384 (32768 is better):
@@ -224,42 +226,56 @@ The TCM-5 plant still uses demo formulas (`services/sim-bridge/adapter.py`).
 
 ## AI Data Center Power System
 
-The world `ai_datacenter` shows the power path of an AI data center: a 35 kV yard and switchgear, a 9.72 MW solid-state transformer (one SST with a three-phase 35 kV input: 3 phase strings of 24 modules, star connected), 800 V DC switchgear, a 2.5 MW battery (417 kWh), 64 racks in 4 rows and 8 coolant distribution units (CDUs). Choose it in the world menu. The simulation then switches for everyone who is connected; the mill keeps running in the background.
+The world `ai_datacenter` shows the power path of a 26 MW AI data center: a 35 kV yard and switchgear, and three equal power blocks. Each block has a complete 9.72 MW solid-state transformer (SST; three-phase 35 kV input, 72 modules, 24 in series for each phase), its own 800 V DC bus and switchgear, a 2.5 MW battery (417 kWh), and a hall with 64 racks in 4 rows and 8 coolant distribution units (CDUs). Together that is 29 MW of SSTs, 7.5 MW of batteries and 192 racks. Choose it in the world menu. The simulation then switches for everyone who is connected; the mill keeps running in the background.
 
 - **Live power flow:** marks run along every cable while power flows, and turn round when the battery charges. The side panel, the bar below and the phone show power, voltages, losses, battery charge and coolant temperatures. The lights of the racks follow their power.
-- **Things to try:** training swings on or off, rack load, battery charging or discharging, opening any of the 7 breakers, and *Lose the grid*. The battery then carries the 800 V bus and the racks are cut back to what it can supply, for about 4 minutes. Once the grid is back, the SST restarts in 5 s.
-- **The model** (`services/sim-bridge/datacenter.py`) is a simple one, made to run live. Its losses, junction temperature, bus voltage swings and load shedding were fitted to the switched C model of the SST in PINN_SST_ISOP_improved (commit `8992de7`); `test_datacenter.py` compares it with that model's results at a grid short-circuit ratio of 10.
-- **Assumed, not from a real site:** the layout and all sizes, 130 kW per rack, 0.5 MW for cooling and controls, the shape of the training swings, the grid strength, the coolant flow (1000 L/min per CDU) and temperatures, the 5 s restart, and the alarm limits.
+- **Things to try:** training swings on or off, rack load, battery charging or discharging, opening any of the 19 breakers, *Lose the grid*, and faults to practise on. The side panel shows the whole plant or one SST. Without the grid each battery carries its 800 V bus and the racks are cut back to what it can supply, for about 4 minutes. Once the grid is back, the SSTs restart in 5 s. Losing one SST affects its own four rows only.
+- **The model** (`services/sim-bridge/datacenter.py`) is a simple one, made to run live. Its losses, junction temperature, bus voltage swings and load shedding were fitted to the switched C model of the SST in PINN_SST_ISOP_improved (commit `8992de7`); `test_datacenter.py` compares one SST with that model's results at a grid short-circuit ratio of 10. The plant runs three of them.
+- **Assumed, not from a real site:** the layout and all sizes, three separate 800 V buses without a tie, 130 kW per rack, 0.5 MW for cooling and controls, the shape of the training swings, the grid strength, the coolant flow (1000 L/min per CDU) and temperatures, the 5 s restart, and the alarm limits.
 - **SST test cases:** *SST Tests* lists the 42 cases of the SST dashboard in PINN_SST_ISOP_improved (commit `f2dd5cc`): load steps, sags, weak grid, islanding, earth faults, DC short circuits, module bypass, protection and more. *Run* computes a case and plays it in the 3D view at 1/50 of real speed (1/20 to 1/500 can be chosen), with sparks and a red pulse where the fault is, breakers opening, flows stopping and each of the 72 modules coloured by its link voltage. The panel shows the charts, the result of every check and a map of the modules; click a chart to go to that moment. Results and curves are kept in `services/sim-bridge/data/sst_tests`.
-- **A test case is not the live data center.** It is computed by the dashboard's own averaged model of a 50 Hz, 9.3 MW transformer, while the live model is 60 Hz and 9.72 MW. A banner says so, and the live values wait for everyone. They return 15 s after the end of the case, or at once with *Back to live values*. One case takes half a minute to a few minutes, all of them about ten minutes with 4 at a time (`FORGEWORLD_SST_JOBS`).
+- **A test case is not the live data center.** It is computed by the dashboard's own averaged model of a 50 Hz, 9.3 MW transformer, while the live model is 60 Hz and 9.72 MW for each SST. A banner says so, and the live values wait for everyone. They return 15 s after the end of the case, or at once with *Back to live values*. They are played on SST 1, and the other two stand still meanwhile. One case takes half a minute to a few minutes, all of them about ten minutes with 4 at a time (`FORGEWORLD_SST_JOBS`).
 - **Left out of the test cases:** the dashboard's switched model, which needs a C compiler, and its buttons for disturbing a running case. All 42 cases give the same verdicts as the dashboard's own recordings; newer NumPy rounding changes a few measured values slightly (for example 868 V instead of 863 V). See [`services/sst-bench`](./services/sst-bench/README.md).
-- **Energy management:** the battery can be set by hand, smooth the training swings, hold the grid power below a limit, or keep a reserve for an outage. Smoothing lowers the swing of the grid power at full load from about 5 MW to 1.5 MW.
-- **Coolant pump failure:** the racks a CDU serves slow down after about 15 s and switch off within a minute, until the pump is repaired. The temperature limits are assumed.
+- **Energy management:** the batteries can be set by hand, smooth the training swings, hold the grid power below a limit, or keep a reserve for an outage. Smoothing lowers the swing of the grid power at full load from about 15 MW to 4.5 MW.
+- **Battery converters, BMS and CDUs** (`components.py`): each battery has a DC/DC converter with four power modules and two containers of LFP cells watched by a battery management system (BMS); each CDU has a pump that speeds up against a clogging strainer. Six faults can be caused: a converter module off, bad converter cooling, a weak cell, lost battery cooling, a stopped pump, a clogging strainer. They show in the measurements first and then cost battery power or computing. All ratings and limits are typical assumptions, and the battery does not age.
 - **Work orders:** the agent, or anyone through the tools, can write maintenance work orders. They are listed in the side panel and kept in `services/sim-bridge/data/work_orders.json`.
 - **Not in the live model:** differences between the modules of a phase, the temperature of the SST's transformers, harmonics, reactive power and battery wear.
 
 ### Agents for the microgrid
 
-In the AI data center, the Studio's agent coordinates six specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
+In the AI data center, the Studio's agent coordinates eight specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
 
 | Specialist | For example |
 |---|---|
-| Condition monitoring | "Is anything abnormal?" "Which harmonics are in the grid current in case H03?" |
+| Condition monitoring | "Is anything abnormal?" "How are the battery cells?" "Which harmonics are in the grid current in case H03?" |
 | Health and lifetime | "How do the training swings wear the SiC modules?" |
 | Energy management | "Lower the grid peak with the battery." "What happens if we lose the grid now?" |
 | Root cause analysis | "Run the DC short circuit at full load and explain it." |
 | Service and maintenance | "What should maintenance look at? Write a work order." |
+| Design and controls | "How does the SST shed load?" "Why does the code trip at 1750 V, and where is that limit set?" |
+| Stability | "Sweep the frequencies at the 35 kV connection and show the margins and plots." "How weak may the grid get?" |
 | Optimization | "Has anything drifted?" "Can the SST controller gains be tuned better?" |
 
 What they work with, and how far it goes:
 
 - **Signals** (`signals.py`): FFT with harmonics and THD, and wavelets that date sudden changes. Limits: 1000 Hz in the test cases, 5 Hz live. Switching at 5 and 20 kHz is not in the models.
+- **Condition of converters, BMS and CDUs** (`condition.py`): finds the cause from quantities the load does not change, such as the resistance of the worst cell, kelvin per kW of loss, or the strainer's pressure drop at the same flow. It uses measured values only, not the list of faults that were caused.
+- **Specifications and control code** (`mcp-servers/sim-mcp/library.py`): searches the SST's design, hardware and controls specifications and its control code in C and Python, reads sections and functions with line numbers, and traces where a signal is set and used. It reads and explains code, and proposes changes; it cannot change or run it. Most of the specifications describe a 13.8 kV delta SST, and the agent is told to keep its numbers apart from the 35 kV SST shown here.
 - **Lifing** (`lifing.py`): rainflow counting of the junction temperature with the power cycling equation of Semikron Danfoss AN 21-001, and film capacitor life after Wang and Blaabjerg (2014). These are typical published curves, not those of the parts. The result compares ways of operating; it is not a failure date.
 - **Parameter estimation** (`parameters.py`): loss curve, junction temperature, grid resistance and battery capacity by least squares, each with the error of the method.
+- **Plots** (`plots.py`): ask for any recorded data as a plot: live signals of the plant, of each SST or of a single machine, signals of one or several SST test cases, finished coils of the mill, over time or as a spectrum. The simulation draws them from the recorded values, so the model cannot change a curve; each unit gets its own panel.
+- **Wideband stability** (`stability.py`, `services/sst-bench/sweep.py`): on request, recorders at the 35 kV connection and the 800 V bus of the full SST model and a frequency sweep from 2 Hz to 5 kHz. It gives the SST's admittance in the dq frame, the Middlebrook ratio, Nyquist curves, gain and phase margins, and the grid strength below which instability is expected; the chat shows the plots. A sweep takes two to three minutes and changes nothing. Checked against time simulation: sweeps at short-circuit ratios of 10 and 2.5 both put the limit at 1.7; over time the swing dies out at 1.8 and stays at 1.5. It is a small-signal result of the averaged 50 Hz model, with equal SSTs and a grid without cable capacitance or other plants.
 - **Control tuning** (`tuning.py`): searches five SST controller gains on the full SST model, on a strong and a weak grid, and checks the best on two plants with other tolerances. It only proposes; nothing is changed. The first search of 23 combinations found at most 1.5 % improvement, so the design gains stay.
 - **Battery settings** (`ems_optimizer.py`): tries ten settings on copies of the live plant in a few seconds and ranks them by the aim.
 - **Fault detector** (`services/sst-bench/detector`, `detection.py`): a neural network that names faults in the test cases from measured signals; see below.
 - The knowledge comes from `mcp-servers/sim-mcp/microgrid_handbook.md`, read one topic at a time so that it fits a small local model. There are no service records, parts lists or maker's manuals behind it.
+
+The specifications and the C code are not public, so they are not in this repository. Collect them on your machine into `library/`, which git and the Docker images leave out, and again after a change in those projects:
+
+```bash
+python scripts/build_library.py --model ../PINN_SST_ISOP_improved --specs ../SST
+```
+
+Only committed files are read. Without the library the agent answers from its handbook and says so. With a Claude model, the passages it reads are sent to Anthropic like the rest of the chat; the local model keeps them here.
 
 Other agents use the same tools as for the mill: `set_microgrid_controls` and `inject_disturbance` list what the data center accepts. `list_sst_tests`, `run_sst_tests`, `play_sst_test` and `stop_sst_tests` handle the test cases.
 

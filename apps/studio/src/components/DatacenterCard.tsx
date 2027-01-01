@@ -1,4 +1,5 @@
-import { Activity, Droplets, PlugZap } from 'lucide-react'
+import { useState } from 'react'
+import { Activity, PlugZap } from 'lucide-react'
 import { canOperate } from '../live/access'
 import type { DatacenterState, TelemetryFrame } from '../types/telemetry'
 
@@ -10,32 +11,43 @@ interface DatacenterCardProps {
   send?: (msg: unknown) => void
 }
 
-const BREAKER_NAMES: [id: string, name: string][] = [
-  ['hv_incoming', '35 kV incoming'],
-  ['hv_sst', '35 kV SST'],
-  ['dc_feeder_1', 'Row 1'],
-  ['dc_feeder_2', 'Row 2'],
-  ['dc_feeder_3', 'Row 3'],
-  ['dc_feeder_4', 'Row 4'],
-  ['dc_battery', 'Battery'],
+/** The breakers of the plant, or of one SST with its four rows. */
+const breakersOf = (sst: number): [id: string, name: string][] =>
+  sst === 0
+    ? [['hv_incoming', '35 kV incoming'], ...[1, 2, 3].map((n): [string, string] => [`hv_sst_${n}`, `SST ${n}`])]
+    : [
+        [`hv_sst_${sst}`, '35 kV'],
+        ...[1, 2, 3, 4].map((n) => (sst - 1) * 4 + n).map((row): [string, string] => [`dc_feeder_${row}`, `Row ${row}`]),
+        [`dc_battery_${sst}`, 'Battery'],
+      ]
+const BATTERY_SETTINGS = [-7.5, -3, 0, 3, 7.5]
+/** Faults at the battery and the cooling of an SST: machine and kind. */
+const practiceFaults = (sst: number): [id: string, name: string][] => [
+  [`cdu_${sst * 4 - 2}_b:pump`, `Coolant pump of row ${sst * 4 - 2} stops`],
+  [`cdu_${sst * 4 - 3}_a:strainer`, `Coolant strainer of row ${sst * 4 - 3} clogs`],
+  [`ess_dcdc_${sst}:module`, 'Battery converter loses a power module'],
+  [`ess_dcdc_${sst}:cooling`, 'Battery converter is cooled badly'],
+  [`ess_${sst * 2 - 1}:cell`, `Weak cell in battery container ${sst * 2 - 1}`],
+  [`ess_${sst * 2}:cooling`, `Battery container ${sst * 2} loses its cooling`],
 ]
-const BATTERY_SETTINGS = [-2.5, -1, 0, 1, 2.5]
-const PUMP = 'cdu_2_b'
 const LOAD_SETTINGS = [100, 75, 50, 25, 0]
 
 const batteryText = (mw: number) =>
   Math.abs(mw) < 0.02 ? 'Standing by' : `${mw > 0 ? 'Gives' : 'Takes'} ${Math.abs(mw).toFixed(2)} MW`
 
-export function DatacenterCard({ telemetry, state, setControls, send }: DatacenterCardProps) {
+export function DatacenterCard({ telemetry, state: plant, setControls, send }: DatacenterCardProps) {
   const { controls, faults, alarms, sst_test: test } = telemetry
+  const [chosen, setChosen] = useState(0)
+  const shown = test ? 0 : chosen
+  const state = { ...plant, ...plant.ssts.find((s) => s.sst === shown) }
   const supply =
     state.restart_sec !== null
       ? `SST restarts in ${state.restart_sec.toFixed(0)} s`
-      : { grid: 'Grid through the SST', battery: 'Battery only', off: 'None' }[state.state]
+      : { grid: 'Grid through the SST', battery: 'Battery only', off: 'None', mixed: 'Not all from the grid' }[state.state]
   const values: [name: string, value: string][] = [
     ['800 V Supply', supply],
     ['Load Served', `${state.served_pct} %`],
-    ['Grid Power', `${state.grid_mw.toFixed(2)} MW`],
+    [shown ? 'From the Grid' : 'Grid Power', `${state.grid_mw.toFixed(2)} MW`],
     ['Grid Voltage', state.grid_hz === null ? 'lost' : `${state.grid_kv.toFixed(1)} kV, ${state.grid_hz.toFixed(test ? 2 : 0)} Hz`],
     ['Racks', `${state.racks_mw.toFixed(2)} MW`],
     ['SST Losses', `${state.loss_kw.toFixed(0)} kW`],
@@ -52,6 +64,25 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
         <Activity size={14} className="ok" />
         <span>{test ? 'SST Test Case (played, not live)' : 'Live Power Flow (simulation)'}</span>
       </div>
+      {!test && (
+        <div className="chip-grid" role="group" aria-label="Show the whole plant or one SST" style={{ marginBottom: 8 }}>
+          {[0, ...plant.ssts.map((s) => s.sst)].map((n) => {
+            const one = plant.ssts.find((s) => s.sst === n)
+            const trouble = one && (one.state !== 'grid' || one.served_pct < 100)
+            return (
+              <button
+                key={n}
+                type="button"
+                className={`chip ${chosen === n ? 'active' : ''}`}
+                aria-pressed={chosen === n}
+                onClick={() => setChosen(n)}
+              >
+                {n === 0 ? 'Whole plant' : `SST ${n}${trouble ? ' (!)' : ''}`}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div className="kv-grid" style={{ marginBottom: 8 }}>
         {values.map(([name, value]) => (
           <div key={name}>
@@ -91,7 +122,7 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
               aria-label="Energy management"
               value={controls.ems_mode}
               onChange={(e) => setControls({ ems_mode: e.target.value as typeof controls.ems_mode })}
-              title="What the battery does while the grid is there"
+              title="What the batteries of all SSTs do while the grid is there"
             >
               <option value="manual">Energy: by hand</option>
               <option value="smooth">Energy: smooth the swings</option>
@@ -109,7 +140,7 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
                   .sort((a, b) => a - b)
                   .map((mw) => (
                     <option key={mw} value={mw}>
-                      Battery: {mw === 0 ? 'stand by' : `${mw > 0 ? 'discharge' : 'charge'} ${Math.abs(mw)} MW`}
+                      Batteries: {mw === 0 ? 'stand by' : `${mw > 0 ? 'discharge' : 'charge'} ${Math.abs(mw)} MW`}
                     </option>
                   ))}
               </select>
@@ -125,17 +156,23 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
                 Lose the grid
               </button>
             )}
-            {faults.includes(PUMP) || (
-              <button
-                type="button"
-                className="chip"
-                onClick={() => send({ type: 'disturbance', delta_mm: 0, equipment_id: PUMP })}
-                title="No coolant for racks 9 to 16 of row 2: they slow down at 60 °C and switch off at 66 °C"
-              >
-                <Droplets size={11} style={{ marginRight: 3 }} />
-                Stop a coolant pump
-              </button>
-            )}
+            <select
+              className="chip"
+              aria-label="Practise a fault"
+              title={`Cause a fault at SST ${shown || 1} to practise. It stays until you clear the faults`}
+              value=""
+              onChange={(e) => {
+                const [equipment_id, kind] = e.target.value.split(':')
+                send({ type: 'disturbance', delta_mm: 0, equipment_id, kind })
+              }}
+            >
+              <option value="">Practise a fault at SST {shown || 1}…</option>
+              {practiceFaults(shown || 1).map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
             {faults.length > 0 && (
               <button type="button" className="chip" onClick={() => send({ type: 'clear_faults' })}>
                 Clear faults
@@ -143,10 +180,10 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
             )}
           </div>
           <p className="muted" style={{ margin: '8px 0 4px' }}>
-            Breakers: click to open or close
+            Breakers{shown ? ` of SST ${shown}` : ''}: click to open or close
           </p>
           <div className="chip-grid">
-            {BREAKER_NAMES.map(([id, name]) => {
+            {breakersOf(shown).map(([id, name]) => {
               const closed = controls.breakers?.[id] ?? true
               return (
                 <button

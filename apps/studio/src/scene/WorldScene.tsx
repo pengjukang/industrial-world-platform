@@ -150,6 +150,8 @@ export const WorldScene = memo(function WorldScene({
   }, [scene, selectedId, world.equipment])
 
   const haze = lighten(world.campus.groundColor, 0.12)
+  // The shadows reach over sites deeper than a single hall.
+  const shade = Math.max(1, world.campus.size[1] / 65)
 
   return (
     <>
@@ -189,17 +191,17 @@ export const WorldScene = memo(function WorldScene({
       <ambientLight intensity={0.8 * brightness} color="#cbd5e1" />
       <hemisphereLight args={['#dbeafe', '#64748b']} intensity={1.1 * brightness} />
       <directionalLight
-        position={[24, 34, 22]}
+        position={[24 * shade, 34 * shade, 22 * shade]}
         intensity={2.6 * brightness}
         color="#f8fafc"
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-45}
-        shadow-camera-right={45}
-        shadow-camera-top={40}
-        shadow-camera-bottom={-40}
+        shadow-camera-left={-45 * shade}
+        shadow-camera-right={45 * shade}
+        shadow-camera-top={40 * shade}
+        shadow-camera-bottom={-40 * shade}
         shadow-camera-near={2}
-        shadow-camera-far={110}
+        shadow-camera-far={110 * shade}
         shadow-bias={-0.0004}
       />
 

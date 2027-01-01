@@ -14,3 +14,6 @@ assets/uploads/
 services/agent/data/
 # Who may use the Studio from other machines
 services/gateway/data/
+
+# The SST specifications and control code for the agent, which are not public
+library/

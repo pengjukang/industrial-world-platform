@@ -1827,3 +1827,108 @@ body,
   justify-self: stretch;
   margin: 0 8px;
 }
+
+/* An answer's Markdown, formulas and drawings */
+.agent-rich {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-log .agent-rich p {
+  white-space: normal;
+}
+
+.agent-rich > * {
+  margin: 0 0 8px;
+}
+
+.agent-rich > :last-child {
+  margin-bottom: 0;
+}
+
+.agent-rich :is(h1, h2, h3, h4) {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.agent-rich :is(ul, ol) {
+  padding-left: 18px;
+}
+
+.agent-rich pre {
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 30%);
+  font-size: 11px;
+  overflow-wrap: normal;
+}
+
+.agent-rich .katex {
+  overflow-wrap: normal;
+}
+
+.agent-rich .katex-display {
+  overflow: auto hidden;
+  margin: 8px 0;
+  padding: 2px 0;
+}
+
+.agent-table {
+  overflow-x: auto;
+}
+
+.agent-table :is(th, td) {
+  padding: 3px 8px 3px 0;
+  border-bottom: 1px solid rgb(148 163 184 / 25%);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.agent-drawing {
+  position: relative;
+}
+
+.agent-drawing > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 420px;
+  object-fit: contain;
+  padding: 8px;
+  border-radius: 6px;
+  background: #fff; /* drawings are made for paper */
+}
+
+.agent-drawing > .btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.agent-drawing-large {
+  max-width: 94vw;
+  max-height: 94vh;
+  padding: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.agent-drawing-large::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.agent-drawing-large > img {
+  display: block;
+  width: 88vw;
+  height: auto;
+  max-height: 84vh;
+  object-fit: contain;
+}
+
+.agent-drawing-large > .btn {
+  display: block;
+  margin: 0 0 8px auto;
+}

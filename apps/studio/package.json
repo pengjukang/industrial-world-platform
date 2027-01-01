@@ -13,9 +13,15 @@
     "@forgeworld/schema": "0.1.0",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.17.10",
+    "katex": "0.19.8",
     "lucide-react": "^0.469.0",
+    "mermaid": "^13.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "three": "^0.170.0"
   },
   "devDependencies": {

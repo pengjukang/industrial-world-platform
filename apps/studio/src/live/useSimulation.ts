@@ -12,6 +12,10 @@ const SIM_URL = new URL(
 /** The hot strip mill HMI, served by the simulation bridge. */
 export const HMI_URL = new URL('/hmi', SIM_URL.replace(/^ws/, 'http')).href
 
+/** A plot by the simulation, named as in its result: stability/<study>/<plot> or data/<number>. */
+export const plotUrl = (name: string) =>
+  new URL(name.replace(/^stability\//, '/api/stability/plots/').replace(/^data\//, '/api/plots/'), SIM_URL.replace(/^ws/, 'http')).href
+
 /** Add alerts for the thresholds stored in the world to what the simulation reports. */
 function withWorldThresholds(frame: TelemetryFrame, world: WorldDocument): TelemetryFrame {
   const reported = new Set(frame.alarms.map((a) => a.equipmentId))

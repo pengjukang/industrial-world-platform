@@ -11,6 +11,11 @@ The engine uses PyTorch only to create two neural networks, so the worker runs w
 other is a small trained correction in the battery converter (`src/pinn_sst/models/dab_pinn.py`);
 `battery_converter_weights.npz` holds its weights, from `outputs/dab_3level_pinn_weights.pt` of the same commit.
 
+## Frequency sweep
+
+`sweep.py` adds small voltages at 90 frequencies (2 Hz to 5 kHz) at the 35 kV connection, or a current at the 800 V bus, and
+records voltages and currents; `services/sim-bridge/stability.py` runs it four times and works out the stability margins.
+
 ## Fault detector
 
 `detector/` holds the neural network that names faults in the test cases. `net.py` runs it with NumPy only. To train it again

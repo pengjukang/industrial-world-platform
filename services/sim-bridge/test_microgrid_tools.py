@@ -27,15 +27,18 @@ def watched(seconds: float, **controls: object) -> tuple[AiDatacenter, analysis.
 class AnalysisTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.sim, cls.history = watched(60, battery_mw=2.0)
+        cls.sim, cls.history = watched(60, battery_mw=6.0)
 
     def test_normal_running_passes_its_checks(self) -> None:
         found = self.history.analyze(5)
         self.assertTrue(all(c["ok"] for c in found["checks"]), found["checks"])
         self.assertEqual(found["load_swing"]["period_sec"], 2.0)
         self.assertEqual(found["events"], [])
-        # 2 MW for one minute
-        self.assertAlmostEqual(found["energy"]["battery_discharged_kwh"], 33.3, delta=1.5)
+        # 6 MW for one minute, 2 of them from each battery
+        self.assertAlmostEqual(found["energy"]["battery_discharged_kwh"], 100, delta=4.5)
+        one = self.history.analyze(5, sst=1)
+        self.assertAlmostEqual(one["energy"]["battery_discharged_kwh"], 33.3, delta=1.5)
+        self.assertEqual(one["outlook"]["if_grid_is_lost_now"], found["outlook"]["if_grid_is_lost_now"])
         self.assertIn("if_grid_is_lost_now", found["outlook"])
 
     def test_grid_loss_is_found_with_its_time(self) -> None:
@@ -48,8 +51,19 @@ class AnalysisTest(unittest.TestCase):
         lost = next(e for e in found["events"] if "grid supply is lost" in e["what"])
         self.assertAlmostEqual(lost["sec_ago"], 4.9, delta=0.2)
 
+    def test_checks_name_the_sst_that_differs(self) -> None:
+        sim, history = watched(15)
+        sim.inject_disturbance(0, "hv_sst_2")
+        for _ in range(50):
+            history.add(sim.step(0.1))
+        found = history.analyze(1)
+        served = next(c for c in found["checks"] if "load served" in c["check"])
+        self.assertFalse(served["ok"])
+        self.assertIn("SST 1: lowest 100 %, SST 2: lowest 25 %", served["measured"])
+        self.assertTrue(found["outlook"]["holds_for"].startswith("SST 2"))
+
     def test_parameters_come_out_as_designed(self) -> None:
-        found = parameters.live({k: self.history.values(k, 5) for k in analysis.LIVE})["parameters"]
+        found = parameters.live({k: self.history.values(k, 5, 1) for k in analysis.LIVE}, self.history.values("grid_mw", 5))["parameters"]
         for entry in found:
             self.assertIsNotNone(entry["estimate"], entry)
             self.assertLess(abs(entry["difference_pct"]), 15, entry)
@@ -57,7 +71,7 @@ class AnalysisTest(unittest.TestCase):
 
     def test_a_steady_load_does_not_tell_the_loss_curve(self) -> None:
         _, history = watched(20, load_profile="steady")
-        found = parameters.live({k: history.values(k, 0.2) for k in analysis.LIVE})["parameters"]
+        found = parameters.live({k: history.values(k, 0.2, 2) for k in analysis.LIVE}, history.values("grid_mw", 0.2))["parameters"]
         self.assertIsNone(found[0]["estimate"])
 
 
@@ -69,25 +83,26 @@ class EnergyManagementTest(unittest.TestCase):
             return values.min(), values.max()
 
         low, high = grid()
-        self.assertGreater(high - low, 4.5)
+        self.assertGreater(high - low, 13.5)
         low, high = grid(ems_mode="smooth", reserve_pct=60)
-        self.assertLess(high - low, 2.0)
-        self.assertLess(grid(ems_mode="limit_grid", grid_limit_mw=7.5)[1], 7.7)
+        self.assertLess(high - low, 6.0)
+        self.assertLess(grid(ems_mode="limit_grid", grid_limit_mw=22.5)[1], 23.1)
 
     def test_reserve_charges_and_then_stands_by(self) -> None:
         sim = AiDatacenter()
-        sim.soc = 0.50
+        for block in sim.blocks:
+            block.soc = 0.50
         sim.update_controls({"ems_mode": "reserve", "reserve_pct": 52})
         for _ in range(3000):
             frame = sim.step(0.1)
-        self.assertAlmostEqual(sim.soc * 100, 52, delta=1)
-        self.assertLess(abs(frame["datacenter"]["battery_mw"]), 0.5)
+        self.assertAlmostEqual(frame["datacenter"]["soc_pct"], 52, delta=1)
+        self.assertLess(abs(frame["datacenter"]["battery_mw"]), 1.5)
 
     def test_options_are_tried_on_copies(self) -> None:
         sim = AiDatacenter()
-        soc = sim.soc
+        soc = sim.blocks[0].soc
         found = ems_optimizer.compare(sim, "low_peak")
-        self.assertEqual((sim.soc, sim.controls["ems_mode"]), (soc, "manual"))
+        self.assertEqual((sim.blocks[0].soc, sim.controls["ems_mode"]), (soc, "manual"))
         best, peaks = found["best_first"][0], {json.dumps(r["setting"]): r["grid_peak_mw"] for r in found["best_first"]}
         self.assertEqual(best["setting"]["ems_mode"], "limit_grid")
         self.assertLess(best["grid_peak_mw"], peaks[json.dumps({"ems_mode": "manual", "battery_mw": 0.0})])
@@ -110,7 +125,7 @@ class CoolingTest(unittest.TestCase):
         self.assertEqual(last["equipment"]["cdu_2_b"]["flow_lpm"], 0)
         self.assertTrue(any("off: coolant too hot" in a["message"] for a in last["alarms"]))
         # What the racks and pumps take is what the bus gives.
-        rows = sum(last["equipment"][f"dc_feeder_{r}"]["power_kw"] for r in range(1, 5))
+        rows = sum(last["equipment"][f"dc_feeder_{r}"]["power_kw"] for r in range(1, 13))
         self.assertAlmostEqual(rows / 1000, last["datacenter"]["load_mw"], delta=0.01)
         sim.clear_faults()
         for _ in range(900):
@@ -160,7 +175,7 @@ class WorkOrderTest(unittest.TestCase):
                 orders.add("cdu_2_b", "Replace the pump", "again", "now")
             with self.assertRaises(ValueError):
                 orders.add("cdu_2_b", "Other", "", "someday")
-            self.assertEqual(orders.add("sst_a", "Check", "", "this week")["id"], 2)
+            self.assertEqual(orders.add("sst_1", "Check", "", "this week")["id"], 2)
             self.assertFalse(orders.close(first["id"])["open"])
             self.assertEqual([o["open"] for o in WorkOrders(orders.file).all()], [False, True])
             with self.assertRaises(ValueError):

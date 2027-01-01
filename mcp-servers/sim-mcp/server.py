@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import httpx
+import library
 
 try:
     from mcp.server.mcpserver import MCPServer as FastMCP
@@ -69,7 +70,7 @@ def _compact_datacenter(state: dict) -> dict:
     racks: dict[str, list[dict]] = {}
     equipment = {}
     for key, values in state["equipment"].items():
-        if match := re.fullmatch(r"rack_(\d)_\d\d", key):
+        if match := re.fullmatch(r"rack_(\d+)_\d\d", key):
             racks.setdefault(f"row_{match[1]}", []).append(values)
         else:
             equipment[key] = {k: v for k, v in values.items() if k != "status" or v != "nominal"}
@@ -89,6 +90,9 @@ def _compact_datacenter(state: dict) -> dict:
     unused = {"manual": ("grid_limit_mw", "reserve_pct"), "smooth": ("battery_mw", "grid_limit_mw"), "limit_grid": ("battery_mw",),
               "reserve": ("battery_mw", "grid_limit_mw")}.get(small["controls"].get("ems_mode"), ())
     small["controls"] = {k: v for k, v in small["controls"].items() if k not in unused}
+    if small.get("alarms") and "sst_test" not in small:
+        small["about_alarms"] = ("These are symptoms. Cause and next step of an alarm at a battery converter, BMS or coolant unit come from "
+                                 "inspect_components, which the monitoring specialist has; do not answer what is wrong without it")
     return {**small, "equipment": equipment, "racks_min_max": ranges}
 
 
@@ -193,32 +197,34 @@ def set_microgrid_controls(
 ) -> str:
     """Operate the live AI data center. Give only what changes.
 
-    ems_mode: what the battery does. "manual" gives battery_mw (-2.5 charging to 2.5 discharging);
-    "smooth" evens out the grid power; "limit_grid" keeps it below grid_limit_mw (1-10); "reserve"
+    ems_mode: what the battery does. "manual" gives battery_mw (-7.5 charging to 7.5 discharging, for the three batteries together);
+    "smooth" evens out the grid power; "limit_grid" keeps it below grid_limit_mw (3-30, whole plant); "reserve"
     charges to reserve_pct (25-95) for an outage. battery_mw works in "manual" only.
     load_profile: "training" swings the racks' power, "steady" holds it. rack_load_pct: 0-100.
-    breakers: e.g. {"dc_feeder_1": false} opens one: hv_incoming, hv_sst, dc_feeder_1 to
-    dc_feeder_4, dc_battery. running: false pauses the simulation."""
+    breakers: e.g. {"dc_feeder_1": false} opens one: hv_incoming, hv_sst_1 to _3, dc_feeder_1 to
+    dc_feeder_12 (four rows for each SST), dc_battery_1 to _3. running: false pauses the simulation."""
     given = {"ems_mode": ems_mode, "grid_limit_mw": grid_limit_mw, "reserve_pct": reserve_pct, "battery_mw": battery_mw,
              "load_profile": load_profile, "rack_load_pct": rack_load_pct, "breakers": breakers, "running": running}
     return _req("POST", "/api/controls", {k: v for k, v in given.items() if v is not None})
 
 
 @mcp.tool()
-def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None) -> str:
+def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None, kind: str | None = None) -> str:
     """Inject an entry strip gauge disturbance (mm). With equipment_id, also raise a fault
     alarm on that equipment, which stays on until clear_faults or reset_simulation.
 
     It acts on the live plant. To show or explain a fault use run_sst_tests instead.
 
-    In the AI data center only equipment_id counts: a breaker (hv_incoming, hv_sst, dc_battery, or
-    dc_feeder_1 to dc_feeder_4 for rows 1 to 4) trips and
-    stays open until the fault is cleared and it is closed again; grid_line loses the 35 kV supply;
-    cdu_1_a to cdu_4_b stops that coolant pump, and its 8 racks slow down at 60 C and switch off at 66 C."""
+    In the AI data center only equipment_id counts: a breaker (hv_incoming, hv_sst_1 to _3, dc_battery_1 to _3, or
+    dc_feeder_1 to dc_feeder_12 for the rows) trips and stays open until the fault is cleared and it is closed again;
+    grid_line loses the 35 kV supply. Three families have two kinds of fault each, the first when kind is left out:
+    cdu_1_a to cdu_12_b: "pump" stops it, its 8 racks slow down at 60 C and switch off at 66 C; "strainer" clogs in 3 minutes.
+    ess_dcdc_1 to _3: "module", one of four power modules stops; "cooling", its heat sinks no longer cool well.
+    ess_1 to ess_6 (battery containers): "cell", one cell gets a high resistance; "cooling", the cooling nearly stops."""
     return _req(
         "POST",
         "/api/disturbance",
-        {"delta_mm": delta_mm, "equipment_id": equipment_id},
+        {"delta_mm": delta_mm, "equipment_id": equipment_id, "kind": kind},
     )
 
 
@@ -327,43 +333,54 @@ def compare_sst_tests(signal: str = "vbus") -> str:
 
 
 @mcp.tool()
-def analyze_microgrid(minutes: float = 5) -> str:
+def analyze_microgrid(minutes: float = 5, sst: int = 0) -> str:
     """Monitor and analyse the live AI data center over the last minutes (up to 60): checks against
     limits, statistics of every main signal, energy, SST efficiency, the rhythm of the load swings,
     alarms that came and went with their times, and an outlook: battery time left, spare SST power,
-    temperature trends, and what would be served if the grid were lost now."""
-    return json.dumps(_fetch("GET", f"/api/datacenter/analysis?{urlencode({'minutes': minutes})}"), ensure_ascii=False)
+    temperature trends, and what would be served if the grid were lost now. components names battery converters,
+    BMS and coolant units that are not normal; inspect_components tells more. sst: 0 the whole plant, or 1, 2, 3
+    for one SST with its bus, battery and four rows."""
+    return json.dumps(_fetch("GET", f"/api/datacenter/analysis?{urlencode({'minutes': minutes, 'sst': sst})}"), ensure_ascii=False)
+
+
+@mcp.tool()
+def inspect_components(kind: str, minutes: float = 5) -> str:
+    """Condition of the battery's DC/DC converters (kind "dcdc"), battery containers with their BMS ("bms": cell
+    voltages, temperatures, weakest cell) or coolant units ("cdu": flow, pump, strainer), or of one machine by its id
+    (ess_dcdc_1, ess_4, cdu_7_b). For each: state normal, watch or act, findings with the measured and the normal value,
+    likely cause and next step, and the values now. The state comes from the last minute."""
+    return json.dumps(_fetch("GET", f"/api/datacenter/condition?{urlencode({'kind': kind.strip().lower(), 'minutes': minutes})}"), ensure_ascii=False)
 
 
 @mcp.tool()
 def analyze_signal(signal: str, method: str = "fft", case: str = "", from_ms: float = 0, to_ms: float | None = None,
-                   minutes: float = 2) -> str:
+                   minutes: float = 2, sst: int = 0) -> str:
     """Signal processing. method "fft" gives the strongest frequencies with amplitudes, and for grid
     voltages and currents (va, vb, vc, ia, ib, ic) also harmonics and THD. method "wavelet" gives when
     each frequency band is strongest and the moments of sudden change. With case: a signal of that SST
     test (vbus, ia, lmax, P, ...), 2000 values a second, up to 1000 Hz; from_ms and to_ms choose a part,
     for a steady THD one without a disturbance. Without case: a live signal (grid_mw, load_mw, bus_v,
-    junction_c, ...) of the last minutes, 10 values a second, up to 5 Hz."""
-    query = {"signal": signal, "method": method, "case": case, "t_from": from_ms / 1000, "minutes": minutes}
+    junction_c, ...) of the last minutes, 10 values a second, up to 5 Hz; sst 1, 2 or 3 for one SST, 0 for the whole plant."""
+    query = {"signal": signal, "method": method, "case": case, "t_from": from_ms / 1000, "minutes": minutes, "sst": sst}
     if to_ms is not None:
         query["t_to"] = to_ms / 1000
     return json.dumps(_fetch("GET", f"/api/signal?{urlencode(query)}"), ensure_ascii=False)
 
 
 @mcp.tool()
-def estimate_wear(minutes: float = 5) -> str:
-    """Lifing: wear of the SST's SiC modules (junction temperature swings) and link capacitors (hot spot
+def estimate_wear(minutes: float = 5, sst: int = 1) -> str:
+    """Lifing of one SST (1, 2 or 3): wear of its SiC modules (junction temperature swings) and link capacitors (hot spot
     and voltage) if the live plant went on as in the last minutes, and what smoothing by the battery would
     change. For comparing ways of operating, never a failure date: always tell the basis it gives."""
-    return json.dumps(_fetch("GET", f"/api/datacenter/wear?{urlencode({'minutes': minutes})}"), ensure_ascii=False)
+    return json.dumps(_fetch("GET", f"/api/datacenter/wear?{urlencode({'minutes': minutes, 'sst': sst})}"), ensure_ascii=False)
 
 
 @mcp.tool()
-def measure_microgrid(seconds: int = 30) -> str:
+def measure_microgrid(seconds: int = 30, sst: int = 0) -> str:
     """Wait 10 to 45 seconds and analyse only that time. Use it after a change to measure its effect."""
     seconds = min(45, max(10, seconds))
     time.sleep(seconds + 1)
-    return analyze_microgrid(seconds / 60)
+    return analyze_microgrid(seconds / 60, sst)
 
 
 @mcp.tool()
@@ -375,11 +392,11 @@ def compare_ems_options(aim: str) -> str:
 
 
 @mcp.tool()
-def estimate_parameters(case: str = "", minutes: float = 5) -> str:
-    """Estimate plant parameters from measured values, beside the design. Without case, of the live data
+def estimate_parameters(case: str = "", minutes: float = 5, sst: int = 1) -> str:
+    """Estimate plant parameters from measured values, beside the design. Without case, of one SST (1, 2 or 3) of the live data
     center: SST loss curve, junction temperature, grid resistance, battery capacity. With case, of an SST
     test: grid strength, reactor and link capacitor as the controller's estimators found them, and losses."""
-    path = f"/api/sst-tests/{quote(case, safe='')}/parameters" if case else f"/api/datacenter/parameters?{urlencode({'minutes': minutes})}"
+    path = f"/api/sst-tests/{quote(case, safe='')}/parameters" if case else f"/api/datacenter/parameters?{urlencode({'minutes': minutes, 'sst': sst})}"
     return json.dumps(_fetch("GET", path), ensure_ascii=False)
 
 
@@ -422,6 +439,55 @@ def get_sst_tuning(max_seconds: int = 40) -> str:
         time.sleep(1)
 
 
+def _with_plots(found: dict) -> str:
+    """The Studio's agent finds the block and puts the plots under the answer, whatever the model writes."""
+    plots = found.pop("plots", [])
+    if plots:
+        found["plots_shown"] = "The chat shows these plots under your answer by itself, so do not draw them again:\n```plot\n" + "\n".join(plots) + "\n```"
+    return json.dumps(found, ensure_ascii=False)
+
+
+@mcp.tool()
+def plot_data(signals: list[str], cases: list[str] | None = None, coil: str = "", minutes: float = 5, ssts: list[int] | None = None,
+              from_ms: float = 0, to_ms: float | None = None, spectrum: bool = False, title: str = "") -> str:
+    """Plot recorded data in the chat, whenever a plot, curve, trend or graph is asked for. Up to 4 lines of the same unit;
+    each other unit gets its own panel. Plots over time; spectrum=true only when a spectrum, frequencies or FFT are asked for.
+    Live data center (no cases, no coil), the last minutes, up to 60: grid_mw, sst_mw, battery_mw, load_mw, loss_kw, grid_kv,
+    bus_v, junction_c, soc_pct, served_pct, coolant_c; ssts [0] is the whole plant, [1,2,3] one line for each SST. Also single
+    machines as id.value: ess_3.cell_min_mv, cdu_7_a.strainer_kpa, ess_dcdc_1.temp_c.
+    SST test cases: cases by id, such as ["SAG_60"], several to compare; signals vbus, P, Pload, Pbat, ipk, ia, ib, ic, va,
+    vb, vc, vp, lmax, lmin, tj, f, served, i_flt and others; from_ms and to_ms choose a part.
+    Hot strip mill: coil "latest" or a key from list_coils; signals thickness_mm, fdt_c, ct_c."""
+    body = {"signals": signals, "cases": cases or [], "coil": coil, "minutes": minutes, "ssts": ssts or [0], "t_from": from_ms / 1000,
+            "t_to": None if to_ms is None else to_ms / 1000, "kind": "spectrum" if spectrum else "time", "title": title}
+    return _with_plots(_fetch("POST", "/api/plots", body))
+
+
+@mcp.tool()
+def run_stability_sweep(scr: float = 10, load_pct: float | None = None, battery_mw: float = 0, ssts: int = 3,
+                        gains: dict[str, float] | None = None) -> str:
+    """Wideband stability assessment of the data center: puts recorders at the 35 kV connection (POC) and the 800 V bus of the
+    full SST model, sweeps 2 Hz to 5 kHz with small injections, and works out impedances, Middlebrook ratio, Nyquist curves,
+    gain and phase margins. scr: short-circuit ratio of the grid for the whole plant, 1.2 to 40. load_pct: load of each SST,
+    as now in the live twin when left out. battery_mw: of the whole plant, discharging positive. ssts: how many are connected.
+    gains: multiples of the design gains to try (energy_p, energy_i, feedforward, bus_trim, current_p). Takes some minutes
+    and changes nothing in the live twin; the same setting is not computed twice. Then get_stability_result."""
+    body = {"scr": scr, "battery_mw": battery_mw, "ssts": ssts, "gains": gains or {}} | ({"load_pct": load_pct} if load_pct else {})
+    return _with_plots(_fetch("POST", "/api/stability", body))
+
+
+@mcp.tool()
+def get_stability_result(max_seconds: int = 45) -> str:
+    """The latest stability sweep: progress, or verdict, margins with their frequencies, Middlebrook ratio, and the plots to
+    show in the chat (impedances, ratio, Nyquist). Waits up to 45 seconds; call it again while the state is sweeping."""
+    deadline = time.monotonic() + min(45, max(0, max_seconds))
+    while True:
+        found = _fetch("GET", "/api/stability")
+        if found.get("state") != "sweeping" or time.monotonic() > deadline:
+            return _with_plots(found)
+        time.sleep(1)
+
+
 @mcp.tool()
 def list_work_orders(only_open: bool = True) -> str:
     """Maintenance work orders of the data center."""
@@ -453,10 +519,51 @@ HANDBOOK = dict(
 def microgrid_handbook(topic: str) -> str:
     """Read the engineering handbook of the AI data center microgrid before explaining equipment,
     operation, protection or a fault. Topics: overview, equipment_35kv, sst, dc_800v, battery,
-    racks_cooling, operation, ems, protection, diagnosis, prognosis, signal_processing, tuning,
-    maintenance, test_cases, limits_of_model."""
+    converter, bms, racks_cooling, cdu, operation, ems, protection, diagnosis, prognosis, signal_processing, tuning,
+    maintenance, test_cases, control_code, control_theory, stability, limits_of_model."""
     text = HANDBOOK.get(topic.strip().lower())
     return text.strip() if text else f"No topic '{topic}'. Topics: {', '.join(HANDBOOK)}"
+
+
+@mcp.tool()
+def search_sst_library(query: str, source: str = "") -> str:
+    """Search the SST's specifications and control code: ratings, requirements, how it works, control algorithms, gains,
+    limits, protection, known open points. Use technical English words, or names such as CTL-04, PRT-03, v_link_ov_trip.
+    source: "this_sst" (design basis and review of the 35 kV SST of this data center), "code" (its control code),
+    "spec_pack" (full design, hardware, controls and test specifications, but of a 13.8 kV delta SST, another machine);
+    empty searches all three. Read a hit with read_sst_library before you answer from it."""
+    found = library.library()
+    if found is None:
+        return library.MISSING
+    if source and source not in library.SOURCES:
+        return json.dumps({"ok": False, "error": f"Unknown source '{source}'. Sources: {', '.join(library.SOURCES)}"})
+    wanted = [source] if source else list(library.SOURCES)
+    return json.dumps({"version": found.version, **{s: {"what": library.SOURCES[s], "hits": found.search(query, s, 7 if source else 4)} for s in wanted}},
+                      ensure_ascii=False)
+
+
+@mcp.tool()
+def read_sst_library(name: str, part: int = 1) -> str:
+    """Read a section or a piece of control code by the id that search_sst_library gave, a function by its name
+    (sst_load_shed_step), or lines of a file (sst_controller.c:480-560). Code comes with its line numbers. Long ones come
+    in parts."""
+    found = library.library()
+    return json.dumps(found.read(name, part), ensure_ascii=False) if found else library.MISSING
+
+
+@mcp.tool()
+def trace_in_code(name: str) -> str:
+    """Where a variable, parameter, constant or function of the SST's control code is set and where it is used, with
+    file and line, and what the C compiler's analysis says about it. The way to follow a signal or find who changes a
+    value. name is case sensitive. "compiler" gives the compiler's own list of findings."""
+    found = library.library()
+    if found is None:
+        return library.MISSING
+    if name.strip().lower() == "compiler":
+        serious = [x for x in found.compiler if "-Wdouble-promotion" not in x and "-Wfloat-conversion" not in x and "-Wunknown-pragmas" not in x]
+        return json.dumps({"findings": serious[:40] or "none beyond the following", "only_rounding_or_pragma_remarks": len(found.compiler) - len(serious),
+                           "version": found.version}, ensure_ascii=False)
+    return json.dumps(found.trace(name), ensure_ascii=False)
 
 
 @mcp.tool()

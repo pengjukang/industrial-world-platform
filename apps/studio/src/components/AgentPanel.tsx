@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Ban, Check, Loader2, Plus, Send, Square, X, XCircle } from 'lucide-react'
 import { serviceUrl } from '../live/access'
 import { useSocket } from '../live/useSocket'
 import { addEvent, allowed, inputLines, toolTitle, type LogItem, type ToolState } from './agentLog'
+
+// With the formula fonts and the Markdown reader, loaded with the first answer.
+const RichText = lazy(() => import('./RichText'))
 
 const AGENT_URL = `${serviceUrl(import.meta.env.VITE_AGENT_URL ?? 'ws://127.0.0.1:4300').replace(/^http/, 'ws')}/ws/agent`
 const MODEL_KEY = 'forgeworld.agentModel'
@@ -16,10 +19,12 @@ const DATACENTER_EXAMPLES = [
   'Is anything abnormal in the microgrid?',
   'Run the DC short circuit at full load and explain it.',
   'How do the training swings wear the SiC modules?',
+  'Plot grid, load and battery power of the last 5 minutes.',
   'Lower the grid peak with the battery.',
   'Why did the bus voltage dip in the deep sag test?',
   'What should maintenance look at this week?',
   'Can the SST controller gains be tuned better?',
+  'How stable are the grid and the SSTs together? Show the plots.',
 ]
 
 interface ModelInfo {
@@ -43,6 +48,16 @@ function StateIcon({ state }: { state: ToolState }) {
   if (state === 'done') return <Check size={12} className="ok" aria-hidden />
   if (state === 'failed') return <XCircle size={12} className="err" aria-hidden />
   return <Ban size={12} aria-hidden />
+}
+
+function Answer({ text, finished }: { text: string; finished: boolean }) {
+  return (
+    <div className="agent-rich">
+      <Suspense fallback={<p>{text}</p>}>
+        <RichText text={text} finished={finished} />
+      </Suspense>
+    </div>
+  )
 }
 
 function ToolStep({
@@ -87,7 +102,7 @@ function ToolStep({
         <span className="muted">{STATE_TEXT[item.state]}</span>
       </summary>
       {values}
-      {item.report && <p>{item.report}</p>}
+      {item.report && <Answer text={item.report} finished />}
       {item.detail && <p className="err">{item.detail}</p>}
     </details>
   )
@@ -248,6 +263,10 @@ export function AgentPanel({
                 if (send({ type: 'decide', id: item.id, allowed: yes }) && yes) setLog((prev) => allowed(prev, item.id))
               }}
             />
+          ) : item.kind === 'answer' ? (
+            <div key={i} className="agent-answer">
+              <Answer text={item.text} finished={!busy || i < log.length - 1} />
+            </div>
           ) : (
             <p key={i} className={`agent-${item.kind}`}>
               {item.text}

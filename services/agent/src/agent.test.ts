@@ -22,7 +22,7 @@ const text = (t: string) => ({ type: 'text', text: t })
 const call = (name: string, input = {}, id = 'same_id') => ({ type: 'tool_use', id, name, input })
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 
-const TOOLS = ['get_sim_state', 'move_equipment', 'reset_simulation', 'viewer_capture_screenshot', 'analyze_microgrid', 'set_microgrid_controls', 'microgrid_handbook']
+const TOOLS = ['get_sim_state', 'move_equipment', 'reset_simulation', 'viewer_capture_screenshot', 'analyze_microgrid', 'set_microgrid_controls', 'microgrid_handbook', 'plot_data']
 
 /** A chat with a scripted model and tools that only record what ran. */
 function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolResult['content'] } = {}) {
@@ -66,11 +66,11 @@ test('every tool that can change something needs approval', async () => {
     const free = toolbox.definitions.map((t) => t.name).filter((n) => !needsApproval(n))
     assert.deepEqual(free.sort(), [
       'analyze_microgrid', 'analyze_signal', 'analyze_sst_test', 'compare_ems_options', 'compare_sst_tests', 'detect_faults',
-      'estimate_parameters', 'estimate_wear', 'get_coil', 'get_sim_state', 'get_sst_tuning', 'get_world_summary',
-      'list_coils', 'list_sst_tests', 'list_work_orders', 'list_worlds', 'measure_microgrid', 'microgrid_handbook',
-      'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests',
+      'estimate_parameters', 'estimate_wear', 'get_coil', 'get_sim_state', 'get_sst_tuning', 'get_stability_result', 'get_world_summary',
+      'inspect_components', 'list_coils', 'list_sst_tests', 'list_work_orders', 'list_worlds', 'measure_microgrid', 'microgrid_handbook',
+      'plot_data', 'read_sst_library', 'search_sst_library', 'trace_in_code', 'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests',
     ])
-    assert.equal(toolbox.definitions.length, 44)
+    assert.equal(toolbox.definitions.length, 51)
     const names = new Set(toolbox.definitions.map((t) => t.name))
     for (const [id, { tools }] of Object.entries(SPECIALISTS)) {
       assert.deepEqual(tools.filter((t) => !names.has(t)), [], `${id} has tools that do not exist`)
@@ -206,13 +206,26 @@ test('a specialist works on its own, and only its report comes back', async () =
   c.conversation.decide(c.request().id, true)
   await done
   assert.equal(c.ran.length, 2)
-  assert.deepEqual(c.given[1].tools.map((t) => t.name).sort(), ['analyze_microgrid', 'get_sim_state', 'microgrid_handbook', 'set_microgrid_controls'])
+  assert.deepEqual(c.given[1].tools.map((t) => t.name).sort(), ['analyze_microgrid', 'get_sim_state', 'microgrid_handbook', 'plot_data', 'set_microgrid_controls'])
   assert.match(JSON.stringify(c.seen[1]), /Lower the peak.*less peak please/)
   const last = c.seen.at(-1)!
   assert.equal(last.length, 3)
   assert.match((last[2].content as any[])[0].content, /^Peak is 8 MW now\.\n\nLog .*\ndone: set_microgrid_controls \{"ems_mode":"limit_grid"\}$/s)
   assert.ok(c.events.some((e) => e.type === 'tool_done' && e.report === 'Peak is 8 MW now.'))
   assert.equal((c.events.at(-1) as any).costUsd, 0.05)
+})
+
+test('plots of a tool reach the chat even when the model forgets them', async () => {
+  const result = JSON.stringify({ ok: true, plots_shown: 'Shown:\n```plot\ndata/20270101-140000-1\n```' })
+  const plotted = (answer: string) =>
+    chat([message('tool_use', call('plot_data')), message('end_turn', text(answer))], { result })
+  const c = plotted('Here it is.')
+  await c.conversation.ask('plot the power', 'claude')
+  const shown = c.events.filter((e) => e.type === 'text').map((e: any) => e.text).join('')
+  assert.match(shown, /```plot\ndata\/20270101-140000-1\n```/)
+  const twice = plotted('```plot\ndata/20270101-140000-1\n```')
+  await twice.conversation.ask('plot the power', 'claude')
+  assert.ok(!twice.events.some((e) => e.type === 'text' && e.text.includes('```plot')))
 })
 
 test('a specialist that fails or does not exist is reported to the coordinator', async () => {

@@ -4,6 +4,7 @@ values of the last hour, what happened when, and what an SST test case did."""
 from __future__ import annotations
 
 import math
+import re
 from array import array
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -11,6 +12,9 @@ from datetime import datetime
 from typing import Any
 
 import numpy as np
+
+from blocks import BLOCKS
+from condition import ConditionHistory
 
 HISTORY_SEC = 3600
 SAMPLE_SEC = 0.1
@@ -27,6 +31,8 @@ LIVE = {
     "junction_c": ("Hottest SST junction", "°C"),
     "soc_pct": ("Battery charge", "%"),
     "served_pct": ("Load served", "%"),
+    "battery_limit_mw": ("Power the battery may give", "MW"),
+    "battery_kwh": ("Size of the connected battery", "kWh"),
     "coolant_c": ("Hottest coolant return", "°C"),
 }
 # The signals of a test case that answer most questions; the others can be asked for by key.
@@ -52,33 +58,34 @@ TEST_STATES = {
 AC_SIGNALS = {"va", "vb", "vc", "ia", "ib", "ic"}
 MAX_EVENTS = 40
 
-# Limits for the live checks: normal band, and where the SST's own control or protection acts
+# Limits of one SST for the live checks: normal band, and where the SST's own control or protection acts
 BUS_NORMAL_V = (780.0, 820.0)
 JUNCTION_DERATING_C = 140.0
-SST_MW, BATTERY_MW, BATTERY_KWH, BATTERY_RESERVE_PCT, BATTERY_FULL_PCT = 9.72, 2.5, 416.7, 20.0, 95.0
+SST_MW, BATTERY_MW, BATTERY_RESERVE_PCT, BATTERY_FULL_PCT = 9.72, 2.5, 20.0, 95.0
 SUPPLY_MARGIN = 0.95  # part of the supply that may be used, as in the load shedding
 
 
 def outlook(col: Mapping[str, np.ndarray], t: np.ndarray) -> dict[str, Any]:
-    """What lies ahead if the last minute goes on, and if the grid were lost now."""
+    """What lies ahead for one SST if the last minute goes on, and if the grid were lost now."""
     last = t >= t[-1] - 60
     soc = float(col["soc_pct"][-1])
     battery = float(col["battery_mw"][last].mean())
+    size, limit = float(col["battery_kwh"][-1]), float(col["battery_limit_mw"][-1])
     ahead: dict[str, Any] = {"battery_mean_mw": _round(battery)}
     if battery > 0.02:
-        ahead["min_to_battery_reserve"] = _round(max(0.0, soc - BATTERY_RESERVE_PCT) / 100 * BATTERY_KWH / battery / 1000 * 60)
+        ahead["min_to_battery_reserve"] = _round(max(0.0, soc - BATTERY_RESERVE_PCT) / 100 * size / battery / 1000 * 60)
     elif battery < -0.02:
-        ahead["min_to_battery_full"] = _round(max(0.0, BATTERY_FULL_PCT - soc) / 100 * BATTERY_KWH / -battery / 1000 * 60)
+        ahead["min_to_battery_full"] = _round(max(0.0, BATTERY_FULL_PCT - soc) / 100 * size / -battery / 1000 * 60)
     served = np.maximum(col["served_pct"], 1.0) / 100
     demand = float((col["load_mw"] / served)[last].max())
     if demand > 0.1:
         # Shed in steps of 5 %, never below 20 %, as the SST control does
-        share = min(1.0, max(0.2, math.floor(BATTERY_MW * SUPPLY_MARGIN / demand * 20 + 1e-6) / 20))
+        share = min(1.0, max(0.2, math.floor(limit * SUPPLY_MARGIN / demand * 20 + 1e-6) / 20))
         typical = float((col["load_mw"] / served)[last].mean()) * share
         ahead["if_grid_is_lost_now"] = {
             "load_served_pct": round(100 * share),
-            "minutes_to_battery_reserve": _round(max(0.0, soc - BATTERY_RESERVE_PCT) / 100 * BATTERY_KWH / typical / 1000 * 60),
-            "what_happens": "the SST stops and the battery holds the 800 V bus at about 793 V; the load is cut at once to the share "
+            "minutes_to_battery_reserve": _round(max(0.0, soc - BATTERY_RESERVE_PCT) / 100 * size / typical / 1000 * 60),
+            "what_happens": "the battery has nothing to give: every rack goes off at once" if limit <= 0 else "the SST stops and the battery holds the 800 V bus at about 793 V; the load is cut at once to the share "
             "served, and the minutes hold for that reduced load; at the reserve the battery stops and every rack is off",
         }
         ahead["sst_spare_mw"] = _round(SST_MW * SUPPLY_MARGIN - float(col["sst_mw"][last].max()))
@@ -98,9 +105,25 @@ def checks(col: Mapping[str, np.ndarray]) -> list[dict[str, Any]]:
         ("SST below its rating of 9.72 MW", sst <= SST_MW, f"highest {sst:.2f} MW"),
         ("SST junction below 140 C, where it starts to limit power", junction < JUNCTION_DERATING_C, f"highest {junction:.0f} C"),
         ("All of the load served", bool(col["served_pct"].min() >= 99.9), f"lowest {col['served_pct'].min():.0f} %"),
+        ("Battery may give its full 2.5 MW", bool(col["battery_limit_mw"].min() >= BATTERY_MW - 0.01), f"lowest {col['battery_limit_mw'].min():.2f} MW"),
         ("Battery above its reserve of 20 %", bool(col["soc_pct"][-1] > BATTERY_RESERVE_PCT), f"{col['soc_pct'][-1]:.0f} %"),
     ]
     return [{"check": what, "ok": ok, "measured": value} for what, ok, value in found]
+
+
+def plant_checks(cols: Sequence[Mapping[str, np.ndarray]]) -> list[dict[str, Any]]:
+    """The checks of all SSTs together; the values are named one by one where they differ."""
+    found = []
+    for same in zip(*(checks(col) for col in cols), strict=True):
+        values = [c["measured"] for c in same]
+        text = values[0] if len(set(values)) == 1 else ", ".join(f"SST {n}: {v}" for n, v in enumerate(values, 1))
+        found.append({"check": f"Every SST: {same[0]['check']}", "ok": all(c["ok"] for c in same), "measured": text})
+    return found
+
+
+def plant_outlook(cols: Sequence[Mapping[str, np.ndarray]], t: np.ndarray) -> dict[str, Any]:
+    weakest = min(range(len(cols)), key=lambda n: (cols[n]["served_pct"][-1], cols[n]["soc_pct"][-1]))
+    return {"holds_for": f"SST {weakest + 1}. No other SST serves less or has less charge", **outlook(cols[weakest], t)}
 
 
 def _round(x: float) -> float | None:
@@ -137,9 +160,11 @@ class History:
     def __init__(self) -> None:
         size = round(HISTORY_SEC / SAMPLE_SEC)
         self.t: deque[float] = deque(maxlen=size)
-        self.rows: deque[array] = deque(maxlen=size)
+        # The plant as a whole, then each SST
+        self.rows: tuple[deque[array], ...] = tuple(deque(maxlen=size) for _ in range(1 + BLOCKS))
         self.events: deque[tuple[float, str]] = deque(maxlen=200)
         self._alarms: set[str] = set()
+        self.condition = ConditionHistory()
 
     def add(self, frame: Mapping[str, Any]) -> None:
         now = frame["time_sec"]
@@ -147,34 +172,43 @@ class History:
             if now == self.t[-1]:
                 return  # paused
             self.__init__()  # the simulation was reset
-        state = {**frame["datacenter"]}
-        state["coolant_c"] = max(e["temp_c"] for k, e in frame["equipment"].items() if k.startswith("cdu_"))
+        plant = frame["datacenter"]
         self.t.append(now)
-        self.rows.append(array("f", [math.nan if state[k] is None else state[k] for k in LIVE]))
+        self.condition.add(frame["equipment"])
+        for rows, state in zip(self.rows, (plant, *plant["ssts"]), strict=True):
+            state = {"grid_kv": plant["grid_kv"], **state}
+            rows.append(array("f", [math.nan if state[k] is None else state[k] for k in LIVE]))
         alarms = {a["message"] for a in frame["alarms"]}
-        alarms = {"Supply is short, the load is reduced" if a.startswith("Supply is short") else a for a in alarms}
+        alarms = {re.sub("supply is short, .*", "supply is short, its load is reduced", a) for a in alarms}
         self.events.extend((now, f"Started: {a}") for a in sorted(alarms - self._alarms))
         self.events.extend((now, f"Ended: {a}") for a in sorted(self._alarms - alarms))
         self._alarms = alarms
 
-    def values(self, key: str, minutes: float) -> np.ndarray:
+    def values(self, key: str, minutes: float, sst: int = 0) -> np.ndarray:
+        """One signal of an SST (1, 2 or 3), or of the whole plant (0)."""
+        rows = self.rows[sst]
         if key not in LIVE:
             raise ValueError(f"Unknown live signal {key}. Signals: {', '.join(LIVE)}")
-        count = min(len(self.rows), round(minutes * 60 / SAMPLE_SEC))
+        count = min(len(rows), round(minutes * 60 / SAMPLE_SEC))
         if count < 100:
             raise ValueError("The live values have been recorded for less than 10 seconds. Try again in a moment")
         column = list(LIVE).index(key)
-        return np.array([self.rows[i][column] for i in range(len(self.rows) - count, len(self.rows))], dtype=float)
+        return np.array([rows[i][column] for i in range(len(rows) - count, len(rows))], dtype=float)
 
-    def analyze(self, minutes: float) -> dict[str, Any]:
+    def analyze(self, minutes: float, sst: int = 0) -> dict[str, Any]:
+        """Of an SST (1, 2 or 3) with its bus, battery and racks, or of the whole plant (0)."""
         if not self.t:
             return {"covers_sec": 0, "signals": {}, "events": []}
         now = self.t[-1]
         t = np.array(self.t)
         first = int(np.searchsorted(t, now - minutes * 60))
         t = t[first:]
-        data = np.array([self.rows[i] for i in range(first, len(self.rows))], dtype=float).T
-        col = dict(zip(LIVE, data, strict=True))
+
+        def columns(rows: deque[array]) -> dict[str, np.ndarray]:
+            return dict(zip(LIVE, np.array([rows[i] for i in range(first, len(rows))], dtype=float).T, strict=True))
+
+        col = columns(self.rows[sst])
+        each = [] if sst else [columns(rows) for rows in self.rows[1:]]
         signals = {k: {"name": LIVE[k][0], "unit": LIVE[k][1], **_stats(v)} for k, v in col.items()}
         hours = np.diff(t, prepend=t[0]) / 3600.0
         battery = col["battery_mw"]
@@ -191,10 +225,12 @@ class History:
         # The last two minutes are enough for a rhythm of seconds.
         period = swing_period(load[-1200:], SAMPLE_SEC)
         return {
+            "components": self.condition.overview(),
+            "of": f"SST {sst}" if sst else f"whole plant, {BLOCKS} SSTs",
             "covers_sec": round(float(now - t[0]), 1),
             "until": datetime.now().strftime("%H:%M:%S"),
-            "checks": checks(col),
-            "outlook": outlook(col, t),
+            "checks": checks(col) if sst else plant_checks(each),
+            "outlook": outlook(col, t) if sst else plant_outlook(each, t),
             "signals": signals,
             "energy": energy,
             "sst_efficiency_pct": efficiency,

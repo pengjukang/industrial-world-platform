@@ -27,5 +27,8 @@
     "mcp:assets": "uv --directory mcp-servers/asset-pipeline-mcp run server.py",
     "mcp:sim": "uv --directory mcp-servers/sim-mcp run server.py",
     "mcp:viewer": "uv --directory mcp-servers/viewer-mcp run server.py"
+  },
+  "overrides": {
+    "katex": "0.19.8"
   }
 }

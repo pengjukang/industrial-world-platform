@@ -66,6 +66,8 @@ services:
       - ./assets/previews:${PWD}/assets/previews:ro
       # The Claude API key and what was spent today
       - ./services/agent/data:/app/services/agent/data
+      # Specifications and control code of the SST, not in the image as they are not public
+      - ./library:/app/library:ro
     healthcheck:
       <<: *healthcheck
       test: [CMD, node, -e, "fetch('http://127.0.0.1:4300/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

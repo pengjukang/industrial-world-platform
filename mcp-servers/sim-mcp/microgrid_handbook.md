@@ -3,22 +3,24 @@
 For the agent: `microgrid_handbook` returns one section at a time. Sources: `services/sim-bridge/datacenter.py` (live twin) and `docs/DESIGN_BASIS.md` and `docs/SPECIFICATION.md` of PINN_SST_ISOP_improved at commit f2dd5cc (SST and its test cases). Keep the sections short.
 
 ## overview
-Power path: 35 kV grid line (grid_line) > surge arresters > disconnector > metering CT/VT (grid_metering) > 35 kV switchgear (hv_incoming, hv_metering, hv_sst, hv_relays) > SST, phases sst_a, sst_b, sst_c > 800 V main breaker (dc_main) > 800 V bus > four row feeders (dc_feeder_1 to 4) > 64 racks and 8 coolant units. The battery (ess_1, ess_2) joins the 800 V bus through its DC/DC converter (ess_dcdc) and breaker (dc_battery).
+Three equal power blocks share one 35 kV connection: grid line (grid_line) > surge arresters > disconnector > metering CT/VT (grid_metering) > 35 kV switchgear (hv_incoming, hv_metering, hv_relays). From there each block b (1, 2, 3) is on its own: breaker hv_sst_b > a complete SST (sst_b) with a three-phase 35 kV input > 800 V main breaker dc_main_b > its own 800 V bus > four row feeders > 64 racks and 8 coolant units. Its battery joins the bus through converter ess_dcdc_b and breaker dc_battery_b.
+Who belongs to whom: SST 1 feeds rows 1 to 4 and has battery containers ess_1 and ess_2; SST 2 rows 5 to 8, ess_3 and ess_4; SST 3 rows 9 to 12, ess_5 and ess_6. Feeders dc_feeder_1 to 12, racks rack_1_01 to rack_12_16, coolant units cdu_1_a to cdu_12_b follow the row numbers.
+There is no tie between the 800 V buses (assumed): when one SST stops, only its own battery helps, and the other two blocks go on untouched.
 Balance: grid power = SST output + SST losses. SST output + battery discharge = load. Battery power is positive when it discharges.
-Ratings: SST 9.72 MW (72 modules of 135 kW). Battery 2.5 MW, 417 kWh. Load at full use 8.82 MW: 64 racks of 130 kW (8.32 MW) plus 0.5 MW for pumps, fans and controls.
-It is a microgrid because the battery can carry the 800 V bus alone (an island) when the grid is lost, with reduced load. There is no generator and no solar plant.
+Ratings of one block: SST 9.72 MW (72 modules of 135 kW), battery 2.5 MW and 417 kWh, load at full use 8.82 MW (64 racks of 130 kW plus 0.5 MW for pumps, fans and controls). Whole plant: three SSTs 29.16 MW, batteries 7.5 MW and 1250 kWh, 192 racks, load 26.46 MW.
+It is a microgrid because each battery can carry its 800 V bus alone (an island) when the grid is lost, with reduced load. There is no generator and no solar plant.
 
 ## equipment_35kv
 Incoming line: three-phase 35 kV, 60 Hz in the live twin. Short-circuit ratio (SCR, grid strength) 10 is assumed: full load lowers the voltage slightly, to about 34.5 kV.
 Surge arresters: limit lightning and switching over-voltage to earth; they conduct only during a surge.
 Disconnector: isolates visibly for maintenance. It must never be opened under load; open the breaker first.
 Metering CT/VT: current and voltage transformers that feed meters and relays. Never open a CT secondary in service.
-Incoming breaker hv_incoming and SST breaker hv_sst: switch load and fault current. Either one open separates the SST from the grid.
+Incoming breaker hv_incoming and SST breakers hv_sst_1 to 3: switch load and fault current. hv_incoming open separates all three SSTs from the grid, hv_sst_b only its own.
 Relays hv_relays: in the SST model 81R (fast frequency change), 47 (negative-sequence voltage) and island detection.
-Current at full load: about 9 MW / (1.732 x 34.5 kV) = 151 A per phase, near unity power factor.
+Current at full load: about 27 MW / (1.732 x 34.5 kV) = 452 A per phase in the incoming line and 151 A in each SST, near unity power factor.
 
 ## sst
-The solid-state transformer replaces a 60 Hz transformer and rectifier by power electronics. Input series, output parallel (ISOP): each phase has 24 modules in series on the 35 kV side, and all 72 outputs feed the 800 V bus (+400/-400 V) in parallel. The star point floats. It is ONE SST with a three-phase 35 kV input: sst_a, sst_b and sst_c are the strings of its three phases, not three SSTs. Each string holds one phase voltage, which takes its 24 modules in series.
+The solid-state transformer replaces a 60 Hz transformer and rectifier by power electronics. Input series, output parallel (ISOP): each phase has 24 modules in series on the 35 kV side, and all 72 outputs feed the 800 V bus (+400/-400 V) in parallel. The star point floats. Each of the three SSTs (sst_1, sst_2, sst_3) is complete in itself, with a three-phase 35 kV input and its three phase strings of 24 modules inside one cabinet: tier A on top, B, C below. Each string holds one phase voltage, which takes its 24 modules in series.
 One module, 135 kW: an active front end (3-level NPC bridge, 1.7 kV SiC, 5 kHz) makes a 1490 V DC link (two halves of 745 V). Two resonant CLLC converters at 20 kHz with a small medium-frequency transformer (ratio 1.8625) pass the power isolated to 800 V. At fixed ratio the link follows the bus: link = bus x 1.8625.
 The front end controls grid current, power factor and total DC energy. Balancing keeps links equal between phases, modules and halves. 23 modules per phase are enough, so one failed module per phase is bypassed and the SST runs on at 9.3 MW. A module also bypasses itself at a link voltage of 1850 V, whatever the controller does.
 Losses (live model): 1.77 P^2 + 9.25 P kW with P in MW: 219 kW at 8.8 MW, efficiency about 97.6 %, best near 30 to 60 % load in the design model.
@@ -26,42 +28,67 @@ Junction temperature (live model): about 62 C at light load and 116 C at 8.8 MW.
 Overload: 1.10 pu current continuous, 1.2 pu for 60 s, hard clamp at 1.5 pu.
 
 ## dc_800v
-800 V DC bus, three wires (+400 V, 0, -400 V). Stored energy is small (a few kJ), so the bus moves within milliseconds when power does not balance. Normal band 780 to 820 V.
+One 800 V DC bus for each SST, three wires (+400 V, 0, -400 V). Stored energy is small (a few kJ), so the bus moves within milliseconds when power does not balance. Normal band 780 to 820 V.
 Levels in the SST model: load is cut in stages below 720 V and 700 V; load supplies switch off below 680 V for 10 ms; bridges stop above 880 V and trip at 950 V.
-Breakers: dc_main for the SST output, dc_feeder_1 to 4 for the rows, dc_battery for the battery. In the SST model they are solid-state breakers with arresters, because DC has no current zero and a short circuit rises by 50 A per microsecond or more: they open within about 0.05 ms at 3 to 3.5 kA. They stay open until reset.
+Breakers of each bus: dc_main_b for the SST output, four dc_feeder for its rows, dc_battery_b for its battery. In the SST model they are solid-state breakers with arresters, because DC has no current zero and a short circuit rises by 50 A per microsecond or more: they open within about 0.05 ms at 3 to 3.5 kA. They stay open until reset.
 Selectivity: only the breaker in front of the fault should open. A feeder fault costs one row; the others see the bus move to about 780 to 860 V.
-A fault on the bus itself opens dc_main; the battery then holds or recharges the bus. dc_main closes again by itself after the fault: three attempts, then lockout.
+A fault on the bus itself opens dc_main_b; the battery then holds or recharges the bus. dc_main_b closes again by itself after the fault: three attempts, then lockout.
 
 ## battery
-Two containers, 2.5 MW and 417 kWh together, with a bidirectional DC/DC converter on the 800 V bus. Reserve 20 %, charging stops at 95 %.
-While the grid is present: follows the energy management (topic ems), in manual mode battery_mw (positive discharges, negative charges) and helps within milliseconds when the bus leaves 800 V by more than 1 V. Nothing is fed back to the grid in the live twin.
-When the grid or SST is lost: holds the bus at about 793 V and carries the load that is left, up to about 2.4 MW.
-Time left = (charge - 20 %) x 417 kWh / power. From 60 %: 167 kWh, 4.2 minutes at 2.4 MW.
+For each SST: two containers, 2.5 MW and 417 kWh together, with a bidirectional DC/DC converter on the 800 V bus (topics converter and bms). The plant has three such batteries. Reserve 20 %, charging stops at 95 %.
+While the grid is present: follows the energy management (topic ems), in manual mode battery_mw, which is for all three batteries and is shared equally (positive discharges, negative charges), and helps within milliseconds when the bus leaves 800 V by more than 1 V. Nothing is fed back to the grid in the live twin.
+When the grid or its SST is lost: holds its bus at about 793 V and carries the load that is left, up to about 2.4 MW for each battery.
+Time left of one battery = (charge - 20 %) x 417 kWh / power. From 60 %: 167 kWh, 4.2 minutes at 2.4 MW.
 Above 1 C: 2.5 MW on 417 kWh is a 6 C rate, so it is a bridge for minutes, not for hours. Operators need a generator or an orderly shutdown of computing for longer outages.
 Smoothing the training swings works the battery hard, many partial cycles an hour; its wear is not modelled.
 
+## converter
+Battery DC/DC converter ess_dcdc_1 to 3, one for each SST: bidirectional, between the battery (about 680 V) and the 800 V bus. Four power modules of 625 kW side by side, 2.5 MW together. All figures are typical assumptions.
+What it does: gives or takes the power that the energy management asks for, answers within milliseconds when the bus leaves 800 V by more than 1 V, and holds the bus alone when grid or SST is lost.
+Values: power_kw, voltage_v (bus side), battery_v, loss_kw, temp_c (hottest junction), modules_on (of 4), limit_kw: the power that converter and BMS together still allow. Losses about 10 kW for each module at full power, efficiency about 98.4 %.
+Temperature: 35 C coolant plus 6 K for each kW of module loss, about 93 C at full power; it settles in about a minute. Warning at 110 C. From 120 C the converter lowers its own limit, to zero at 145 C.
+One module off: the other three go on, limit 1.88 MW. In normal running nothing else changes, but after a grid loss less load is served. Redundancy is lost: act this week.
+Poor cooling: more K per kW of loss than 6, visible at partial load before any limit is reached. That ratio is the sign to watch, not the temperature alone.
+
+## bms
+Battery management system of the containers ess_1 to ess_6 (two for each SST). One container: 1.25 MW, 208 kWh, six racks side by side, each with 208 LFP cells of 52 Ah in series, about 680 V. All figures are typical assumptions.
+Values: soc_pct charge, string_a current of each rack, cell_avg_mv, cell_min_mv, cell_max_mv, worst_cell (the one that stands out), cell_avg_c, cell_max_c, cooling_kw, online, limit_kw, throughput_kwh.
+Protection by the BMS: cell voltage 2.50 to 3.65 V, power lowered so that no cell leaves it. Cell temperature: warning at 50 C, power lowered from 55 C, container disconnected at 65 C; it returns when repaired and below 45 C. Cells more than 150 mV apart: warning.
+LFP voltage is flat (about 3.27 V at 60 %), so cell voltage says little about charge; compare cells with each other under the same current.
+Weak cell or loose joint: its voltage falls behind as the current rises (lowest in discharge, highest in charge) and it gets warm. At rest it cannot be seen: if inspect_components says too little current to judge, a discharge or charge test of a minute answers it. Usual cell 0.5 milliohm.
+Lost cooling: all cells warm up slowly and cooling_kw stays small for the temperature. At full power the cells gain about 2 to 3 K per minute.
+One container off line: the other goes on, 1.25 MW and 208 kWh. Keep the charge high and repair.
+Not in the model: ageing, loss of capacity, balancing of the cells, gas or fire detection, insulation monitoring.
+
 ## racks_cooling
-64 racks in 4 rows of 16 (rack_1_01 to rack_4_16), 130 kW each, fed with 800 V DC.
-Training load swings: all racks compute and wait for the network together. In the twin the power falls to 40 % for 0.6 s in every 2 s, with 0.1 s ramps: swings of about 5 MW. The SST follows; the bus moves only some volts. load_profile "steady" stops the swings. Shape and depth are assumed.
-Cooling: two coolant distribution units per row (cdu_1_a serves racks 1 to 8, cdu_1_b racks 9 to 16). 88 % of the heat goes into the coolant, the rest into the room air. Supply 40 C, 1000 L/min each; the return is about 54 C at full load. Rise = heat / (flow x 3.95 kJ per litre and K).
-A higher return at the same power means less flow (pump, filter, air in the loop); a higher supply means trouble on the facility water side. When a row loses power its pumps stop too. Pump failure (inject_disturbance on a cdu): the racks it serves slow down at a coolant temperature of 60 C after about 15 s and switch off at 66 C, within a minute; after the repair they return below 50 C. Real racks have their own limits.
+192 racks in 12 rows of 16 (rack_1_01 to rack_12_16), four rows for each SST, 130 kW each, fed with 800 V DC.
+Training load swings: all racks compute and wait for the network together. In the twin the power falls to 40 % for 0.6 s in every 2 s, with 0.1 s ramps: swings of about 5 MW for each SST, 15 MW for the plant. The SST follows; the bus moves only some volts. load_profile "steady" stops the swings. Shape and depth are assumed.
+Cooling: two coolant distribution units for each row, see topic cdu. Real racks have their own temperature limits.
+
+## cdu
+Coolant distribution units cdu_1_a to cdu_12_b: two for each row, a for racks 1 to 8, b for racks 9 to 16. 88 % of the racks' heat goes into the coolant, the rest into the room air. Flow 1000 L/min each, supply 40 C, return about 54 C at full load. Rise = heat / (flow x 3.95 kJ per litre and K). Typical assumptions.
+Values: flow_lpm, supply_c, temp_c (return), power_kw (heat), pump_pct (speed, usually 70 %), strainer_kpa (pressure drop over the strainer, clean 30 kPa at full flow).
+Clogging strainer: first its pressure drop rises and the pump speeds up while flow and temperatures stay normal. Only when the pump reaches 100 % the flow falls, the return gets warmer and the racks slow down. Pressure drop divided by flow squared shows it early; that is strainer_times_clean in inspect_components.
+Pump stopped: flow 0, the return rises fast; the racks slow down at 60 C after about 15 s and switch off at 66 C within a minute. After the repair they return below 50 C.
+A higher return at the same power means less flow; a higher supply means trouble on the facility water side. When a row loses power its pumps stop too.
+Practise with inject_disturbance: kind "strainer" or "pump".
 
 ## operation
 Actions, all with set_microgrid_controls unless named otherwise; the person approves each one.
-Normal running: all breakers closed, bus 780 to 820 V, SST below 9.72 MW, battery 50 to 95 % charged. Keep charge high: it is the only reserve for a grid loss.
-Charge: battery_mw negative, for example -0.4. At full rack load only about 0.4 MW is free in the SST, so lower rack_load_pct to charge faster. Set battery_mw 0 to stop.
+Normal running: all breakers closed, bus 780 to 820 V, each SST below 9.72 MW, batteries 50 to 95 % charged. Keep charge high: it is the only reserve for a grid loss.
+Charge: battery_mw negative, for example -1.2. At full rack load only about 0.4 MW is free in each SST, 1.2 MW in all, so lower rack_load_pct to charge faster. Set battery_mw 0 to stop.
 Peak shaving: ems_mode limit_grid, or battery_mw positive, lowers the grid power by as much.
-Grid lost: the battery takes over at once and load is cut to what it can carry. Check the time left with analyze_microgrid, lower rack_load_pct to stretch it, and prepare shutdown before the 20 % reserve.
+Grid lost: the batteries take over at once and each block's load is cut to what its battery can carry. One SST lost (hv_sst_b open): only its four rows are cut. Check the time left with analyze_microgrid, lower rack_load_pct to stretch it, and prepare shutdown before the 20 % reserve.
 Grid back (clear_faults): the SST restarts by itself after 5 s, then load returns in steps. Recharge the battery.
 Isolate a row: lower its computing load, open its breaker (breakers {"dc_feeder_3": false}). Return: close it again.
 After a trip: find the cause first, then clear_faults, then close the breaker. Closing on a fault that is still there is refused.
-Black start: with the battery below reserve and no grid the bus is dead; when the grid returns the SST charges the bus first and load follows.
+Black start: with the battery below reserve and no grid the bus is dead; when the grid returns each SST charges its bus first and load follows.
 Practise a fault: inject_disturbance with grid_line or a breaker id. Practise a detailed SST fault: run_sst_tests.
 
 ## ems
-Energy management: decides what the battery does while the grid is present. Set with set_microgrid_controls; it acts within milliseconds by itself, so the agent chooses the mode and watches the result.
+Energy management: decides what the three batteries do while the grid is present. Settings are for the whole plant and are shared equally by the blocks. Set with set_microgrid_controls; it acts within milliseconds by itself, so the agent chooses the mode and watches the result.
 manual: the battery gives battery_mw and nothing else.
-smooth: the battery supplies the difference between the load and its average of 8 s, so grid and SST see an even power. At full load the swing of 5 MW falls to about 1.5 MW, because the battery can give only 2.5 MW. Charge is held near reserve_pct. Also lowers the temperature swings of the SST.
+smooth: the battery supplies the difference between the load and its average of 8 s, so grid and SST see an even power. At full load the swing of 15 MW falls to about 4.5 MW, because the batteries can give only 7.5 MW. Charge is held near reserve_pct. Also lowers the temperature swings of the SST.
 limit_grid: keeps grid power below grid_limit_mw (peak shaving) and recharges towards reserve_pct when there is room. With the battery empty the limit is no longer held.
 reserve: charges to reserve_pct for an outage and then stands by.
 How to choose: outage expected, storm or maintenance on the line: reserve at 90 to 95 %. Utility complains about flicker or swings, or SST wear matters: smooth. Demand charge or a limited connection: limit_grid. Uncertain: reserve 80 %.
@@ -89,11 +116,12 @@ Parameter estimation with estimate_parameters: a grid that got weaker, an induct
 
 ## maintenance
 No service history, spare parts list or maker's manuals are available. Intervals below are usual practice, not the makers' instructions; say so.
-SST modules (sst_a, sst_b, sst_c; 24 each): a bypassed module: replace at the next stop; each phase can go on with one module fewer. Two bypassed in one phase: replace this week. Hot junctions at normal load: check coolant flow, pump, cold plates, filters.
+SST modules (72 in each of sst_1, sst_2, sst_3): a bypassed module: replace at the next stop; each phase can go on with one module fewer. Two bypassed in one phase: replace this week. Hot junctions at normal load: check coolant flow, pump, cold plates, filters.
 Link capacitors: check capacitance; below 95 % of the start value is the usual end of life of film capacitors.
-Breakers (hv_incoming, hv_sst, dc_*): after a trip on a short circuit inspect contacts and the surge absorbers before closing. Solid-state DC breakers: check leakage and cooling.
-CDU (cdu_1_a to cdu_4_b): pump failure: act now, racks slow down after about 15 s and switch off within a minute. Clean strainers and check coolant quality every 3 months.
-Battery (ess_1, ess_2, ess_dcdc): many cycles a day wear it; check capacity against 416.7 kWh every 6 months.
+Breakers (hv_incoming, hv_sst_*, dc_*): after a trip on a short circuit inspect contacts and the surge absorbers before closing. Solid-state DC breakers: check leakage and cooling.
+CDU (cdu_1_a to cdu_12_b): pump failure: act now, racks slow down after about 15 s and switch off within a minute. Strainer above 1.5 times the clean pressure drop: change over and clean it this week; above 3 times: now. Check coolant quality every 3 months.
+Battery converters (ess_dcdc_1 to 3): one power module off: this week, as an outage would find less battery power. More than 8 K per kW: check coolant flow, filter and cold plates.
+Battery containers and BMS (ess_1 to ess_6): weak cell: keep the power low, measure it at rest and under load, check the busbar joint and its torque, replace the cell module. Cooling lost: now. Check capacity against 208 kWh for each container every 6 months, cell voltage spread monthly. Work on battery strings is work on live parts: they cannot be switched off inside.
 35 kV equipment: thermography yearly, relay tests every 2 to 4 years, arrester leakage current yearly.
 Earth fault alarm: find it soon; the plant goes on, but a second fault on the other pole is a short circuit.
 Safety: isolate, lock, test for no voltage, earth, and wait for the link capacitors to discharge, before any work. Only qualified staff.
@@ -101,23 +129,25 @@ Priority: now = safety, or load is lost. this week = redundancy is lost. next st
 
 ## protection
 SST protection in the test cases (PRT numbers):
-PRT-01 link over-voltage in a module; PRT-02 unequal half-links; PRT-03 short circuit on the 800 V side, opens dc_main (on the bus itself, between the breakers, dc_battery opens too and stays open until it is reset); PRT-05 insulation to earth below 10 kohm, alarm only; PRT-11 grid protection: 81R fast frequency change (signals only, it must ride through) and 47 negative-sequence voltage; PRT-12 island detection by a small frequency shift.
+PRT-01 link over-voltage in a module; PRT-02 unequal half-links; PRT-03 short circuit on the 800 V side, opens the main breaker (on the bus itself, between the breakers, the battery breaker opens too and stays open until it is reset); PRT-05 insulation to earth below 10 kohm, alarm only; PRT-11 grid protection: 81R fast frequency change (signals only, it must ride through) and 47 negative-sequence voltage; PRT-12 island detection by a small frequency shift.
 Sag ride-through: during a grid sag the SST stays connected, gives reactive current, and sheds only the load it cannot carry. After a 150 ms sag to 20 % the load returns in steps of 5 %.
 Load shedding: load is held to 95 % of what SST and battery can supply, in 5 % steps, never below 20 %. It returns after 0.1 s of enough supply.
 Modes: Grid connected, Ride-through, DC island, Self start, Resynchronising, Grid forming, Black start, Precharge, Shutting down, Blocked.
 In the live twin, protection is simple: a fault trips its breaker, and supply shortage sheds load.
 
 ## diagnosis
-Work from evidence: what changed first, which breaker opened, what the bus did, and whether the load or the supply changed.
-Bus low and load reduced, SST at 0: the grid or a 35 kV breaker is lost. Look at grid_line, hv_incoming, hv_sst.
+Work from evidence: first whether one SST or all three are affected (sst 1, 2, 3 in analyze_microgrid); the blocks are equal, so the other two show what is normal. Then what changed first, which breaker opened, what the bus did, and whether the load or the supply changed.
+Bus low and load reduced, SST at 0: the grid or a 35 kV breaker is lost. Look at grid_line and hv_incoming when all three SSTs are at 0, at hv_sst_b when it is one.
 Bus low, SST at its rating: overload. Lower rack load or use the battery.
 Bus at 0: no source left. Grid lost and battery open or at reserve.
 Bus dips for 1 to 2 ms then a feeder is at 0: short circuit on that row; its breaker cleared it.
-Bus collapses to some 100 V, dc_main opens: short circuit on the bus itself. At full load the battery cannot carry the load in the 2 ms until it is shed.
+Bus collapses to some 100 V, its main breaker opens: short circuit on the bus itself. At full load the battery cannot carry the load in the 2 ms until it is shed.
 Bus rises above 820 V: load dropped suddenly (feeder opened, supplies switched off) or the grid came back after a sag.
 Regular swing of load and grid power with a steady period: training, not a fault. No fixed period: look at the events.
 Links of one phase apart from the others: unbalanced grid voltage (negative sequence). One module at a different voltage or bypassed: a module fault.
 Half-links apart: balancing or a capacitor in that module. Poles apart with an insulation alarm: earth fault on one pole.
+Battery gives less than asked for: converter module off or hot, or the BMS limits it: inspect_components dcdc and bms.
+Return of one CDU warmer than the others at the same load: inspect_components cdu.
 Junction hot at normal load: cooling (coolant flow or temperature). Hot with high current: overload or low grid voltage, which needs more current for the same power.
 Grid voltage falls with load more than usual: weak grid (low SCR). Slow swings of power below SCR 2 to 3 are control on a weak grid. The SST model takes a grid as weak when it swings or is measured below SCR 2: it then follows the grid angle more slowly, holds the voltage with reactive current and limits active current while the voltage is low.
 Efficiency below about 97 % at 30 to 90 % load: check for circulating power or a hot, ageing module.
@@ -133,13 +163,47 @@ No neural network forecasts life here; the trained one only names faults in the 
 
 ## test_cases
 42 recorded cases of the SST dashboard: normal operation, load changes, system tests H01 to H12, grid strength, protection tests PRT, and added cases for the 35 kV model. They last 0.3 to 2.5 s and are played at 1/50 of real speed.
-They use the dashboard's averaged model: 35 kV, 50 Hz, 9.315 MW (23 of 24 modules per phase needed). The live twin is 60 Hz and 9.72 MW.
+They use the dashboard's averaged model: 35 kV, 50 Hz, 9.315 MW (23 of 24 modules per phase needed). The live twin has three SSTs of 9.72 MW at 60 Hz.
+A test case is played on SST 1 in the 3D view; the other two SSTs stand still meanwhile and the live values wait.
 Steps: list_sst_tests for ids and results; run_sst_tests to compute again, or play_sst_test to show a recorded one; wait_for_sst_tests; analyze_sst_test for events and extremes; compare_sst_tests for the worst case over all. stop_sst_tests returns to the live values.
 Passed means that every check of the case was within its allowed range; the checks give measured values and limits.
 Signals: vbus bus, vpos and vneg poles, vp and vn positive and negative sequence voltage, ipk grid current, P Q grid power, Pload, Pbat, served load allowed in percent, lmax lmin highest and lowest link, la lb lc links by phase, spread, tj junction, tmft transformer, i_flt fault current, mov arrester energy, act modules in service, f frequency, scr estimated and scr_true simulated grid strength, soc.
 
+## control_code
+How to look up specifications and control code: search_sst_library, read_sst_library, trace_in_code.
+Two machines, never mix them. this_sst and code: the 35 kV star SST with 72 modules of 135 kW, as in this data center and its test cases. spec_pack: full specifications of a 13.8 kV delta SST with 49 kW cells. Its principles and the meaning of the CTL and PRT numbers carry over; its ratings, gains and limits do not. Say from which machine a number comes.
+Two versions of the controller for the 35 kV SST: Python (src/pinn_sst/controllers/sst_ctrl.py), which runs the 42 test cases, and C (src/c/sst_controller.c with sst_grid_functions.c and sst_param_est.c) for PSCAD and the DSP. They are close, not equal; the section review 6 compares them with the specification function by function.
+The live data center runs neither: it has a simple model of its own. A statement about the code explains a test case, not directly the live values.
+Structure in C: sst_controller_step runs every 10 microseconds: sequence filter and PLL, measured values and trips, mode machine, DC energy loop, balancing, current loop, modulation. Settings are in sst_controller_load_defaults and include/sst_controller.h.
+How to diagnose code: 1 state the symptom with times from analyze_sst_test. 2 search the function that acts there and read it. 3 trace_in_code each signal and limit in the condition that decided: who sets it, in which order, which unit, which rate. 4 compare with the requirement in the specification. 5 look for the usual faults: wrong sign, per unit against volts, integrator without limit or reset, filter state kept over a mode change, delay between measurement and action, hysteresis missing, peak against RMS, a latch that is never cleared. 6 review lists faults found before and points that are open.
+Report: file and line, what the code does, what it should do and where that is written, how the symptom follows, how to prove it (which test case, which signal), and a suggested change. The code cannot be changed or run from here: an engineer does that in the SST project.
+
+## control_theory
+Equations of the 35 kV SST's controller, as the Python code of the test cases has them (controllers/components.py, sst_ctrl.py; design values in the section design_basis current-loop). The live data center uses a simpler model. The C controller has the same structure with other gains: look those up.
+Order from fast to slow: current loop CTL-01 (20 kHz), PLL CTL-10, energy loop CTL-02, balancing CTL-03/04/05, bus trim CTL-07. Each outer loop is slower than the one inside it.
+Series input: each phase has $N=24$ modules in series, so one module sees about $V_{ph}/N$ and carries the whole phase current. Parallel output: the module currents add up on the 800 V bus. The DC-DC stage works at a fixed ratio $n=1.8625$: $V_{link}\approx n\,V_{bus}$.
+Plant of the current loop, per axis of the stationary frame $\alpha\beta$: $$L_s\frac{di}{dt}=v_{grid}-v_{conv}-R_s i,\qquad G(s)=\frac{1}{L_s s+R_s}$$ $L_s$ string reactor (H), $R_s$ its resistance (ohm).
+Current loop, proportional-resonant (PR), not PI: $$C(s)=K_p+\frac{2K_i s}{s^2+\omega_1^2}+\sum_{h=5,7}\frac{2K_{r,h}\,\omega_c\,(s\cos\varphi_h-h\omega_1\sin\varphi_h)}{s^2+2\omega_c s+(h\omega_1)^2}$$ $\omega_1$ grid frequency in rad/s; $\omega_c=2\pi\cdot 1$ rad/s is the width of the harmonic resonators, not their frequency; $\varphi_h$ phase lead that makes up for the delay. The gain is unlimited at $\omega_1$, so a sinusoidal reference is followed without error and no dq frame is needed.
+Voltage reference: $v_{conv}=v_{ff}-C(s)\,(i_{ref}-i)$, where $v_{ff}$ is the measured grid voltage fed forward. Open loop: $L(s)=C(s)\,G(s)\,e^{-sT_d}$ with the delay $T_d\approx 250$ microseconds. Design: $K_p=2\pi\cdot 500\,\mathrm{Hz}\cdot L_s=55$ V/A, $K_i=2\pi\cdot 20\,\mathrm{Hz}\cdot K_p=6909$ V/(A s).
+PLL: the grid angle follows $$\theta=\int\Big(\omega_0+K_p^{pll}v_q+K_i^{pll}\!\int v_q\,dt\Big)dt$$ $v_q$ q-component of the positive sequence, separated from the negative one (DDSRF); bandwidth 25 Hz, 5 Hz during ride-through so that a disturbed voltage does not pull the angle away.
+Energy loop: regulates the energy of all links, $$E=\sum_{k}\tfrac12 C_{half}\,(V_{PO,k}^2+V_{ON,k}^2)$$ A PI controller turns the energy error into active grid current, with a notch at $2\omega_1$ because single-phase power pulsates there; design bandwidth 25 Hz. The load current is fed forward. Bus droop: $V_{bus}^*=V_{nom}-R_d I_{tot}+\Delta V_{trim}$.
+Load shedding: allowed part of the load $$k=\min\Big(k_{uv},\;\Delta k\Big\lfloor\frac{1}{\Delta k}\cdot\frac{0.95\,(P_{grid,max}+P_{bat,max})}{P_{demand}}\Big\rfloor\Big),\qquad k\ge 0.2,\ \Delta k=0.05$$ $P_{grid,max}$ falls with the grid voltage because the current is limited: $P_{grid,max}\approx\tfrac32\hat V\hat I_{max}$. $k_{uv}$ is a backstop that acts on a low bus. Below 720 V the supply term is reduced further so that the bus can recover.
+Bus voltage: $$C_{eq}V_{bus}\frac{dV_{bus}}{dt}=P_{SST}+P_{bat}-P_{load}$$ With so little stored energy the bus moves within milliseconds; that is why feedforward and fast shedding matter.
+
+## stability
+Question: do grid and SSTs, each stable alone, stay stable together? The SST regulates fast, so it looks like a constant power load with negative resistance at low frequency; with a high grid impedance this can swing.
+Method: small voltages at 90 frequencies are added to the grid voltage of the full SST model, in two independent directions. Recorders at the 35 kV connection take voltage and current; a run without injection is subtracted. In the dq frame, which turns with the grid, $$Y_{dq}(j\omega)=\begin{bmatrix}i_1 & i_2\end{bmatrix}\begin{bmatrix}v_1 & v_2\end{bmatrix}^{-1}$$ is the 2 x 2 admittance of the SST (S), from the two injections 1 and 2. $Z_g=R_g+(j\omega\pm j\omega_1)L_g$ is the grid impedance (ohm).
+Loop: $$L(j\omega)=Z_g(j\omega)\,Y_{dq}(j\omega)$$ Generalised Nyquist criterion: stable when the curves of both eigenvalues of $L$ do not go round $-1$.
+Gain margin: how many dB the loop may grow until a curve reaches $-1$; here it grows with the grid impedance, so a gain margin of $G$ dB means instability near $SCR/10^{G/20}$. Phase margin: angle left where an eigenvalue has size 1. Usual targets: at least 6 dB and 30 degrees. Closest distance to $-1$: above 0.5 is comfortable.
+Middlebrook's criterion: $|Z_{source}|\,|Y_{load}|<1/2$ at every frequency. It is enough for stability but not necessary. At the 35 kV connection of a converter it is usually not met at high frequency, where both sides are inductive and harmless; then the Nyquist curves decide. Not met is therefore not the same as unstable.
+800 V bus: $L=Z_{bus}/Z_{rack}$ with the output impedance of SST and battery and the input impedance of the rack supplies, at low frequency $-V^2/P$ (about -72 milliohm per SST at 95 % load). Here the classical Middlebrook criterion fits.
+Which frequency means what: 2 to 30 Hz energy loop, PLL and grid strength; 250 and 350 Hz in the phases (near 300 Hz in dq) the resonant controllers; 500 Hz to 2 kHz current loop, its delay and the active damping; above that only reactors.
+Checked against time simulation: with the gains of an unmeasured grid the sweep at SCR 10 expects instability below SCR 1.7 near 13 Hz; in the time simulation the swing dies out at SCR 1.8 and stays at SCR 1.5, at 15 to 18 Hz.
+More margin: stronger grid or fewer SSTs on it, battery support that lowers the grid power, slower energy loop and PLL on a weak grid. After a change of gains sweep again and run the SST test cases too.
+Limits: small-signal, averaged 50 Hz model, all SSTs equal, grid without cable capacitance or other plants, whose resonances would show as extra peaks of $Z_g$.
+
 ## limits_of_model
-Live twin: a simple model fitted to the SST's C model. Assumed, not from a real site: layout, 130 kW per rack, 0.5 MW auxiliaries, the shape of the swings, grid strength 10, coolant flow and temperatures, 5 s restart, alarm limits.
+Live twin: a simple model fitted to the SST's C model. Assumed, not from a real site: layout, 130 kW per rack, 0.5 MW auxiliaries, the shape of the swings, grid strength 10, coolant flow and temperatures, 5 s restart, alarm limits, no tie between the 800 V buses, and all figures of battery converter, BMS and CDU.
 Not in the live twin: differences between modules, transformer temperature, harmonics, reactive power, wear of the battery.
 SST design data that must be confirmed by a real design: cooling figures (0.025 K/W junction to case), feeder ratings and breaker settings, losses.
 Known weak points found in the SST study: at full load the bus collapses in a bus short circuit because 2 ms of shedding delay is too long for a 2.5 MW battery; on weak grids (SCR 3 to 5) opening at full load can lift links above 1750 V. The own bypass of the modules is therefore set to 1850 V; switches and capacitors must be rated for that.

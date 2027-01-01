@@ -153,7 +153,7 @@ test('a viewer sees the plant and the coils', async () => {
     ['/', 'studio'], ['/assets/index-1.js', 'studio'], ['/models/coiler.glb', 'studio'], ['/uploads/a%20b.glb', 'studio'],
     ['/api/worlds', 'hub'], ['/api/world', 'hub'],
     ['/api/coils', 'sim'], ['/api/coils/2026-12-31T21%3A38%3A19.239Z-43', 'sim'],
-    ['/api/work-orders', 'sim'], ['/api/sst-tests', 'sim'], ['/api/sst-tests/SAG_60?keys=vbus&since=0', 'sim'],
+    ['/api/work-orders', 'sim'], ['/api/stability/plots/20270101-140000/nyquist', 'sim'], ['/api/plots/20270101-140000-1', 'sim'], ['/api/sst-tests', 'sim'], ['/api/sst-tests/SAG_60?keys=vbus&since=0', 'sim'],
   ]) {
     assert.equal((await ask(url, as(VIEWER))).status, 200, url)
     assert.equal(reached.at(-1).name, name, url)

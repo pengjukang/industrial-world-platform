@@ -92,7 +92,7 @@ def disturbances(x: object, f_nominal: float) -> list[list[str]]:
         found.append(["hv_relays", "Stop command"])
     if x.fi_pebb_type:
         phase, module = divmod(x.fi_pebb_id - 1, 24)
-        found.append([f"sst_{'abc'[phase]}", f"Fault in module {module + 1}"])
+        found.append(["sst", f"Fault in module {module + 1} of phase {'ABC'[phase]}"])
     if x.dc_fault_active:
         found.append(["dc_main", "Short circuit on the 800 V bus"])
     if x.dc_bus_fault:

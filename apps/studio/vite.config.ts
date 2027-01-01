@@ -59,7 +59,8 @@ export default defineConfig({
       output: {
         manualChunks: (id) => {
           if (/node_modules\/three\//.test(id)) return 'three'
-          if (id.includes('node_modules')) return 'vendor'
+          // Everything else goes where it is used: the chat's formulas and diagrams load when they are needed.
+          if (/node_modules\/(react|react-dom|scheduler|lucide-react|@react-three)\//.test(id)) return 'vendor'
         },
       },
     },

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import blocks
 import datacenter as dc
 import main
 from adapter import Tcm5PlantAdapter
@@ -17,9 +18,10 @@ C_MODEL_GRID_LOSS = (687.0, 793.6, 2.19, 0.25)
 
 
 def run(model: dc.AiDatacenter, seconds: float) -> dict:
+    """Of SST 1, as the reference values are those of one SST."""
     for _ in range(round(seconds * 10)):
         model.step(0.1)
-    return model.last_frame["datacenter"]
+    return model.last_frame["datacenter"]["ssts"][0]
 
 
 class AgainstCModelTest(unittest.TestCase):
@@ -63,16 +65,16 @@ class DatacenterTest(unittest.TestCase):
     def assert_power_adds_up(self) -> None:
         now, parts = self.model.last_frame["datacenter"], self.model.last_frame["equipment"]
         self.assertAlmostEqual(now["sst_mw"] + now["battery_mw"], now["load_mw"], delta=0.03)
-        feeders = sum(parts[f"dc_feeder_{n}"]["power_kw"] for n in range(1, 5))
-        self.assertAlmostEqual(feeders, now["load_mw"] * 1000, delta=10)
-        rows_on = sum(parts[f"dc_feeder_{n}"]["closed"] for n in range(1, 5)) if now["bus_v"] else 0
+        feeders = sum(parts[f"dc_feeder_{n}"]["power_kw"] for n in range(1, 13))
+        self.assertAlmostEqual(feeders, now["load_mw"] * 1000, delta=25)  # three rounded powers
+        rows_on = sum(parts[f"dc_feeder_{n}"]["closed"] and parts[f"dc_feeder_{n}"]["voltage_v"] > 0 for n in range(1, 13))
         racks = sum(e["power_kw"] for i, e in parts.items() if i.startswith("rack_"))
         self.assertAlmostEqual(racks + rows_on * 125, feeders, delta=10)
 
     def test_sizes(self) -> None:
         ids = list(self.model.last_frame["equipment"])
-        self.assertEqual(sum(i.startswith("rack_") for i in ids), 64)
-        self.assertEqual(sum(i.startswith("cdu_") for i in ids), 8)
+        self.assertEqual(sum(i.startswith("rack_") for i in ids), 192)
+        self.assertEqual(sum(i.startswith("cdu_") for i in ids), 24)
         self.assertEqual(self.model.last_frame["alarms"], [])
         self.assert_power_adds_up()
 
@@ -109,41 +111,75 @@ class DatacenterTest(unittest.TestCase):
         self.assert_power_adds_up()
 
     def test_without_grid_and_battery_everything_is_off_and_recovers(self) -> None:
-        self.model.update_controls({"breakers": {"dc_battery": False, "hv_sst": False}})
+        self.model.update_controls({"breakers": {"dc_battery_1": False, "hv_sst_1": False}})
         now = run(self.model, 1)
         self.assertEqual((now["state"], now["bus_v"], now["load_mw"], now["served_pct"]), ("off", 0, 0, 0))
         self.assert_power_adds_up()
-        self.model.update_controls({"breakers": {"hv_sst": True}})
+        self.model.update_controls({"breakers": {"hv_sst_1": True}})
         now = run(self.model, dc.RESTART_SEC + 2)
         self.assertEqual((now["state"], now["served_pct"]), ("grid", 100))
 
     def test_the_battery_runs_down_to_its_reserve(self) -> None:
         self.model.inject_disturbance(equipment_id="grid_line")
-        self.model.soc = 0.201
+        self.model.blocks[0].soc = 0.201
         now = run(self.model, 30)
         self.assertEqual(now["state"], "off")
         self.assertAlmostEqual(now["soc_pct"], 20, delta=0.1)
 
     def test_battery_setpoint_moves_power_to_and_from_the_grid(self) -> None:
-        self.model.update_controls({"battery_mw": 1.5})
+        self.model.update_controls({"battery_mw": 4.5})
         now = run(self.model, 3)
         self.assertAlmostEqual(now["battery_mw"], 1.5, delta=0.05)
         self.assertAlmostEqual(now["sst_mw"], 8.82 - 1.5, delta=0.05)
         # Charging may only use what the SST has left.
-        self.model.update_controls({"battery_mw": -2.5})
+        self.model.update_controls({"battery_mw": -7.5})
         now = run(self.model, 3)
         self.assertLess(now["sst_mw"], dc.SST_RATED_MW)
         self.assertLess(now["battery_mw"], -0.3)
         self.model.update_controls({"rack_load_pct": 50})
         self.assertAlmostEqual(run(self.model, 3)["battery_mw"], -2.5, delta=0.05)
-        before = self.model.soc
+        before = self.model.blocks[0].soc
         run(self.model, 60)
-        self.assertAlmostEqual(self.model.soc - before, 2500 / 60 / dc.BATTERY_KWH, delta=0.002)
+        self.assertAlmostEqual(self.model.blocks[0].soc - before, 2500 / 60 / dc.BATTERY_KWH, delta=0.002)
 
     def test_coolant_warms_by_the_heat_it_takes(self) -> None:
         cdu = self.model.last_frame["equipment"]["cdu_1_a"]
         heat_kw = cdu["flow_lpm"] / 60 * dc.COOLANT_KJ_PER_LITRE_K * (cdu["temp_c"] - cdu["supply_c"])
         self.assertAlmostEqual(heat_kw, cdu["power_kw"], delta=10)
+
+    def test_a_fault_at_one_sst_leaves_the_others_alone(self) -> None:
+        self.model.inject_disturbance(equipment_id="hv_sst_2")
+        run(self.model, 2)
+        frame = self.model.last_frame
+        one, two, three = frame["datacenter"]["ssts"]
+        self.assertEqual([s["state"] for s in (one, two, three)], ["grid", "battery", "grid"])
+        self.assertEqual((one["served_pct"], two["served_pct"]), (100, 25))
+        self.assertEqual(frame["datacenter"]["state"], "mixed")
+        self.assertEqual(frame["datacenter"]["served_pct"], 75)
+        self.assertGreater(frame["equipment"]["rack_1_01"]["power_kw"], 120)
+        self.assertLess(frame["equipment"]["rack_5_01"]["power_kw"], 40)
+        self.assertGreater(frame["equipment"]["rack_12_16"]["power_kw"], 120)
+        self.assert_power_adds_up()
+
+    def test_blocks_computed_once_or_each_give_the_same(self) -> None:
+        alone = dc.AiDatacenter()
+        with mock.patch.object(dc.PowerBlock, "situation", lambda block: (block.number,)):
+            for fault in ("grid_line", "cdu_6_a", "dc_feeder_9"):
+                alone.step(0.1)
+                alone.inject_disturbance(equipment_id=fault)
+            run(alone, 3)
+        shared = dc.AiDatacenter()
+        for fault in ("grid_line", "cdu_6_a", "dc_feeder_9"):
+            shared.step(0.1)
+            shared.inject_disturbance(equipment_id=fault)
+        run(shared, 3)
+        self.assertEqual(alone.last_frame, shared.last_frame)
+
+    def test_every_machine_belongs_to_its_block(self) -> None:
+        self.assertEqual([blocks.global_id(n, 3) for n in ("sst", "dc_feeder_4", "rack_1_16", "cdu_2_b", "ess_2", "hv_relays")],
+                         ["sst_3", "dc_feeder_12", "rack_9_16", "cdu_10_b", "ess_6", "hv_relays"])
+        found = [blocks.block_of(i) for i in self.model.last_frame["equipment"]]
+        self.assertEqual([found.count(b) for b in (None, 1, 2, 3)], [7, 83, 83, 83])
 
     def test_pause_holds_everything(self) -> None:
         self.model.update_controls({"running": False})
@@ -156,7 +192,7 @@ class WorldTest(unittest.TestCase):
         world = json.loads((Path(__file__).parents[2] / "worlds/ai_datacenter.world.json").read_text("utf-8"))
         frame = dc.AiDatacenter().last_frame
         self.assertIn(world["id"], frame["world_ids"])
-        self.assertLessEqual(frame["equipment"].keys(), {e["id"] for e in world["equipment"]})
+        self.assertEqual(frame["equipment"].keys(), {e["id"] for e in world["equipment"]})
         tags = {f["telemetryTag"] for f in world["flows"]} | {b["tag"] for b in world["telemetryBindings"]}
         self.assertLessEqual(tags, frame["tags"].keys())
 
@@ -168,7 +204,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_world_selects_it_and_controls_are_checked(self) -> None:
         self.assertEqual((await main.select_world("ai_datacenter"))["adapter"], "ai_datacenter")
-        ok = '{"type":"controls","patch":{"breakers":{"dc_feeder_3":false},"battery_mw":1}}'
+        ok = '{"type":"controls","patch":{"breakers":{"dc_feeder_3":false},"battery_mw":7}}'
         self.assertIsNone(await main.handle_client_message(ok))
         self.assertFalse(main.sim.controls["breakers"]["dc_feeder_3"])
         for bad in ('{"battery_mw":9}', '{"load_profile":"x"}', '{"breakers":{"nope":true}}', '{"agc_enabled":true}'):

@@ -82,7 +82,7 @@ const SPAWN_ARCHETYPES: { type: EquipmentArchetype; label: string }[] = [
   { type: 'disconnector', label: 'Disconnector' },
   { type: 'instrument_transformer', label: 'CT/VT' },
   { type: 'switchgear_panel', label: 'Switchgear Panel' },
-  { type: 'sst_phase', label: 'SST Phase' },
+  { type: 'sst', label: 'SST (72 modules)' },
   { type: 'battery_container', label: 'Battery Container' },
   { type: 'server_rack', label: 'Server Rack' },
   { type: 'cdu', label: 'CDU' },

@@ -33,7 +33,7 @@ export function SstTestBanner({ send }: { send?: (msg: unknown) => void }) {
       )}
       {test.on.length > 0 && <p>Simulated: {test.on.map(([, text]) => text).join(' • ')}</p>}
       <small>
-        SST test bench: {test.model.f} Hz, {test.model.mw.toFixed(1)} MW. Not the live values.
+        Played on SST 1, the others wait. Test bench: {test.model.f} Hz, {test.model.mw.toFixed(1)} MW. Not the live values.
       </small>
       {canOperate && send && (
         <button type="button" className="btn" onClick={() => send({ type: 'sst_test', action: 'leave' })}>

@@ -13,12 +13,13 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import analysis
@@ -26,14 +27,17 @@ import detection
 import ems_optimizer
 import lifing
 import parameters
+import plots
 import signals
 from adapter import SimulationAdapter, Tcm5PlantAdapter
+from blocks import BLOCKS
 from coils import CoilHistory
-from datacenter import BATTERY_MW, AiDatacenter, junction_c
+from datacenter import BATTERY_MW, SST_RATED_MW, AiDatacenter, junction_c
 from mill_state import MillState
 from plant import PlantAdapter, plant_coils
 from plant_client import PlantConfigError
 from sst_tests import CASES, MODEL, RECORD_SEC, Run, SstTests
+from stability import StabilityStudies, setting_of
 from tuning import Tuning
 from twin import MODEL_VERSION, TWIN_DIR, HsmTwin, hmi_page
 from work_orders import WorkOrders
@@ -51,6 +55,8 @@ coils = {"simulation": twin.history, **plant_coils(DATA_DIR)}
 tests = AiDatacenter.tests = SstTests(DATA_DIR / "sst_tests")
 tests.companion = detection.Companion()
 tuning = Tuning(DATA_DIR / "sst_tuning.json")
+stability = StabilityStudies(DATA_DIR / "stability")
+plot_store = plots.PlotStore(DATA_DIR / "plots")
 work_orders = WorkOrders(DATA_DIR / "work_orders.json")
 history = analysis.History()  # of the live data center
 clients: set[WebSocket] = set()
@@ -175,9 +181,9 @@ class ControlsPatch(BaseModel):
     # AI data center
     load_profile: Literal["training", "steady"] | None = None
     rack_load_pct: float | None = Field(default=None, ge=0, le=100)
-    battery_mw: float | None = Field(default=None, ge=-2.5, le=2.5)  # discharging is positive
+    battery_mw: float | None = Field(default=None, ge=-7.5, le=7.5)  # of all batteries; discharging is positive
     ems_mode: Literal["manual", "smooth", "limit_grid", "reserve"] | None = None
-    grid_limit_mw: float | None = Field(default=None, ge=1, le=10)
+    grid_limit_mw: float | None = Field(default=None, ge=3, le=30)  # of the plant
     reserve_pct: float | None = Field(default=None, ge=25, le=95)
     breakers: dict[str, bool] | None = None  # True is closed
 
@@ -187,6 +193,7 @@ class DisturbanceRequest(BaseModel):
 
     delta_mm: float = Field(default=0.28, ge=-10, le=10)
     equipment_id: str | None = None
+    kind: str | None = Field(default=None, max_length=20)  # of the fault, for a CDU, battery container or its converter
 
 
 class SstTestCommand(BaseModel):
@@ -206,22 +213,22 @@ def get_sst_tests() -> dict[str, Any]:
 
 
 @app.get("/api/datacenter/analysis")
-def analyze_datacenter(minutes: float = Query(default=5, gt=0, le=60)) -> dict[str, Any]:
+def analyze_datacenter(minutes: float = Query(default=5, gt=0, le=60), sst: int = Query(default=0, ge=0, le=BLOCKS)) -> dict[str, Any]:
     """Statistics, energy and events of the live data center over the last minutes."""
     if not isinstance(sim, AiDatacenter):
         raise HTTPException(409, "The AI data center is not open, so it has no live values")
-    return {"settings": _datacenter().settings_text(), **history.analyze(minutes)}
+    return {"settings": _datacenter().settings_text(), **history.analyze(minutes, sst)}
 
 
 @app.get("/api/datacenter/wear")
-def datacenter_wear(minutes: float = Query(default=5, gt=0, le=60)) -> dict[str, Any]:
+def datacenter_wear(minutes: float = Query(default=5, gt=0, le=60), sst: int = Query(default=1, ge=1, le=BLOCKS)) -> dict[str, Any]:
     """Wear of SiC modules and link capacitors if the plant went on as in the last minutes."""
     _datacenter()
     try:
-        junction, power = history.values("junction_c", minutes), history.values("sst_mw", minutes)
+        junction, power = (history.values(k, minutes, sst) for k in ("junction_c", "sst_mw"))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return lifing.estimate(junction, power, analysis.SAMPLE_SEC, junction_c, BATTERY_MW)
+    return {"of": f"SST {sst}", **lifing.estimate(junction, power, analysis.SAMPLE_SEC, junction_c, BATTERY_MW)}
 
 
 def _datacenter() -> AiDatacenter:
@@ -231,11 +238,22 @@ def _datacenter() -> AiDatacenter:
 
 
 @app.get("/api/datacenter/parameters")
-def datacenter_parameters(minutes: float = Query(default=5, gt=0, le=60)) -> dict[str, Any]:
+def datacenter_parameters(minutes: float = Query(default=5, gt=0, le=60), sst: int = Query(default=1, ge=1, le=BLOCKS)) -> dict[str, Any]:
     """Plant parameters estimated from the last minutes, beside the design."""
     _datacenter()
     try:
-        return parameters.live({k: history.values(k, minutes) for k in analysis.LIVE})
+        columns = {k: history.values(k, minutes, sst) for k in analysis.LIVE}
+        return {"of": f"SST {sst}", **parameters.live(columns, history.values("grid_mw", minutes))}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/datacenter/condition")
+def datacenter_condition(kind: str = Query(max_length=20), minutes: float = Query(default=5, gt=0, le=60)) -> dict[str, Any]:
+    """Condition of the battery converters (dcdc), battery management systems (bms) or coolant units (cdu), or of one of them."""
+    _datacenter()
+    try:
+        return history.condition.inspect(kind, minutes)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -266,6 +284,42 @@ def start_tuning(command: TuningCommand) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True, **tuning.status}
+
+
+class SweepCommand(BaseModel):
+    """`load_pct` of one SST's rated power, by default as in the live twin. `battery_mw` of all batteries together."""
+
+    scr: float = Field(default=10.0, ge=1.2, le=40)
+    load_pct: float | None = Field(default=None, ge=5, le=100)
+    battery_mw: float = Field(default=0.0, ge=-7.5, le=7.5)
+    ssts: int = Field(default=3, ge=1, le=BLOCKS)
+    gains: dict[str, Annotated[float, Field(ge=0.2, le=3)]] = {}
+
+
+@app.get("/api/stability")
+def get_stability() -> dict[str, Any]:
+    return stability.status
+
+
+@app.post("/api/stability")
+def start_stability(command: SweepCommand) -> dict[str, Any]:
+    """Frequency sweep at the 35 kV connection and the 800 V bus of the full SST model. Changes nothing in the twin."""
+    load = command.load_pct
+    if load is None:
+        now = _datacenter().last_frame["datacenter"]["load_mw"] / command.ssts / SST_RATED_MW
+        load = min(100.0, max(5.0, 5 * round(20 * now)))
+    try:
+        return stability.start(setting_of(command.scr, load, command.battery_mw, command.ssts, command.gains))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/stability/plots/{study}/{name}")
+def stability_plot(study: str, name: str) -> Response:
+    try:
+        return Response(stability.plot(study, name), media_type="image/svg+xml")
+    except KeyError as exc:
+        raise HTTPException(404, "This plot is not kept any more") from exc
 
 
 class WorkOrder(BaseModel):
@@ -301,7 +355,7 @@ def close_work_order(number: int) -> dict[str, Any]:
 @app.get("/api/signal")
 def analyze_signal(
     signal: str, method: Literal["fft", "wavelet"] = "fft", case: str = "", t_from: float = 0.0,
-    t_to: float | None = None, minutes: float = Query(default=2, gt=0, le=60),
+    t_to: float | None = None, minutes: float = Query(default=2, gt=0, le=60), sst: int = Query(default=0, ge=0, le=BLOCKS),
 ) -> dict[str, Any]:
     """Spectrum or wavelets of a recorded signal of an SST test case, or of a live one when no case is named."""
     try:
@@ -311,11 +365,103 @@ def analyze_signal(
             fundamental = MODEL["f"] if signal in analysis.AC_SIGNALS else None
         else:
             _datacenter()
-            values, start, sample, fundamental = history.values(signal, minutes), 0.0, analysis.SAMPLE_SEC, None
+            values, start, sample, fundamental = history.values(signal, minutes, sst), 0.0, analysis.SAMPLE_SEC, None
         found = signals.spectrum(values, sample, fundamental) if method == "fft" else signals.wavelet(values, sample, start)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"signal": signal, "source": case or "live", "samples": len(values), **found}
+
+
+class PlotRequest(BaseModel):
+    """Without cases and coil: live values of the data center. `ssts`: 0 is the whole plant."""
+
+    signals: list[str] = Field(min_length=1, max_length=16)
+    cases: list[str] = Field(default=[], max_length=4)
+    coil: str = ""
+    minutes: float = Field(default=5, gt=0, le=60)
+    ssts: list[Annotated[int, Field(ge=0, le=BLOCKS)]] = Field(default=[0], min_length=1, max_length=4)
+    t_from: float = 0.0
+    t_to: float | None = None
+    kind: Literal["time", "spectrum"] = "time"
+    title: str = Field(default="", max_length=90)
+
+
+def _plot_lines(request: PlotRequest) -> tuple[str, str, list[plots.Line], float]:
+    """Title, name of the axis, lines, and seconds between two values."""
+    if request.coil:
+        known = [c for h in coils.values() for c in h.coils.values()]
+        coil = next((c for c in known if c["key"] == request.coil), None)
+        if request.coil == "latest":
+            shown = coils[plant.coil_source if plant else "simulation"]
+            coil = shown.coils[shown.latest] if shown.latest else None
+        if coil is None:
+            raise ValueError("There is no such coil in the history")
+        lines = []
+        for key in request.signals:
+            if key not in plots.COIL_SIGNALS:
+                raise ValueError(f"Unknown coil signal {key}. Signals: {', '.join(plots.COIL_SIGNALS)}")
+            values = np.array([np.nan if v is None else v for v in coil["profile"][key]], dtype=float)
+            if len(values) < 2:
+                raise ValueError(f"Coil {coil['coil']} has no record of {key}")
+            target, off = coil["targets"][key], coil["limits"][key]["marginal"]
+            lines.append(plots.Line(*plots.COIL_SIGNALS[key], np.arange(len(values)) * coil["spacing_m"], values,
+                                    () if target is None else (target - off, target, target + off)))
+        return f"Coil {coil['coil']} ({coil['source'].replace('_', ' ')}), dashed: target and limits", "Metres from the head", lines, 0.0
+    if request.cases:
+        lines = []
+        for case in request.cases:
+            for key in request.signals:
+                values, start = analysis.part_of(_recorded(case), key, request.t_from, request.t_to)
+                name, unit = plots.named(key)
+                label = name if len(request.cases) == 1 else case if len(request.signals) == 1 else f"{case}: {name}"
+                lines.append(plots.Line(label, unit, 1000 * (start + np.arange(len(values)) * RECORD_SEC), values))
+        if len(request.cases) == 1:
+            title = f"{request.cases[0]}: {CASES[request.cases[0]]['title']}"
+        else:
+            title = f"{plots.named(request.signals[0])[0] if len(request.signals) == 1 else 'Signals'} in {len(request.cases)} cases"
+        return title, "Milliseconds", lines, RECORD_SEC
+    _datacenter()
+    lines, samples = [], set()
+    for key in request.signals:
+        machine, _, field = key.partition(".")
+        if field:
+            found = [(f"{machine} {field}", plots.unit_of(field), history.condition.series(machine, field, request.minutes), 1.0)]
+        else:
+            found = [(analysis.LIVE.get(key, (key, ""))[0] + ("" if request.ssts == [0] else f", {f'SST {sst}' if sst else 'whole plant'}"),
+                      analysis.LIVE.get(key, ("", ""))[1], history.values(key, request.minutes, sst), analysis.SAMPLE_SEC) for sst in request.ssts]
+        for name, unit, values, sample in found:
+            samples.add(sample)
+            lines.append(plots.Line(name, unit, (np.arange(len(values)) - len(values) + 1) * sample / 60, values))
+    if request.kind == "spectrum" and len(samples) > 1:
+        raise ValueError("Values of single machines come once a second and plant signals ten times: plot their spectra separately")
+    span = -min(float(line.x[0]) for line in lines)
+    return f"Live data center, last {span:.3g} min", "Minutes, 0 is now", lines, samples.pop()
+
+
+@app.post("/api/plots")
+def make_plot(request: PlotRequest) -> dict[str, Any]:
+    """Draws recorded values. The answer names the plot for the chat and sums up its lines."""
+    try:
+        title, axis, lines, sample = _plot_lines(request)
+        about = plots.describe(lines)
+        if request.kind == "spectrum":
+            if not sample:
+                raise ValueError("A coil has no spectrum here")
+            for entry, line in zip(about, lines, strict=True):
+                entry["strongest_frequencies"] = signals.spectrum(line.y, sample, count=3)["peaks"]
+            lines, axis, title = [plots.amplitudes(line, sample) for line in lines], "Frequency (Hz)", f"Spectrum. {title}"
+        svg = plots.draw(request.title or title, lines, axis)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"ok": True, "plots": [f"data/{plot_store.add(svg)}"], "title": request.title or title, "lines": about}
+
+
+@app.get("/api/plots/{name}")
+def get_plot(name: str) -> Response:
+    try:
+        return Response(plot_store.get(name), media_type="image/svg+xml")
+    except KeyError as exc:
+        raise HTTPException(404, "This plot is not kept any more") from exc
 
 
 @app.get("/api/sst-tests-compare")
@@ -416,8 +562,8 @@ async def set_controls(patch: ControlsPatch) -> dict[str, Any]:
 @app.post("/api/disturbance")
 async def trigger_disturbance(req: DisturbanceRequest) -> dict[str, Any]:
     try:
-        res = sim.inject_disturbance(delta_mm=req.delta_mm, equipment_id=req.equipment_id)
-    except ValueError as exc:
+        res = sim.inject_disturbance(delta_mm=req.delta_mm, equipment_id=req.equipment_id, **({"kind": req.kind} if req.kind else {}))
+    except (ValueError, TypeError) as exc:
         raise HTTPException(404, str(exc)) from exc
     return {"ok": True, **res}
 
@@ -510,7 +656,7 @@ async def handle_client_message(raw: str) -> dict[str, Any] | None:
         if msg.get("type") == "controls":
             await set_controls(ControlsPatch.model_validate(msg.get("patch")))
         elif msg.get("type") == "disturbance":
-            fields = {k: msg[k] for k in ("delta_mm", "equipment_id") if k in msg}
+            fields = {k: msg[k] for k in ("delta_mm", "equipment_id", "kind") if k in msg}
             await trigger_disturbance(DisturbanceRequest.model_validate(fields))
         elif msg.get("type") == "clear_faults":
             await clear_faults()

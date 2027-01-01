@@ -21,6 +21,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import components
+from blocks import RACKS_PER_ROW, ROWS, block_of, global_id
+
 logger = logging.getLogger("uvicorn.error")
 
 BENCH = Path(__file__).parents[1] / "sst-bench"
@@ -32,7 +35,7 @@ MODULES_EVERY = 4
 SPEEDS = (0.002, 0.005, 0.01, 0.02, 0.05)  # simulated seconds per second
 HOLD_SEC = 3.0  # the end of a case stays visible this long before the next one
 LIVE_AFTER_SEC = 15.0  # and this long before the live values return, when no other case follows
-ROWS, RACKS_PER_ROW = 4, 16
+SHOWN_ON = 1  # the SST of the plant that plays the test cases
 MODE_GRID = 1
 
 
@@ -348,7 +351,7 @@ class SstTests:
             modules = run.modules[min(i // MODULES_EVERY, len(run.modules) - 1)]
             if self.companion:
                 shown["detector"] = self.companion.at(run, i)
-            return {**shown, "state": state, "t": values["t"], "on": run.on[i], "values": values, "grid": run.grid[i],
+            return {**shown, "state": state, "t": values["t"], "on": [[global_id(name, SHOWN_ON), text] for name, text in run.on[i]], "values": values, "grid": run.grid[i],
                     "link": modules["link"], "bypass": modules["bypass"]}
 
 
@@ -361,11 +364,15 @@ def apply(frame: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
     q, (v_grid, f_grid), equipment = now["values"], now["grid"], frame["equipment"]
     alarms: list[dict[str, str]] = []
 
+    def at(name: str) -> str:
+        return global_id(name, SHOWN_ON)
+
     def put(equipment_id: str, **values: float | bool) -> None:
-        equipment[equipment_id].update(status="nominal", **{
+        equipment[at(equipment_id)].update(status="nominal", **{
             k: round(v, 1) if isinstance(v, float) else v for k, v in values.items()})
 
     def raise_alarm(equipment_id: str, severity: str, message: str) -> None:
+        equipment_id = at(equipment_id)
         alarms.append({"equipmentId": equipment_id, "severity": severity, "message": message})
         if equipment[equipment_id]["status"] != "alarm":
             equipment[equipment_id]["status"] = severity
@@ -383,9 +390,8 @@ def apply(frame: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
         if "power_kw" in equipment[name]:
             equipment[name]["power_kw"] = round(line_kw, 1)
     equipment["hv_incoming"]["closed"] = True
-    put("hv_sst", closed=grid_closed, voltage_v=behind, current_a=line_amps)
-    for phase in "abc":
-        put(f"sst_{phase}", voltage_v=q[f"l{phase}"], power_kw=q["Pdc"] * 1000.0 / 3, temp_c=q["tj"], current_a=amps)
+    put("hv_sst", closed=grid_closed, voltage_v=behind, current_a=line_amps, power_kw=line_kw)
+    put("sst", voltage_v=(q["la"] + q["lb"] + q["lc"]) / 3, power_kw=q["Pdc"] * 1000.0, temp_c=q["tj"], current_a=amps)
     put("dc_main", closed=dc_closed, voltage_v=bus, current_a=q["ibus"] * 1000.0, power_kw=q["Pdc"] * 1000.0)
 
     closed = [bool(q[f"cf{row + 1}"]) for row in range(ROWS)]
@@ -407,16 +413,24 @@ def apply(frame: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
     put("ess_dcdc", voltage_v=bus if battery_closed else 0.0, power_kw=battery_kw)
     for n in (1, 2):
         put(f"ess_{n}", soc_pct=q["soc"], power_kw=battery_kw / 2)
-    for name in [k for k in equipment if k.startswith("cdu_")]:
-        put(name)
+    for row in range(ROWS):
+        for side in "ab":
+            put(f"cdu_{row + 1}_{side}")
+    for values in equipment.values():
+        for detail in components.DETAILS & values.keys():  # not part of the SST's model
+            del values[detail]
+    # The other SSTs are not part of the test and stand still meanwhile.
+    for equipment_id, values in equipment.items():
+        if block_of(equipment_id) not in (None, SHOWN_ON):
+            values.update({k: 0.0 for k in ("voltage_v", "current_a", "power_kw", "flow_lpm") if k in values}, status="offline")
 
     for equipment_id, text in now["on"]:
         raise_alarm(equipment_id, "alarm", text)
     bypassed = [i for i, off in enumerate(now["bypass"]) if off]
     for i in bypassed:
-        raise_alarm(f"sst_{'abc'[i // 24]}", "warning", f"Module {i % 24 + 1} of phase {'ABC'[i // 24]} is bypassed")
+        raise_alarm("sst", "warning", f"Module {i % 24 + 1} of phase {'ABC'[i // 24]} is bypassed")
     for key, equipment_id, text in (
-        ("t_ov", "sst_a", "PRT-01: link over-voltage"), ("t_np", "sst_a", "PRT-02: unequal half-links"),
+        ("t_ov", "sst", "PRT-01: link over-voltage"), ("t_np", "sst", "PRT-02: unequal half-links"),
         ("al_iso", "dc_main", "PRT-05: low insulation to earth"), ("t81r", "hv_relays", "81R: frequency changes too fast"),
         ("t47", "hv_relays", "47: negative-sequence voltage"), ("island", "hv_relays", "Island detected"),
         ("lcut", "dc_main", "The load supplies have switched off"),
@@ -443,16 +457,22 @@ def apply(frame: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
     power = {"grid_mw": round(line_kw / 1000.0, 2), "sst_mw": round(q["Pdc"], 2), "battery_mw": round(q["Pbat"], 2),
              "load_mw": round(q["Pload"], 2), "racks_mw": round(rack_mw, 2), "loss_kw": round(q["loss"])}
     frame["summary"] = {**frame["summary"], "total_power_mw": power["grid_mw"]}
-    frame["datacenter"] = {
+    now_shown = {
         **power, "state": supply, "restart_sec": None, "grid_kv": round(grid_v / 1000.0, 2), "grid_hz": round(f_grid, 2),
         "bus_v": round(bus, 1), "bus_min_v": round(q["v_min"], 1), "bus_max_v": round(q["v_max"], 1),
         "link_v": round((q["la"] + q["lb"] + q["lc"]) / 3), "junction_c": round(q["tj"], 1), "soc_pct": round(q["soc"], 1),
         "battery_min": None, "served_pct": round(q["served"]), "modules": int(q["act"]),
     }
+    coolant = max(e["temp_c"] for k, e in equipment.items() if k.startswith("cdu_") and block_of(k) == SHOWN_ON)
+    frame["datacenter"] = {**now_shown, "coolant_c": coolant, "ssts": [{"sst": SHOWN_ON, "coolant_c": coolant, **now_shown}]}
+    one = SHOWN_ON
     frame["tags"] = {
-        **frame["tags"], "dc.grid.power": power["grid_mw"], "dc.sst.power": power["sst_mw"],
-        "dc.battery.power": power["battery_mw"], "dc.battery.soc": round(q["soc"], 1), "dc.bus.voltage": round(bus, 1),
-        "dc.sst.junction": round(q["tj"], 1), **{f"dc.row{r + 1}.power": round(rows_mw[r], 2) for r in range(ROWS)},
+        **{k: 0.0 for k in frame["tags"]},
+        "dc.grid.power": power["grid_mw"], "dc.sst.power": power["sst_mw"], "dc.battery.power": power["battery_mw"],
+        f"dc.sst{one}.power": power["sst_mw"], f"dc.sst{one}.junction": round(q["tj"], 1), f"dc.bus{one}.voltage": round(bus, 1),
+        f"dc.battery{one}.power": power["battery_mw"], f"dc.battery{one}.soc": round(q["soc"], 1),
+        **{f"dc.row{r + 1}.power": round(rows_mw[r], 2) for r in range(ROWS)},
+        **{k: v for k, v in frame["tags"].items() if k.startswith("dc.cdu_") and block_of(k.split(".")[1]) == one},
     }
     frame["alarms"] = alarms
     return frame
