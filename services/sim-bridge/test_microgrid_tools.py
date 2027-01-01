@@ -5,11 +5,13 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import analysis
 import ems_optimizer
 import parameters
 from datacenter import AiDatacenter
+from sst_tests import CATALOGUE
 from tuning import GAINS, Tuning
 from work_orders import WorkOrders
 
@@ -140,6 +142,8 @@ class TuningTest(unittest.TestCase):
             self.assertTrue(found["better_than_design"])
             self.assertAlmostEqual(found["gains_as_multiples_of_design"]["energy_p"], 1.8, delta=0.35)
             self.assertEqual(Tuning(file).status, found)
+            with mock.patch.dict(CATALOGUE, engine="other"):  # its controllers may differ
+                self.assertEqual(Tuning(file).status["state"], "not run")
 
     def test_a_good_design_stays(self) -> None:
         found = self.search({k: 1.0 for k in GAINS})

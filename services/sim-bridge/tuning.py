@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from sst_tests import BENCH
+from sst_tests import BENCH, CATALOGUE
 
 logger = logging.getLogger("uvicorn.error")
 GAINS = {"energy_p": (0.4, 2.5), "energy_i": (0.25, 3.0), "feedforward": (0.4, 3.0), "bus_trim": (0.3, 2.5), "current_p": (0.75, 1.25)}
@@ -58,7 +58,9 @@ class Tuning:
         self.status: dict[str, Any] = {"state": "not run"}
         if file and file.exists():
             try:
-                self.status = json.loads(file.read_text("utf-8"))
+                saved = json.loads(file.read_text("utf-8"))
+                if saved.get("engine") == CATALOGUE["engine"]:  # the controllers of another engine may differ
+                    self.status = saved
             except (OSError, ValueError) as exc:
                 logger.warning("The saved tuning result could not be read: %s", exc)
 
@@ -107,7 +109,7 @@ class Tuning:
             check = {p: round(cost(after[p], before[p]), 3) for p in CHECK_ON}
             better = best_cost < 0.97 and all(c < 1.0 for c in check.values())
             result = {
-                "state": "done", "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "state": "done", "engine": CATALOGUE["engine"], "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "better_than_design": better,
                 "verdict": f"Worth trying: {100 * (1 - best_cost):.0f} % better than the design" if better else "Keep the design: the "
                 f"best of {sum(n for n, _ in ROUNDS)} combinations is only {100 * (1 - best_cost):.1f} % better, too little to matter",
@@ -118,10 +120,13 @@ class Tuning:
         except Exception as exc:  # noqa: BLE001 - a failed search is a result to report
             logger.exception("The tuning search failed")
             result = {"state": "failed", "error": str(exc)}
+        if self.file:
+            try:
+                self.file.parent.mkdir(parents=True, exist_ok=True)
+                new = self.file.with_name(self.file.name + ".new")
+                new.write_text(json.dumps(result), "utf-8")
+                new.replace(self.file)
+            except OSError as exc:
+                logger.warning("The tuning result could not be saved: %s", exc)
         with self.lock:
             self.status = result
-        if self.file:
-            self.file.parent.mkdir(parents=True, exist_ok=True)
-            new = self.file.with_name(self.file.name + ".new")
-            new.write_text(json.dumps(result), "utf-8")
-            new.replace(self.file)

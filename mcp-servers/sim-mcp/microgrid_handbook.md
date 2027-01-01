@@ -1,6 +1,6 @@
 # Handbook of the AI data center microgrid
 
-For the agent: `microgrid_handbook` returns one section at a time. Sources: `services/sim-bridge/datacenter.py` (live twin) and `docs/DESIGN_BASIS.md` and `docs/SPECIFICATION.md` of PINN_SST_ISOP_improved at commit 8755d76 (SST and its test cases). Keep the sections short.
+For the agent: `microgrid_handbook` returns one section at a time. Sources: `services/sim-bridge/datacenter.py` (live twin) and `docs/DESIGN_BASIS.md` and `docs/SPECIFICATION.md` of PINN_SST_ISOP_improved at commit f2dd5cc (SST and its test cases). Keep the sections short.
 
 ## overview
 Power path: 35 kV grid line (grid_line) > surge arresters > disconnector > metering CT/VT (grid_metering) > 35 kV switchgear (hv_incoming, hv_metering, hv_sst, hv_relays) > SST, phases sst_a, sst_b, sst_c > 800 V main breaker (dc_main) > 800 V bus > four row feeders (dc_feeder_1 to 4) > 64 racks and 8 coolant units. The battery (ess_1, ess_2) joins the 800 V bus through its DC/DC converter (ess_dcdc) and breaker (dc_battery).
@@ -18,9 +18,9 @@ Relays hv_relays: in the SST model 81R (fast frequency change), 47 (negative-seq
 Current at full load: about 9 MW / (1.732 x 34.5 kV) = 151 A per phase, near unity power factor.
 
 ## sst
-The solid-state transformer replaces a 60 Hz transformer and rectifier by power electronics. Input series, output parallel (ISOP): each phase has 24 modules in series on the 35 kV side, and all 72 outputs feed the 800 V bus (+400/-400 V) in parallel. The star point floats.
+The solid-state transformer replaces a 60 Hz transformer and rectifier by power electronics. Input series, output parallel (ISOP): each phase has 24 modules in series on the 35 kV side, and all 72 outputs feed the 800 V bus (+400/-400 V) in parallel. The star point floats. It is ONE SST with a three-phase 35 kV input: sst_a, sst_b and sst_c are the strings of its three phases, not three SSTs. Each string holds one phase voltage, which takes its 24 modules in series.
 One module, 135 kW: an active front end (3-level NPC bridge, 1.7 kV SiC, 5 kHz) makes a 1490 V DC link (two halves of 745 V). Two resonant CLLC converters at 20 kHz with a small medium-frequency transformer (ratio 1.8625) pass the power isolated to 800 V. At fixed ratio the link follows the bus: link = bus x 1.8625.
-The front end controls grid current, power factor and total DC energy. Balancing keeps links equal between phases, modules and halves. 23 modules per phase are enough, so one failed module per phase is bypassed and the SST runs on at 9.3 MW.
+The front end controls grid current, power factor and total DC energy. Balancing keeps links equal between phases, modules and halves. 23 modules per phase are enough, so one failed module per phase is bypassed and the SST runs on at 9.3 MW. A module also bypasses itself at a link voltage of 1850 V, whatever the controller does.
 Losses (live model): 1.77 P^2 + 9.25 P kW with P in MW: 219 kW at 8.8 MW, efficiency about 97.6 %, best near 30 to 60 % load in the design model.
 Junction temperature (live model): about 62 C at light load and 116 C at 8.8 MW. The SST model starts to limit power at 140 C; the C model trips at 150 C.
 Overload: 1.10 pu current continuous, 1.2 pu for 60 s, hard clamp at 1.5 pu.
@@ -101,7 +101,7 @@ Priority: now = safety, or load is lost. this week = redundancy is lost. next st
 
 ## protection
 SST protection in the test cases (PRT numbers):
-PRT-01 link over-voltage in a module; PRT-02 unequal half-links; PRT-03 short circuit on the 800 V bus, opens dc_main; PRT-05 insulation to earth below 10 kohm, alarm only; PRT-11 grid protection: 81R fast frequency change (signals only, it must ride through) and 47 negative-sequence voltage; PRT-12 island detection by a small frequency shift.
+PRT-01 link over-voltage in a module; PRT-02 unequal half-links; PRT-03 short circuit on the 800 V side, opens dc_main (on the bus itself, between the breakers, dc_battery opens too and stays open until it is reset); PRT-05 insulation to earth below 10 kohm, alarm only; PRT-11 grid protection: 81R fast frequency change (signals only, it must ride through) and 47 negative-sequence voltage; PRT-12 island detection by a small frequency shift.
 Sag ride-through: during a grid sag the SST stays connected, gives reactive current, and sheds only the load it cannot carry. After a 150 ms sag to 20 % the load returns in steps of 5 %.
 Load shedding: load is held to 95 % of what SST and battery can supply, in 5 % steps, never below 20 %. It returns after 0.1 s of enough supply.
 Modes: Grid connected, Ride-through, DC island, Self start, Resynchronising, Grid forming, Black start, Precharge, Shutting down, Blocked.
@@ -119,7 +119,7 @@ Regular swing of load and grid power with a steady period: training, not a fault
 Links of one phase apart from the others: unbalanced grid voltage (negative sequence). One module at a different voltage or bypassed: a module fault.
 Half-links apart: balancing or a capacitor in that module. Poles apart with an insulation alarm: earth fault on one pole.
 Junction hot at normal load: cooling (coolant flow or temperature). Hot with high current: overload or low grid voltage, which needs more current for the same power.
-Grid voltage falls with load more than usual: weak grid (low SCR). Slow swings of power below SCR 2 to 3 are control on a weak grid.
+Grid voltage falls with load more than usual: weak grid (low SCR). Slow swings of power below SCR 2 to 3 are control on a weak grid. The SST model takes a grid as weak when it swings or is measured below SCR 2: it then follows the grid angle more slowly, holds the voltage with reactive current and limits active current while the voltage is low.
 Efficiency below about 97 % at 30 to 90 % load: check for circulating power or a hot, ageing module.
 
 ## prognosis
@@ -142,5 +142,5 @@ Signals: vbus bus, vpos and vneg poles, vp and vn positive and negative sequence
 Live twin: a simple model fitted to the SST's C model. Assumed, not from a real site: layout, 130 kW per rack, 0.5 MW auxiliaries, the shape of the swings, grid strength 10, coolant flow and temperatures, 5 s restart, alarm limits.
 Not in the live twin: differences between modules, transformer temperature, harmonics, reactive power, wear of the battery.
 SST design data that must be confirmed by a real design: cooling figures (0.025 K/W junction to case), feeder ratings and breaker settings, losses.
-Known weak points found in the SST study: at full load the bus collapses in a bus short circuit because 2 ms of shedding delay is too long for a 2.5 MW battery; on weak grids (SCR 3 to 5) opening at full load can lift links above the 1750 V hardware bypass.
+Known weak points found in the SST study: at full load the bus collapses in a bus short circuit because 2 ms of shedding delay is too long for a 2.5 MW battery; on weak grids (SCR 3 to 5) opening at full load can lift links above 1750 V. The own bypass of the modules is therefore set to 1850 V; switches and capacitors must be rated for that.
 Nothing here is a protection setting or work instruction for a real installation.

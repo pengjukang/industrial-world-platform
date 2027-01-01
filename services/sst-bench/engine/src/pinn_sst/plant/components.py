@@ -365,7 +365,7 @@ class PLDCXAvg:
         return self.I_pole1, self.I_pole2, self.i_LLC1, self.i_LLC2
 
     def step_soft(self, V_PO: np.ndarray, V_ON: np.ndarray, V_pos: float, V_neg: float, f_s_rel: np.ndarray, duty: np.ndarray,
-                  llc1_mask: np.ndarray, llc2_mask: np.ndarray, C_pole: float) -> None:
+                  llc1_mask: np.ndarray, llc2_mask: np.ndarray, C_pole: float, llc_rev: Any = False) -> None:
         """
         Current-controlled operation above resonance: a current source. Fundamental component, current in phase with the diode
         bridge. Near full bus voltage the current is no longer a sine and this reads too high.
@@ -381,6 +381,16 @@ class PLDCXAvg:
             # One step may not carry the bus past the voltage at which the current ends
             I = np.minimum(I, 0.3 * np.maximum(v1 / pb.n_llc - V_pole, 0.0) * C_pole / (self.h * self.Np)) * mask
             i_link = I * (V_pole + self.R_now[:, j] * I) / np.maximum(V_half, 50.0)
+            if np.any(llc_rev):                 # from the bus into the links
+                v1 = pb.n_llc * V_pole * np.sin(0.5 * math.pi * duty)
+                I_l = 2.0 / math.pi * k * np.sqrt(np.maximum(v1 ** 2 - V_half ** 2, 0.0) / (X ** 2 + R ** 2))
+                # Small currents: separate triangular pulses, one per half cycle
+                vi = pb.n_llc * max(V_pole, 1.0)
+                vo = np.clip(V_half, 1.0, vi)
+                I_l = np.maximum(I_l, 0.5 * math.pi * (vi - vo) * vi / vo * np.minimum(duty, vo / vi) ** 2 / np.maximum(X, 1e-3))
+                I_l = np.minimum(I_l, 0.3 * np.maximum(vi - V_half, 0.0) * pb.C_half / self.h) * mask
+                I = np.where(llc_rev, -I_l * (V_half + R * I_l) / max(V_pole, 50.0), I)
+                i_link = np.where(llc_rev, -I_l, i_link)
             if j == 0:
                 self.I_pole1, self.i_LLC1 = I, i_link
             else:
@@ -2133,6 +2143,10 @@ class PLBranchBreaker:
     def open(self) -> bool:
         return self.state == self.OPEN
 
+    def trip(self) -> None:
+        """Opened by its voltage monitor."""
+        self.state, self.i, self.k, self.t_on = self.OPEN, 0.0, 0.0, 0.0
+
     def step(self, V_bus: float, fault: bool, R_fault: float, close: bool) -> float:
         """Returns the mean fault current taken from the bus in this step (A)."""
         b, n = self.b, max(int(round(self.h / 0.5e-6)), 1)
@@ -2199,6 +2213,9 @@ class PLBusPole:
         self.I_bar_p = 0.0
         self.I_bar_n = 0.0
 
+    def discharge(self, k: float) -> None:
+        self.V_pos, self.V_neg, self.V_pos_load, self.V_neg_load = [k * v for v in (self.V_pos, self.V_neg, self.V_pos_load, self.V_neg_load)]
+
     def step(
         self,
         I_pebb_pos: float,
@@ -2211,7 +2228,8 @@ class PLBusPole:
     ) -> Tuple[float, float]:
         bus = self.P.bus
         h = self.h
-        C_pole = max(C_pebb_total + 2.0 * bus.C_bus_ext, 1e-6)
+        # With no module left, the battery converter and the load still have input capacitors (taken as four modules' worth)
+        C_pole = max(C_pebb_total + 2.0 * bus.C_bus_ext, 4.0 * float(self.P.hw.pebb.C_dc))
 
         if self.bus_mode == "BUS_SECTIONED":
             C_sec1 = max(C_pebb_total + bus.C_bus_ext, 1e-6)

@@ -1791,6 +1791,12 @@ body,
   color: var(--muted);
 }
 
+.sst-banner > .btn {
+  display: flex;
+  margin: 6px auto 0;
+  pointer-events: auto;
+}
+
 .sst-time {
   min-width: 4.5em;
   font-variant-numeric: tabular-nums;

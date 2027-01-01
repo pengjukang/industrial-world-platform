@@ -844,7 +844,7 @@ export default function App() {
           )}
         </aside>
 
-        <SstTestBanner />
+        <SstTestBanner send={sendToSim} />
 
         {/* BOTTOM LIVE SCADA TELEMETRY STRIP */}
         <ScadaTelemetryBar

@@ -141,6 +141,8 @@ export type SstCheck = [ok: boolean, text: string]
 
 /** The SST test case that is being played in place of the live values. */
 export interface SstTestPlay {
+  /** Seconds until the live values return, once the case has ended. */
+  live_in?: number
   case: string
   title: string
   note: string

@@ -31,6 +31,7 @@ RECORD_SEC = 0.0005
 MODULES_EVERY = 4
 SPEEDS = (0.002, 0.005, 0.01, 0.02, 0.05)  # simulated seconds per second
 HOLD_SEC = 3.0  # the end of a case stays visible this long before the next one
+LIVE_AFTER_SEC = 15.0  # and this long before the live values return, when no other case follows
 ROWS, RACKS_PER_ROW = 4, 16
 MODE_GRID = 1
 
@@ -293,8 +294,14 @@ class SstTests:
             computed = run.records * RECORD_SEC
             self.position = min(computed, self.position + dt * self.speed)
             ended = run.status == "done" and self.position >= computed - 1e-9
-            if (ended or run.status == "failed") and len(self.playlist) > 1:
-                self._held += dt
+            if not (ended or run.status == "failed"):
+                return
+            self._held += dt
+            if len(self.playlist) == 1:
+                if self._held >= LIVE_AFTER_SEC:
+                    self._play([])
+                    self._forget()
+            else:
                 if self._held >= HOLD_SEC or run.status == "failed":
                     self._play(self.playlist[1:])
                     if self.current not in self._active and (following := self.run_of(self.current)):
@@ -323,6 +330,8 @@ class SstTests:
                 "computed_to": round(computed * RECORD_SEC, 4), "speed": self.speed, "following": len(self.playlist) - 1,
                 "model": {"mw": MODEL["mw"], "f": MODEL["f"]}, "check": run.check if run else None,
             }
+            if self._held and len(self.playlist) == 1:
+                shown["live_in"] = math.ceil(max(0.0, LIVE_AFTER_SEC - self._held))
             if not computed:
                 return {**shown, "state": "failed" if run and run.status == "failed" else "waiting", "t": 0.0, "on": []}
             i = self._index(run)

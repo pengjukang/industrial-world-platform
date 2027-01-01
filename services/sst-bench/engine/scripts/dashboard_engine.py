@@ -143,7 +143,8 @@ SCENARIOS = {
 }
 DISTURBANCES = {
     "sag": "Sag to 55 %, unbalanced", "breaker": "Open grid breaker", "resync": "Reconnect to grid", "load": "+11 % load",
-    "module": "Bypass module 1", "harmonics": "Grid harmonics", "dcshort": "Short circuit on DC bus", "feeder": "Short circuit on feeder 1", "batshort": "Short circuit at battery",
+    "module": "Bypass module 1", "harmonics": "Grid harmonics", "dcshort": "Short circuit at converter output",
+    "busshort": "Short circuit on 800 V bus", "feeder": "Short circuit on feeder 1", "batshort": "Short circuit at battery",
     "brkreset": "Reset DC breakers", "earth": "Earth fault",
     "rocof": "Frequency ramp", "weak": "Weak grid (SCR 1.5)", "battery": "Battery off", "noprobe": "Stop grid probes",
 }
@@ -259,6 +260,10 @@ class LiveEngine:
             x.update(dc_fault_active=True, R_fault_dc=1e-3)
         elif self.models[0][1].dc_restart.state == 3 and "dcshort" in self.release:
             x["op_reset"] = True            # lockout after three attempts; reconnecting to the grid is a separate button
+        if d["busshort"]:
+            x.update(dc_bus_fault=True, R_fault_dc=1e-3)
+        elif self.models[0][1].dc_restart.state == 3 and "busshort" in self.release:
+            x["op_reset"] = True
         if d["feeder"]:
             x.update(dc_feeder_fault=1, R_fault_dc=1e-3)
         if d["batshort"]:

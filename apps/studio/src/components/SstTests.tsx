@@ -121,8 +121,14 @@ export function SstTests({ send, onClose }: { send: (msg: unknown) => void; onCl
   useEffect(() => {
     if (speed !== null) setSetSpeed(speed)
   }, [speed])
-  // The charts go along with the 3D view until another case is picked.
-  useEffect(() => setPicked(null), [playing])
+  // The charts go along with the 3D view until another case is picked, and stay when the live values return.
+  const last = useRef<string | null>(null)
+  useEffect(() => {
+    const before = last.current
+    if (playing) setPicked(null)
+    else if (before) setPicked((p) => p ?? before)
+    last.current = playing
+  }, [playing])
   const command = (action: string, more = {}) => send({ type: 'sst_test', action, ...more })
   const seek = useCallback((t: number) => send({ type: 'sst_test', action: 'seek', t }), [send])
 

@@ -615,7 +615,7 @@
     },
     {
       "id": "sst_a",
-      "name": "SST Phase A (24 modules)",
+      "name": "SST, Phase A String (24 modules)",
       "archetype": "sst_phase",
       "buildingId": "electrical_room",
       "lineId": "sst",
@@ -657,17 +657,27 @@
             3.3,
             0
           ]
+        },
+        {
+          "id": "star",
+          "kind": "power_out",
+          "localOffset": [
+            -3.2,
+            0.5,
+            0.4
+          ]
         }
       ],
       "params": {},
       "metadata": {
         "modules": "24",
-        "source": "PINN_SST_ISOP_improved: 72 modules, 9.72 MW"
+        "source": "PINN_SST_ISOP_improved: 72 modules, 9.72 MW",
+        "part_of": "One SST with a three-phase 35 kV input, star connected, floating neutral"
       }
     },
     {
       "id": "sst_b",
-      "name": "SST Phase B (24 modules)",
+      "name": "SST, Phase B String (24 modules)",
       "archetype": "sst_phase",
       "buildingId": "electrical_room",
       "lineId": "sst",
@@ -709,17 +719,27 @@
             3.3,
             0
           ]
+        },
+        {
+          "id": "star",
+          "kind": "power_out",
+          "localOffset": [
+            -3.2,
+            0.5,
+            0.4
+          ]
         }
       ],
       "params": {},
       "metadata": {
         "modules": "24",
-        "source": "PINN_SST_ISOP_improved: 72 modules, 9.72 MW"
+        "source": "PINN_SST_ISOP_improved: 72 modules, 9.72 MW",
+        "part_of": "One SST with a three-phase 35 kV input, star connected, floating neutral"
       }
     },
     {
       "id": "sst_c",
-      "name": "SST Phase C (24 modules)",
+      "name": "SST, Phase C String (24 modules)",
       "archetype": "sst_phase",
       "buildingId": "electrical_room",
       "lineId": "sst",
@@ -761,12 +781,22 @@
             3.3,
             0
           ]
+        },
+        {
+          "id": "star",
+          "kind": "power_out",
+          "localOffset": [
+            -3.2,
+            0.5,
+            0.4
+          ]
         }
       ],
       "params": {},
       "metadata": {
         "modules": "24",
-        "source": "PINN_SST_ISOP_improved: 72 modules, 9.72 MW"
+        "source": "PINN_SST_ISOP_improved: 72 modules, 9.72 MW",
+        "part_of": "One SST with a three-phase 35 kV input, star connected, floating neutral"
       }
     },
     {
@@ -4586,20 +4616,20 @@
         [
           -22.4,
           4.6,
-          0.6
+          0.3
         ],
         [
-          -17.5,
+          -17.8,
           4.6,
-          0.6
+          0.3
         ],
         [
-          -17.5,
+          -17.8,
           4.6,
           -5
         ],
         [
-          -17.5,
+          -17.8,
           3.3,
           -5
         ]
@@ -4738,20 +4768,20 @@
         [
           -22.4,
           4.6,
-          0.6
+          0.9
         ],
         [
-          -17.5,
+          -17.2,
           4.6,
-          0.6
+          0.9
         ],
         [
-          -17.5,
+          -17.2,
           4.6,
           5
         ],
         [
-          -17.5,
+          -17.2,
           3.3,
           5
         ]
@@ -4792,6 +4822,62 @@
           -5.4,
           3.9,
           -0.5
+        ]
+      ],
+      "telemetryTag": "dc.sst.power"
+    },
+    {
+      "id": "sst_star_ab",
+      "name": "SST star point (floating), strings A and B",
+      "kind": "cable",
+      "from": {
+        "equipmentId": "sst_a",
+        "portId": "star"
+      },
+      "to": {
+        "equipmentId": "sst_b",
+        "portId": "star"
+      },
+      "width": 0.12,
+      "color": "#e2e8f0",
+      "path": [
+        [
+          -17.1,
+          0.5,
+          -4.6
+        ],
+        [
+          -17.1,
+          0.5,
+          0.4
+        ]
+      ],
+      "telemetryTag": "dc.sst.power"
+    },
+    {
+      "id": "sst_star_bc",
+      "name": "SST star point (floating), strings B and C",
+      "kind": "cable",
+      "from": {
+        "equipmentId": "sst_b",
+        "portId": "star"
+      },
+      "to": {
+        "equipmentId": "sst_c",
+        "portId": "star"
+      },
+      "width": 0.12,
+      "color": "#e2e8f0",
+      "path": [
+        [
+          -17.1,
+          0.5,
+          0.4
+        ],
+        [
+          -17.1,
+          0.5,
+          5.4
         ]
       ],
       "telemetryTag": "dc.sst.power"

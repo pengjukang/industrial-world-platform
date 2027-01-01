@@ -44,7 +44,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(len(CASES), 42)
 
     def test_it_gives_the_dashboards_own_values(self) -> None:
-        # Recorded by the dashboard at commit 8755d76 (outputs/dashboard_runs.json.gz)
+        # Recorded by the dashboard at commit f2dd5cc (outputs/dashboard_runs.json.gz)
         reference = {
             "va": 0.194, "ia": -0.017395, "P": 0.8027, "Pdc": 0.58652, "Pbat": 1.1986,
             "vbus": 793.13, "vdc1": 1486.4, "lmax": 1490.0, "tj": 40.86, "f": 49.771,
@@ -86,6 +86,17 @@ class PlayerTest(unittest.TestCase):
         self.assertEqual(self.tests.moment()["t"], 0.01)
         self.tests.leave()
         self.assertIsNone(self.tests.moment())
+
+    def test_the_live_values_return_after_the_end(self) -> None:
+        self.keep(recorded())
+        self.tests.play("SAG_60")
+        self.assertNotIn("live_in", self.play_for(1))
+        self.assertEqual(self.play_for(6)["state"], "finished")
+        self.assertLessEqual(self.tests.moment()["live_in"], sst_tests.LIVE_AFTER_SEC)
+        self.tests.seek(0.05)  # whoever still looks at it gets the full time again
+        self.assertEqual(self.play_for(sst_tests.LIVE_AFTER_SEC - 1)["state"], "finished")
+        self.assertIsNone(self.play_for(1.2))
+        self.assertEqual(self.tests.results["SAG_60"]["passed"], True)
 
     def test_results_of_another_engine_are_not_shown(self) -> None:
         self.keep(recorded())

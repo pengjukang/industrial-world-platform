@@ -15,7 +15,7 @@ from pathlib import Path
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-ENGINE = "8755d76"  # the commit `engine/` was copied from
+ENGINE = "f2dd5cc"  # the commit `engine/` was copied from
 RECORD_STEPS = 50  # one record every 0.5 ms, as on the dashboard
 MODULES_EVERY = 4  # the values of all 72 modules every 2 ms
 
@@ -95,6 +95,8 @@ def disturbances(x: object, f_nominal: float) -> list[list[str]]:
         found.append([f"sst_{'abc'[phase]}", f"Fault in module {module + 1}"])
     if x.dc_fault_active:
         found.append(["dc_main", "Short circuit on the 800 V bus"])
+    if x.dc_bus_fault:
+        found.append(["dc_main", "Short circuit on the 800 V bus, between the breakers"])
     if x.gnd_fault_pole:
         found.append(["dc_main", f"Earth fault, {'positive' if x.gnd_fault_pole == 1 else 'negative'} pole"])
     if x.dc_feeder_fault:

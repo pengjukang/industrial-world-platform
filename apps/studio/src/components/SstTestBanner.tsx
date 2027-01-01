@@ -1,8 +1,9 @@
-import { FlaskConical, ScanSearch } from 'lucide-react'
+import { FlaskConical, Radio, ScanSearch } from 'lucide-react'
+import { canOperate } from '../live/access'
 import { useTelemetry } from '../live/telemetryStore'
 
 /** Says over the 3D view that it shows a test case and not the live data center. */
-export function SstTestBanner() {
+export function SstTestBanner({ send }: { send?: (msg: unknown) => void }) {
   const test = useTelemetry((f) => f?.sst_test)
   if (!test) return null
   const doing = {
@@ -19,7 +20,10 @@ export function SstTestBanner() {
         <strong>{test.title}</strong>
         {test.mode && <span className={`sst-mode ${test.mode_ok ? 'ok' : 'changed'}`}>{test.mode}</span>}
         <span className="sst-time">{(test.t * 1000).toFixed(0)} ms</span>
-        <small>{doing}</small>
+        <small>
+          {doing}
+          {test.live_in !== undefined && `, live values in ${test.live_in} s`}
+        </small>
       </div>
       {test.detector && (
         <p className={`sst-detector ${test.detector.kind === 'normal' ? '' : 'found'}`} title="A neural network that sees only measured signals">
@@ -31,6 +35,11 @@ export function SstTestBanner() {
       <small>
         SST test bench: {test.model.f} Hz, {test.model.mw.toFixed(1)} MW. Not the live values.
       </small>
+      {canOperate && send && (
+        <button type="button" className="btn" onClick={() => send({ type: 'sst_test', action: 'leave' })}>
+          <Radio size={13} /> Back to live values
+        </button>
+      )}
     </div>
   )
 }

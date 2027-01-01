@@ -108,6 +108,7 @@ class ScenarioInput:
     dc_fault_active: bool = False
     R_fault_dc: float = 1e-3
     dc_feeder_fault: int = 0  # short circuit on load feeder 1..N_feeders, behind its breaker (0 = none)
+    dc_bus_fault: bool = False  # short circuit on the 800 V bus itself, between the breakers
     bess_fault: bool = False  # short circuit between the battery converter and its breaker
     gnd_fault_pole: int = 0   # 0=none, 1=pos-to-earth, 2=neg-to-earth
     R_fault_gnd: float = 1e6
@@ -519,6 +520,8 @@ class SSTPlantModel:
                     pebbs.half_link.V_PO[idx] = 950.0
                     pebbs.half_link.V_ON[idx] = 550.0
 
+        # Each module fires its own bypass thyristor at this voltage, whatever the controller does
+        byp_cmd |= (pebbs.half_link.V_PO + pebbs.half_link.V_ON) >= self.P.hw.pebb.V_link_hw_bypass
         i_s_pebb = np.repeat(self.phase.reactor.i_s, self.Ng)
         was_bypassed = pebbs.bypass.state >= 1
         byp_active, byp_confirmed, v_byp_drop = pebbs.bypass.step(
@@ -559,7 +562,7 @@ class SSTPlantModel:
         def step_dcx() -> None:
             if llc_soft:
                 pebbs.dcx_avg.step_soft(V_PO, V_ON, V_pos, V_neg, f_s_rel, duty, llc1_mask, llc2_mask,
-                                        self.Np * self.P.hw.pebb.C_dc + 2.0 * self.P.bus.C_bus_ext)
+                                        self.Np * self.P.hw.pebb.C_dc + 2.0 * self.P.bus.C_bus_ext, llc_rev)
             else:
                 pebbs.dcx_avg.step(V_PO, V_ON, V_pos, V_neg, f_s_rel, llc_rev, llc1_mask, llc2_mask)
 
@@ -773,6 +776,11 @@ class SSTPlantModel:
 
         # Breakers of the load feeders and of the battery: each acts by itself and stays open until the operator resets it
         brk_reset, V_now = bool(sys_act.get("brk_reset", False)), V_pos + V_neg
+        # A short circuit on the bus itself is fed from both sides. The battery stage limits its own current, so its breaker opens on
+        # the collapsed voltage; the converter breaker opens on current
+        bus_fault = scenario.dc_bus_fault
+        if bus_fault and V_now < 0.5 * self.P.bus.V_bus_nom:
+            self.bus.bess_breaker.trip()
         I_brk = self.bus.bess_breaker.step(V_now, scenario.bess_fault, scenario.R_fault_dc, brk_reset)
         for j, brk in enumerate(self.bus.feeders):
             I_brk += brk.step(V_now, scenario.dc_feeder_fault == j + 1, scenario.R_fault_dc, brk_reset)
@@ -799,7 +807,7 @@ class SSTPlantModel:
             V_pos, V_neg, gnd_fault_pole=scenario.gnd_fault_pole, R_fault_gnd=scenario.R_fault_gnd
         )
         I_flt_p, I_flt_n, dc_brk_open = self.bus.dc_breaker.step(
-            V_pos, V_neg, dc_fault_active=scenario.dc_fault_active, R_fault_dc=scenario.R_fault_dc,
+            V_pos, V_neg, dc_fault_active=scenario.dc_fault_active or bus_fault, R_fault_dc=scenario.R_fault_dc,
             close_cmd=sys_act.get("dc_breaker_close"),
         )
 
@@ -810,6 +818,9 @@ class SSTPlantModel:
         self.I_conv_brk_pk = max(self.I_conv_brk_pk, self.I_conv_brk)
         I_pebb_bus_p = 0.0 if dc_brk_open else I_pebb_pos
         I_pebb_bus_n = 0.0 if dc_brk_open else I_pebb_neg
+        if bus_fault and dc_brk_open:                   # what is left on the bus goes into the fault
+            k = math.exp(-h / max(scenario.R_fault_dc * C_pebb_total, 2.0 * h))
+            self.bus.pole.discharge(k)
         self.bus.pole.step(I_pebb_bus_p, I_pebb_bus_n, I_b_p, I_b_n, I_load_tot_p, I_load_tot_n, C_pebb_total)
 
         self.t += h

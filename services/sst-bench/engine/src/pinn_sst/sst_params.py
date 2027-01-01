@@ -200,6 +200,8 @@ def _build_base_params() -> AttrDict:
             f_soft_max=2.0,             # highest switching frequency meanwhile, relative to resonance
             k_soft=200.0, k_soft_bal=15.0,      # current controller gain (1/s); sharing by link voltage (pu per pu)
             dV_skip=(5.0, 15.0),        # DC-DC stages pause with the bus this far above the highest link: off below, on above (V)
+            P_link_chg_pu=0.10,         # most power taken from the bus to recharge drained links (pu); otherwise what the battery has left
+            V_link_chg=(740.0, 775.0),  # bus voltage at which the recharge has stopped, and above which it is not reduced (V)
             V_soft_chk=150.0,           # when the charge delivered should have given this voltage, look for a short circuit (V)
             # Interleaved 3-Level NPC Dual Active Bridge (3L-DAB) & 750 V LFP Battery Rack
             N_dab_pole=10,              # 10 interleaved 125 kW 3L-DAB modules per pole (20 total = 2.5 MW)
@@ -227,6 +229,9 @@ def _build_base_params() -> AttrDict:
                 V_link_max=1650.0,
                 V_link_ov_trip=1720.0,
                 V_link_uv_trip=1100.0,
+                # A module bypasses itself here, whatever the controller does (V). Our choice, to be checked against the ratings: at the
+                # 1750 V of PRT-01 a surge of the whole string would bypass all modules and short the string across the grid
+                V_link_hw_bypass=1850.0,
                 V_half_ov_trip=900.0,
                 dV_np_max=30.0,
                 C_half=1.2e-3,
@@ -452,7 +457,8 @@ def _build_base_params() -> AttrDict:
                 t_rt_back=20e-3,
                 t_rt_hold=5e-3,
                 k_lvrt_pos=2.0,
-                V_deep=(0.45, 0.60), scr_deep=(5.0, 10.0), I_deep=(0.90, 1.08),     # current limit in a deep sag by grid strength (pu)
+                V_no_grid=(0.10, 0.18), # voltage behind the grid impedance: no current below the first value, full limit above the second (pu)
+                V_deep=(0.45, 0.60), scr_deep=(3.0, 5.0, 10.0), I_deep=(0.60, 0.90, 1.08),     # current limit in a deep sag by grid strength (pu)
                 V_back_deep=0.6, dV_back=0.12, t_back=3e-3,     # return from a sag below V_back_deep: step of the fast voltage, hold (pu, s)
                 I_d_back=0.0, k_q_back=0.0,     # active current allowed (pu) and share of reactive current kept meanwhile
                 k_hvrt_pos=2.0,
@@ -533,6 +539,21 @@ def _build_base_params() -> AttrDict:
                 SCR_gfm_off=3.5,
                 t_gfm_on=30.0,
                 t_gfm_off=60.0,
+            ),
+            weak=AttrDict(              # very weak grid: taken as such when it swings, until its strength has been measured
+                k_pll=0.25,             # PLL bandwidth, relative to that for the assumed strength
+                e_pll=(0.10, 0.25),     # full bandwidth again at this angle error (rad): the grid itself has jumped
+                e_seq=0.20,             # beyond this error currents follow the measured angle of the voltage (rad)
+                V_ref=1.0, k_q=2.5, Iq_max=0.45, tau_q=5e-3,    # reactive current that holds the grid voltage (pu, pu/pu, pu, s)
+                V_id=(0.80, 0.92), I_id=(0.60, 1.20),           # active current by grid voltage (pu): beyond the peak of the
+                                                                # power curve more current brings less power
+                SCR_on=2.0, SCR_off=2.5,
+                df_isl=1.0,             # mean frequency this far off: not a weak grid but an island that drifts (Hz)
+                P_min=0.05,             # swings count only while the grid supplies power (pu, 0.1 s mean): without it this may be an island
+                dI_probe=0.15, t_probe=0.4,     # the voltage support rests during a grid probe unless it is this far off (pu), or has just begun (s)
+                I_deep=0.60,            # current limit in a deep sag: less energy in the grid inductance when the voltage returns (pu)
+                V_min=0.70, t_sag=0.1,  # below this it is a sag: ride-through acts alone, and the swing of this long after it does not count (pu, s)
+                df=0.25, n_df=3, t_df=0.2, n_rt=3, t_rt=0.3,    # swing: frequency extremes (Hz, number, s) or ride-through entries
             ),
             est=AttrDict(               # online estimation of plant parameters (controllers/param_est.py)
                 gains_en=True, trim_en=True,
@@ -943,7 +964,7 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
         V_link_ov_trip=pb.V_link_ov_trip,
         R_iso_alarm=10e3, t_iso_alarm=0.1,   # insulation monitor of the 800 V poles (ohm, s)
         dV_link_ov_own=100.0,      # over-voltage this far above the string median is a module fault, not string energy (V)
-        V_link_ov_block=1650.0,    # string median above this blocks the bridge, to stay under the 1750 V hardware bypass (V)
+        V_link_ov_block=1650.0,    # string median above this blocks the bridge, to stay under 1750 V (V)
         V_link_ov_release=1620.0,  # bridge unblocks below this after an over-voltage of a whole string (V)
         dV_np_trip_pu=0.20,
         I_llc_limit_pu=2.5,        # of the mean at rated power; the 2w pulsation alone reaches 2.0 at the crest

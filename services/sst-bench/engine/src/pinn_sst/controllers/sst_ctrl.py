@@ -435,10 +435,10 @@ class DcRestartBlock:
         return self.state == self.SOFT
 
     def step(self, is_open: bool, V_bus: float, V_link: float, two_way: bool, op_reset: bool,
-             running: bool = True, V_link_max: Optional[float] = None) -> bool:
+             running: bool = True, V_link_max: Optional[float] = None, recharge: bool = False) -> bool:
         """
         Returns the closing command. V_link: mean link voltage; two_way: DC-DC stages carry power towards the grid;
-        running: the operating mode uses the DC-DC stages.
+        running: the operating mode uses the DC-DC stages; recharge: LinkChargeBlock follows, so links below the bus are no obstacle.
         """
         b, h = self.b, self.h
         dV = V_link / self.n - V_bus                    # a bus above the links is harmless while the stages only rectify
@@ -458,7 +458,7 @@ class DcRestartBlock:
             if b.dc_soft_en and not two_way:
                 match = 0.9 * self.pb.V_link_nom < V_link < b.V_dcr_link      # high links are drained by charging the bus
             else:
-                match = dV < b.dV_dcr and (dV > -b.dV_dcr or not two_way)
+                match = dV < b.dV_dcr and (dV > -b.dV_dcr or not two_way or (recharge and V_bus > 0.9 * b.V_bus_nom))
             self.t_match = self.t_match + h if match and V_bus < b.V_bus_ov_release else 0.0
             if self.t >= (b.t_dcr_retry if self.tries else b.t_dcr_wait) and self.t_match >= b.t_dcr_settle:
                 self.state, self.t = self.CLOSE, 0.0
@@ -518,6 +518,72 @@ class DcRestartBlock:
         x = 0.5 * np.sqrt(np.maximum(v1 ** 2 - v2 ** 2, 0.0)) / (i_pk * pb.Z_r)
         duty = np.where(need < 1.0, 2.0 / math.pi * np.arcsin(np.minimum(need, 1.0)), 1.0)
         f_rel = np.where(need < 1.0, b.f_soft_max, np.minimum(x + np.sqrt(x ** 2 + 1.0), b.f_soft_max))
+        return np.clip(f_rel * f_res, 0.8, b.f_soft_max), duty
+
+
+class LinkChargeBlock:
+    """
+    Recharges drained links from the 800 V bus with controlled current, before the DC-DC stages couple them to it directly.
+
+    Off the grid the links lose some 50 V per second. Coupled at once, they pulled the bus down to 600 V or less after a few
+    seconds and the load supplies switched off. The DC-DC stages run backwards as in DcRestartBlock: above resonance with a
+    narrow pulse. Power: what the load leaves of the battery, less when the bus sags.
+    """
+    def __init__(self, P: AttrDict, h: float):
+        self.P, self.b, self.pb, self.h = P, P.bus, P.hw.pebb, float(h)
+        self.n, self.Np = P.hw.pebb.n_llc, 3 * int(P.grid.N_inst)
+        self.i_top = self.b.I_soft_pu * P.sys.P_rated / self.b.V_bus_nom / self.Np / self.n     # largest current into a link (A)
+        self.reset()
+
+    def reset(self) -> None:
+        self.active, self.was_on = False, False
+        self._clear()
+
+    def _clear(self) -> None:
+        self.p_ref = self.t_match = 0.0
+        self.i_f = np.zeros(self.Np)
+        self.corr = np.ones(self.Np)
+
+    def step(self, on: bool, V_bus: float, V_link: float) -> bool:
+        """on: the stages carry power towards the links and the bus is connected. V_link: mean link voltage."""
+        dV = V_bus - V_link / self.n
+        starts, self.was_on = on and not self.was_on, on
+        if starts and self.b.dc_soft_en and dV > self.b.dV_soft:
+            self.active = True
+            self._clear()
+        elif self.active:
+            self.t_match = self.t_match + self.h if dV < self.b.dV_soft else 0.0
+            self.active = on and self.t_match < 1e-3
+        return self.active
+
+    def modulate(self, V_dc: np.ndarray, V_bus: float, I_dc: np.ndarray, active: np.ndarray, f_res: Any, P_spare: float) -> Tuple[np.ndarray, np.ndarray]:
+        """Relative frequency and pulse width of the bridges on the bus side. I_dc: current of each module out of the bus (A, mean of both poles)."""
+        b, pb, h = self.b, self.pb, self.h
+        N = max(float(np.sum(active)), 1.0)
+        V = np.maximum(V_dc, 50.0)
+        V_mean = max(float(np.sum(V * active)) / N, 50.0)
+        p_max = b.P_link_chg_pu * self.P.sys.P_rated
+        v0, v1 = b.V_link_chg
+        goal = min(max(P_spare, 0.0), p_max) * min(max((V_bus - v0) / (v1 - v0), 0.0), 1.0)
+        self.p_ref = min(self.p_ref + p_max * h / b.t_soft_ramp, goal)
+        i_link = min(self.p_ref / N / V_mean, self.i_top) * (1.0 + np.clip(b.k_soft_bal * (1.0 - V / V_mean), -0.8, 0.8))
+        i_bus = i_link * V / max(V_bus, 100.0)
+        self.i_f += h / 0.2e-3 * (I_dc - self.i_f)
+        free = self.n * V_bus - V > 0.03 * self.n * V_bus     # nearly up: the current ends by itself
+        self.corr = np.where(free, np.clip(self.corr + h * b.k_soft * np.clip(1.0 - self.i_f / np.maximum(i_bus, 0.1), -1.0, 1.0), 0.2, 1.5), self.corr)
+        i_pk = np.maximum(i_link * self.corr, 0.02) * 0.5 * math.pi
+        v_in, v_out = 2.0 / math.pi * self.n * max(V_bus, 1.0), 2.0 / math.pi * V
+        x_max = pb.Z_r * (b.f_soft_max - 1.0 / b.f_soft_max)
+        need = np.sqrt(v_out ** 2 + (x_max * i_pk) ** 2) / v_in
+        duty = np.where(need < 1.0, 2.0 / math.pi * np.arcsin(np.minimum(need, 1.0)), 1.0)
+        x = 0.5 * np.sqrt(np.maximum(v_in ** 2 - v_out ** 2, 0.0)) / (i_pk * pb.Z_r)
+        f_rel = np.where(need < 1.0, b.f_soft_max, np.minimum(x + np.sqrt(x ** 2 + 1.0), b.f_soft_max))
+        # Small currents come in separate triangular pulses, for which the sine approximation gives much too wide a pulse
+        vi, i = 0.5 * self.n * max(V_bus, 1.0), i_link * self.corr
+        vo = np.minimum(0.5 * V, 0.999 * vi)
+        pulses = i < 0.5 * math.pi * (vi - vo) * vo / vi / x_max
+        duty = np.where(pulses, np.sqrt(2.0 * np.maximum(i, 0.0) * vo * x_max / (math.pi * (vi - vo) * vi)), duty)
+        f_rel = np.where(pulses, b.f_soft_max, f_rel)
         return np.clip(f_rel * f_res, 0.8, b.f_soft_max), duty
 
 
@@ -677,6 +743,67 @@ class SCREstimatorBlock:
             "scr_alarm": self.scr_alarm, "gfm_rec": self.gfm_rec, "probe_en": self.probe_enable,
             "k_bw": self.k_bw, "di_d_max": self.di_d_max, "k_wg_e": self.k_wg_e,
         }
+
+
+class WeakGridBlock:
+    """
+    Recognises a grid too weak for the present gains by its swinging, before the strength has been measured: the PLL frequency
+    swings, or ride-through is entered again and again. Then the PLL is slowed down, reactive current holds the grid voltage
+    and active current follows the voltage. Ends when the measured strength is high enough. A deep sag is left to ride-through.
+    """
+    def __init__(self, P: AttrDict, h: float):
+        self.w, self.h, self.f_nom = P.ctl.weak, float(h), float(P.grid.f_nom)
+        self.reset()
+
+    def reset(self) -> None:
+        self.on, self.t, self.f_lp, self.iq, self.t_on = False, 0.0, None, 0.0, 0.0
+        self.sag, self.t_sag = False, 0.0
+        self.p_lp = 0.0
+        self.sign, self.t_f, self.t_m = 0, [], []
+        self.rt = False
+
+    def step(self, f: float, rt: bool, scr: float, fresh: bool, active: bool, p_in: float) -> bool:
+        """active: connected to the grid. p_in: power from the grid (pu)."""
+        w = self.w
+        self.t += self.h
+        self.t_on = self.t_on + self.h if self.on else 0.0
+        self.t_sag = w.t_sag if self.sag else max(self.t_sag - self.h, 0.0)
+        self.p_lp += self.h / 0.1 * (p_in - self.p_lp)
+        if not active or self.t_sag > 0.0:
+            keep = self.on, self.t, self.iq, self.sag, self.t_sag, self.t_on, self.p_lp
+            self.reset()
+            self.on, self.t, self.iq, self.sag, self.t_sag, self.t_on, self.p_lp = keep
+            return self.on
+        self.f_lp = f if self.f_lp is None else self.f_lp + self.h / 0.1 * (f - self.f_lp)
+        if abs(self.f_lp - self.f_nom) > w.df_isl:
+            # Holding the voltage would keep an island alive that the frequency shift is there to find
+            self.on, self.t_f, self.t_m = False, [], []
+            return False
+        df = f - self.f_lp
+        s = 1 if df > w.df else (-1 if df < -w.df else 0)
+        if s and s != self.sign:
+            self.sign = s
+            self.t_f = [x for x in self.t_f if self.t - x < w.t_df] + [self.t]
+        if rt and not self.rt:
+            self.t_m = [x for x in self.t_m if self.t - x < w.t_rt] + [self.t]
+        self.rt = rt
+        if fresh:
+            self.on = scr < (w.SCR_off if self.on else w.SCR_on)
+        elif self.p_lp > w.P_min and (len(self.t_f) >= w.n_df or len(self.t_m) >= w.n_rt):
+            self.on = True
+        return self.on
+
+    @property
+    def acts(self) -> bool:
+        return self.on and not self.sag
+
+    def i_q(self, Vp: float, h: float, probing: bool = False) -> float:
+        """Reactive current that holds the grid voltage (pu). During a probe it would cancel the probe current."""
+        self.sag = Vp < self.w.V_min
+        goal = min(max(self.w.k_q * (self.w.V_ref - Vp), 0.0), self.w.Iq_max) if self.acts else 0.0
+        if not (probing and self.acts and self.t_on > self.w.t_probe and abs(goal - self.iq) < self.w.dI_probe):
+            self.iq += h / self.w.tau_q * (goal - self.iq)
+        return self.iq
 
 
 class GridFormingVSMBlock:
@@ -1024,6 +1151,8 @@ class SSTControllerSystem:
         self.t_rt_fast = 0.0
         self.k_ff_v = 0.0                        # grid-voltage feedforward in ride-through
         self.v_mag_fast = 1.0                    # PCC voltage magnitude, t_v_fast filter (pu)
+        self.v_src = [1.0, 1.0]                  # voltage behind the grid impedance, 0.2 and 2 ms filters (pu)
+        self.i_ab_last = None
         self._update_ctl01_coefs(P.grid.w_nom)
 
         v_ab_0 = clarke(P.grid.V_phase_pk * np.array([
@@ -1099,6 +1228,7 @@ class SSTControllerSystem:
         self.mh_pebb = np.full(self.Np, P.ctl.ctl26.m_nom, dtype=np.float64)
         self.f_s_rel = np.ones(self.Np, dtype=np.float64)
         self.pebb_byp_latched = np.zeros(self.Np, dtype=bool)
+        self.prt01_tripped = self.prt02_tripped = False
         self.pebb_fault_word = np.zeros(self.Np, dtype=np.int32)
         self.frame_loss_cnt = np.zeros(self.Np, dtype=np.int32)
 
@@ -1115,6 +1245,7 @@ class SSTControllerSystem:
         self.gs_block = GridSupportBlock(P)
         self.hr_block = HeadroomSequencerBlock(P)
         self.dc_restart = DcRestartBlock(P, float(P.sim.Ts_plant_avg))
+        self.link_charge = LinkChargeBlock(P, float(P.sim.Ts_plant_avg))
         self.dc_close = False
         self.llc_skip = False
         self.dcr_block = False                          # bridge stopped because the DC breaker opened
@@ -1122,6 +1253,7 @@ class SSTControllerSystem:
         self.shed_block = LoadShedBlock(P, self.h_fast)
         self.Id_lim_max = P.sys.I_max_60s * P.sys.I_rated_pk
         self.scr_block = SCREstimatorBlock(P)
+        self.weak = WeakGridBlock(P, float(P.ctl.rates.Ts_slow))
         self.gfm_block = GridFormingVSMBlock(P, th0=0.0)
         self.prot_block = SystemProtectionBlock(P)
 
@@ -1196,6 +1328,7 @@ class SSTControllerSystem:
         self.Q_eff_var = 0.0
         self.P_xb_W = -1e3 * P.sys.P_rated
         self.k_bw_pll = 1.0
+        self.e_pll = 0.0
         self.di_d_max_pu = 50.0
         self.shed_k = 1.0
         self.ov_block = False
@@ -1268,7 +1401,7 @@ class SSTControllerSystem:
             self.mode_timer = 0.0
 
         # No way back to the DC bus: leave the grid, the battery keeps feeding what it can
-        if self.dc_restart.state == DcRestartBlock.LOCKOUT and self.mode in (MODE_M1_GFL, MODE_M2_RT, MODE_M5_RESYNC, MODE_M6_GFM):
+        if self.dc_restart.state == DcRestartBlock.LOCKOUT and self.mode in (MODE_M1_GFL, MODE_M2_RT, MODE_M4_SELF_START, MODE_M5_RESYNC, MODE_M6_GFM):
             self.mode = MODE_M3_DC_ISLAND if bus_meas["bess_available"] else MODE_CONTROLLED_SHUTDOWN
             self.mode_timer = 0.0
 
@@ -1343,7 +1476,12 @@ class SSTControllerSystem:
                 self.mode_timer = 0.0
 
         elif m == MODE_M4_SELF_START:
-            if (V_dc_mean >= 0.92 * pb.V_link_nom) or (self.mode_timer >= 0.05):
+            if not bus_meas["bess_available"]:
+                self.mode = MODE_CONTROLLED_SHUTDOWN
+                self.mode_timer = 0.0
+            elif self.dc_restart.hold or bus_meas.get("dc_breaker_open", False):
+                pass                                # the links cannot be charged now
+            elif not self.link_charge.active and ((V_dc_mean >= 0.92 * pb.V_link_nom) or (self.mode_timer >= 0.05)):
                 if scenario.blackstart_cmd:
                     self.mode = MODE_M7_BLACK_START
                     self.gfm_block.E_bs_pu = 0.0
@@ -1483,6 +1621,7 @@ class SSTControllerSystem:
         if not getattr(scenario, "maint_reset", False):
             desat = np.asarray(pebb_meas.get("desat_any", self.pebb_byp_latched), dtype=bool)
             own = np.asarray(pebb_meas.get("bypass_state", self.pebb_byp_latched), dtype=np.int32) >= 1
+            self.prt01_tripped |= bool(np.any(own & (V_dc > P.ctl.prot.V_link_ov_trip)))
             failed = own | (desat if desat.sum() <= 3 else np.zeros(self.Np, dtype=bool))
             self.pebb_byp_latched |= failed
             byp_mask = byp_mask | failed
@@ -1510,7 +1649,7 @@ class SSTControllerSystem:
                 self.ov_block = self.dcr_block = False
         elif hold:
             self.ov_block = False                       # the bridge exports what is left
-        elif (np.any(ov_cell & ~ov_own) or float(np.max(V_string)) > P.ctl.prot.V_link_ov_block):
+        elif np.any(ov_cell & ~ov_own) or float(np.max(V_string)) > P.ctl.prot.V_link_ov_block:
             self.ov_block = True
         elif self.ov_block and np.all(V_dc[~byp_mask] < P.ctl.prot.V_link_ov_release):
             self.ov_block = self.dcr_block = False
@@ -1559,7 +1698,8 @@ class SSTControllerSystem:
 
         self.dc_close = self.dc_restart.step(
             bool(bus_meas.get("dc_breaker_open", False)), V_bus_now, float(np.sum(V_dc * mk_f) / N_act_total), self.llc_rev,
-            bool(scenario.op_reset), running=self.llc_en, V_link_max=float(np.max(V_dc[active_mask])) if np.any(active_mask) else 0.0)
+            bool(scenario.op_reset), running=self.llc_en, V_link_max=float(np.max(V_dc[active_mask])) if np.any(active_mask) else 0.0,
+            recharge=P.bus.dc_soft_en and self.mode == MODE_M4_SELF_START)
         # The mode may have changed since: the first step of the DC-DC stages waits until the bus has been compared with the links
         llc_ready = self.dc_restart.running and (not self.dc_restart.hold or self.dc_restart.soft)
         # At no load a resonant stage with a diode output charges the bus beyond the links (switched plant: 950 V, trip). Above the
@@ -1570,6 +1710,12 @@ class SSTControllerSystem:
         f_soft, duty = None, np.ones(self.Np)
         if self.dc_restart.soft:
             f_soft, duty = self.dc_restart.modulate(V_dc, V_bus_now, 0.5 * I_dc, mk_f, self.est_tank.f_rel)
+
+        V_link_mean = float(np.sum(V_dc * mk_f) / N_act_total)
+        dc_open = bool(bus_meas.get("dc_breaker_open", False))
+        if self.link_charge.step(self.mode == MODE_M4_SELF_START and not self.dc_restart.hold and not dc_open, V_bus_now, V_link_mean):
+            f_soft, duty = self.link_charge.modulate(V_dc, V_bus_now, -0.5 * I_dc, mk_f, self.est_tank.f_rel,
+                                                     P.bus.P_bess_max - float(bus_meas["P_load_W"]))
 
         prt04_shutdown = False
         if np.any(n_byp_phase >= 2):
@@ -1645,6 +1791,8 @@ class SSTControllerSystem:
             scr_out = self.scr_block.step(
                 Zg_true=complex(P.grid.R_g, P.grid.w_nom * P.grid.L_g) * max(1.0 + float(scenario.SCR_step_pu), 1e-3)
                 * (1.0 - float(scenario.dLg_fault)))
+            self.weak.step(self.pll.f, self.mode == MODE_M2_RT, self.scr_block.est.scr, self.scr_block.est.fresh,
+                           self.mode in (MODE_M1_GFL, MODE_M2_RT), self.P_pcc_W / P.sys.P_rated)
             self.k_bw_pll = scr_out["k_bw"]
             self.di_d_max_pu = scr_out["di_d_max"]
             self.k_wg_e = scr_out["k_wg_e"]
@@ -1839,7 +1987,11 @@ class SSTControllerSystem:
 
             i_f = self.i_s_filt_zg.step(i_ac_3)
             v_g_pu = (v_pcc + P.ctl.pll.k_pll_zg * P.grid.R_g * i_f) / P.grid.V_phase_pk
-            pll_out = self.pll.step(v_pcc_pu, v_g_pu, rt=self.m2_flag, rst=False, k_bw=self.k_bw_pll)
+            k_bw = self.k_bw_pll
+            if self.weak.acts:
+                k_bw *= float(np.interp(self.e_pll, P.ctl.weak.e_pll, (P.ctl.weak.k_pll, 1.0)))
+            pll_out = self.pll.step(v_pcc_pu, v_g_pu, rt=self.m2_flag, rst=False, k_bw=k_bw)
+            self.e_pll = abs(math.atan2(float(pll_out["vdq_pf"][1]), max(float(pll_out["vdq_pf"][0]), 1e-3)))
             self.pll_prot.step(v_util_pu, v_util_pu, rt=False, rst=False, k_bw=1.0)
             self.vp_10hz_lp.step(pll_out["Vp"])
 
@@ -1847,6 +1999,13 @@ class SSTControllerSystem:
             i_ab = clarke(i_ac_3)[:2]
             a_v = self.h_fast / (P.bus.t_v_fast + self.h_fast)
             self.v_mag_fast += a_v * (float(np.hypot(v_ab_pcc[0], v_ab_pcc[1])) / P.grid.V_phase_pk - self.v_mag_fast)
+            # Own current through the grid inductance holds up the connection point even when nothing is left behind it
+            di_ab = np.zeros(2) if self.i_ab_last is None else (i_ab - self.i_ab_last) / self.h_fast
+            self.i_ab_last = np.array(i_ab, dtype=float)
+            L_g = P.grid.Z_base / (max(self.scr_block.est.scr, 1.0) * P.grid.w_nom)
+            self.v_src[0] += self.h_fast / 0.2e-3 * (float(np.hypot(*(v_ab_pcc + L_g * di_ab))) / P.grid.V_phase_pk - self.v_src[0])
+            # A strong grid that has not been measured: the assumed inductance is too large, but then the connection point is at zero
+            self.v_src[1] += self.h_fast / 2.0e-3 * (min(self.v_src[0], 3.0 * self.v_mag_fast) - self.v_src[1])
             probing = self.mode == MODE_M1_GFL and self.afe_en and not (self.ov_block or self.bus_ov_block) and self.t_rt_fast <= 0.0
             iq_probe = self.scr_block.step_fast(self.t_ctrl, v_ab_pcc, i_ab, self.pll.w, probing)
             self.est_pre.step(i_ac_3, V_dc, self.mode == MODE_PRECHARGE, self.h_fast)
@@ -1870,6 +2029,9 @@ class SSTControllerSystem:
             self.I_tj_pu += min(max(I_goal - self.I_tj_pu, -pb_t.dI_tj[0] * self.h_fast), pb_t.dI_tj[1] * self.h_fast)
             I_tj_pu = self.I_tj_pu
             I_max_A = min(I_tj_pu, self.I_lim_60s) * P.sys.I_rated_pk
+            if self.m2_flag:
+                v0, v1 = P.ctl.rt.V_no_grid
+                I_max_A *= min(max((self.v_src[1] - v0) / (v1 - v0), 0.0), 1.0)
 
             if self.gfm_flag:
                 v_str_ab, th_gfm, _ = self.gfm_block.step_fast(self.mode, v_pcc, i_ac_3, I_max_A)
@@ -1902,6 +2064,7 @@ class SSTControllerSystem:
                     Iq_ref = ((q_tot_var / P.sys.P_rated) * P.sys.I_rated_pk) * self.hr_block.k_q + iq_probe
                     self.Iq_neg_ref = 0.0
 
+                Iq_ref += self.weak.i_q(pll_out["Vp"], self.h_fast, self.scr_block.est.win >= 0) * P.sys.I_rated_pk
                 dc_open = self.dc_restart.hold
                 if dc_open:
                     P_dc_tot = 0.0
@@ -1969,9 +2132,13 @@ class SSTControllerSystem:
                 # I_q_priority_thr (1.08 pu) is reserved exclusively for grid fault ride-through (M2_RT).
                 # Weak grid in a deep sag: less active current, as the grid inductance hands its energy to the links on return
                 r = P.ctl.rt
-                I_deep = float(np.interp(self.scr_block.est.scr, r.scr_deep, r.I_deep))
+                I_deep = float(np.interp(self.scr_block.scr_gain, r.scr_deep, r.I_deep))
+                if self.weak.on:
+                    I_deep = min(I_deep, P.ctl.weak.I_deep)
                 self.I_rt_pu = min(P.sys.I_q_priority_thr, float(np.interp(pll_out["Vp"], r.V_deep, (I_deep, P.sys.I_q_priority_thr))))
                 I_thr_A = min(I_max_A, self.I_rt_pu * P.sys.I_rated_pk) if self.m2_flag else I_max_A
+                if self.weak.acts:
+                    I_thr_A = min(I_thr_A, float(np.interp(pll_out["Vp"], P.ctl.weak.V_id, P.ctl.weak.I_id)) * P.sys.I_rated_pk)
                 # In a deep sag reactive current would take the whole limit and the links would run down on converter losses:
                 # 0.2 pu stays reserved for active current
                 Id_res = P.ctl.rt.I_d_reserve * P.sys.I_rated_pk if self.m2_flag else 0.0
@@ -1998,7 +2165,7 @@ class SSTControllerSystem:
 
                 # Reference composition (`ct_ref_compose.m`): positive + negative sequence
                 s_i, c_i = sin_th, cos_th
-                if self.m2_flag and P.ctl.rt.seq_angle and pll_out["Vp"] > P.ctl.pll.v_pll_freeze:
+                if (self.m2_flag or (self.weak.acts and self.e_pll > P.ctl.weak.e_seq)) and P.ctl.rt.seq_angle and pll_out["Vp"] > P.ctl.pll.v_pll_freeze:
                     # The PLL is slow in ride-through. Where the current shifts the angle of a weak grid it is tens of degrees
                     # off, and reactive current turns into active: use the angle of the positive sequence itself
                     th_p = th + math.atan2(float(pll_out["vdq_pf"][1]), float(pll_out["vdq_pf"][0]))
@@ -2269,7 +2436,7 @@ class SSTControllerSystem:
             "f_s_rel": self.f_s_rel.copy() if f_soft is None else f_soft,
             "afe_gate_en": afe_gate_en,
             "llc_gate_en": active_mask & self.llc_en & llc_ready,
-            "llc_soft": np.full(self.Np, self.dc_restart.soft, dtype=bool),
+            "llc_soft": np.full(self.Np, self.dc_restart.soft or self.link_charge.active, dtype=bool),
             "llc_duty": duty,
             "llc_reverse": np.full(self.Np, self.llc_rev, dtype=bool),
             "contactor_bypass": byp_mask.copy(),
@@ -2331,6 +2498,7 @@ class SSTControllerSystem:
             "bus_ov_block": self.bus_ov_block,
             "bus_ov_trip": self.bus_ov_trip,
             "dc_restart": self.dc_restart.state,
+            "link_charge_W": self.link_charge.p_ref if self.link_charge.active else 0.0,
             "dc_soft_I_ref": self.dc_restart.i_ref * N_act_total, "dc_soft_f_rel": 1.0 if f_soft is None else float(np.mean(f_soft)),
             "dc_soft_duty": float(np.mean(duty)),
             "dc_restart_tries": self.dc_restart.tries,
