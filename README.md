@@ -329,8 +329,8 @@ It learned from 200 simulated runs and was then tried on 50 new ones, each 2 min
 | 50 new runs, 600 machines | Network | Fixed rules |
 | --- | --- | --- |
 | Faults named correctly | 217 of 219 | 218 of 219 |
-| Machines with a false alarm | 1 | 66 |
-| Machines that got a wrong name | 1 | 52 |
+| Machines with a false alarm | 1 and 3, in two trainings | 66 |
+| Machines that got a wrong name | 1, first training | 52 |
 
 - The fixed rules are those of `condition.py`. They have hard limits and were not made for sensor noise; the live simulation has none, and there they are right.
 - On the live model itself it named each of the seven faults within 35 s, and nothing in seven minutes each of training load, charging, discharging, smoothing and a grid power limit.
