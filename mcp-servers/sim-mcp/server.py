@@ -211,7 +211,8 @@ def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None) 
 
     It acts on the live plant. To show or explain a fault use run_sst_tests instead.
 
-    In the AI data center only equipment_id counts: a breaker (see set_microgrid_controls) trips and
+    In the AI data center only equipment_id counts: a breaker (hv_incoming, hv_sst, dc_battery, or
+    dc_feeder_1 to dc_feeder_4 for rows 1 to 4) trips and
     stays open until the fault is cleared and it is closed again; grid_line loses the 35 kV supply;
     cdu_1_a to cdu_4_b stops that coolant pump, and its 8 racks slow down at 60 C and switch off at 66 C."""
     return _req(
@@ -460,7 +461,8 @@ def microgrid_handbook(topic: str) -> str:
 
 @mcp.tool()
 def play_sst_test(case: str) -> str:
-    """Play an SST test case that has been run before again in the 3D view, in slow motion."""
+    """Show a recorded SST test case in the 3D view, in slow motion, without computing it again. It plays on
+    by itself; nothing needs to be stopped or waited for."""
     return _req("POST", "/api/sst-tests", {"action": "play", "case": case})
 
 

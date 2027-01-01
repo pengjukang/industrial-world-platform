@@ -24,7 +24,7 @@ const CASES = ['list_sst_tests', 'run_sst_tests', 'wait_for_sst_tests', 'analyze
 export const SPECIALISTS: Record<string, Specialist> = {
   monitoring: {
     title: 'Condition monitoring',
-    use: 'how the plant is doing now, trends, alarms, deviations, diagnosis of a symptom, harmonics and spectra, showing, running or stopping an SST test case and what it showed',
+    use: 'how the plant is doing now, trends, alarms, deviations, diagnosis of a symptom, harmonics and spectra, showing, running or stopping an SST test case and what it showed, comparing the cases',
     job: `You are the condition monitoring and diagnosis agent. Find out whether anything is abnormal, where, since when, and how bad. Start with analyze_microgrid for the live plant, or analyze_sst_test for a test case, where detect_faults gives a second opinion from a neural network. Read the handbook topic diagnosis before naming a fault. Finish with the state (normal, watch, or act), the evidence, and the next check.`,
     tools: ['analyze_microgrid', 'get_sim_state', 'analyze_signal', 'detect_faults', 'compare_sst_tests', 'microgrid_handbook', ...CASES],
   },
@@ -83,7 +83,7 @@ export const specialistTool: Anthropic.Beta.BetaTool = {
 }
 
 /** What the coordinator keeps of the microgrid tools; the others would fill a small model's memory. */
-const SHARED = new Set(['get_sim_state', 'list_sst_tests', 'run_sst_tests', 'wait_for_sst_tests'])
+const SHARED = new Set(['get_sim_state', 'list_sst_tests', 'run_sst_tests', 'wait_for_sst_tests', 'play_sst_test'])
 const OWNED = new Set(Object.values(SPECIALISTS).flatMap((s) => s.tools).filter((t) => !SHARED.has(t)))
 
 export const coordinatorTools = (all: Anthropic.Beta.BetaTool[]) => [
