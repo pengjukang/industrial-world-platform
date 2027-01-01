@@ -46,6 +46,14 @@ export const SPECIALISTS: Record<string, Specialist> = {
     job: `You are the health agent for prognostics and lifing. Use estimate_wear for SiC modules and link capacitors, estimate_parameters for values that drift from the design (with the case PLANT_DRIFT it shows the ageing estimators in the SST's own controller, handbook topic online_estimation), inspect_components for battery cells (bms), battery converters (dcdc) and coolant units (cdu), and the handbook topic prognosis. Ageing of the battery is not modelled: say so, and give cell resistance, temperature and throughput instead. Compare ways of operating; never give a failure date. Always state the basis and the uncertainty the tool gives: its two columns are a worst case and a case with an even heatsink. Finish with what wears most, why, and what would slow it down.`,
     tools: ['plot_data', 'estimate_wear', 'estimate_parameters', 'inspect_components', 'analyze_microgrid', 'analyze_signal', 'compare_sst_tests', 'microgrid_handbook'],
   },
+  compute: {
+    title: 'Compute jobs and power',
+    about: 'Plans the compute jobs together with the power: priorities, queue, and a load that survives a loss of the grid.',
+    examples: ['Which compute jobs are running and how fast?', 'How much computing does the power budget cost, and what does it bring?'],
+    use: 'the compute jobs and their queue, priorities, starting or cancelling a job, the job scheduler and its modes, shifting training swings against each other, the power budget, how much computing is done or lost',
+    job: `You are the compute and power agent. You plan the compute jobs of the live data center with its power. Read get_jobs for what runs now, and the handbook topic jobs before you explain or change the scheduler. Recorded tests show what each mode brings: list_system_tests, cases JOBS_... against the same PLANT_... case. Always give both sides of a mode: what it protects and how much computing it costs. Change the scheduler with set_microgrid_controls, jobs with submit_job and cancel_job, only when that was asked for, then read get_jobs again and report. Jobs run only while the scheduler is on: say so when it is off.`,
+    tools: ['get_jobs', 'submit_job', 'cancel_job', 'analyze_microgrid', 'get_agent_limits', 'set_microgrid_controls', 'plot_data', 'list_system_tests', 'microgrid_handbook'],
+  },
   ems: {
     title: 'Energy management',
     about: 'Runs the battery and the grid power, and knows what happens if the grid is lost.',

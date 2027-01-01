@@ -96,6 +96,17 @@ How to work: 1 read analyze_microgrid (checks, outlook). 2 state the aim and the
 A higher reserve means longer running after a grid loss, but less room to charge during smoothing. Prices, weather and forecasts are not available in the twin; ask the person.
 All modes stop while the grid is lost: the battery then holds the bus.
 
+## jobs
+Job scheduler of the live data center (settings with set_microgrid_controls scheduler, jobs with get_jobs, submit_job, cancel_job). A job takes 1 to 4 rows of one SST and has priority high, normal or low.
+off: no scheduler. All rows follow one load profile, and a shortage slows all racks alike. Jobs stand still.
+priority: the training swings of an SST's jobs are shifted against each other, jobs start one after the other, and in a shortage the lowest priority pauses first. With four jobs on each SST the grid peak falls from 27.1 to 23.2 MW and the swing from 15.5 MW to almost 0, without battery and without lost computing (test JOBS_STAGGER). It does not help the 800 V bus when the grid fails at full load.
+budget: as priority, and each SST's load is held at what its bus survives when the grid fails: battery power plus what the bus capacitors can give in the 3 ms until the racks have cut their power, 6.4 MW with a healthy battery. It costs about a third of the computing with steady jobs and about 30 % with training jobs, low priority first.
+Why only the budget helps the bus: full load is 8.8 MW for each SST, the battery gives 2.4 MW, and the capacitors hold about 13 kJ between 800 and 700 V. The missing 6.4 MW use that up in about 2 ms, before the racks can react. No scheduler can react in time; the load must be lower beforehand, or battery or capacitors larger, or the racks faster than 2.5 ms.
+Tests with a fault at full load, lowest bus voltage without the scheduler and with budget, limit 700 V: grid loss 676 and 726 V, one SST lost 676 and 726 V, two faults 663 and 726 V, battery module 663 and 726 V (JOBS_GRID_LOSS, JOBS_SST_LOST, JOBS_TWO_FAULTS, JOBS_BATTERY_MODULE).
+How to choose: normal days: priority. Storm, maintenance on the line or a weak battery: budget for that time, with reserve 90 to 95 %. Nobody can hold the bus on an SST without battery, so budget does nothing there.
+In an outage the high-priority job of each SST goes on at about half speed and the others pause; when the supply returns they start one after the other. off as a job's state means that its racks have no power at all.
+Assumed: all training jobs have the same rhythm and keep their phase, racks follow a power cap within milliseconds, a paused rack draws 10 %, a job slows in proportion to the power it lacks (real GPUs lose less). Work lost since the last checkpoint is not counted. A job does not move to another SST.
+
 ## signal_processing
 analyze_signal with method fft or wavelet.
 FFT answers "which frequencies": use a part without a disturbance, at least 5 grid periods (100 ms at 50 Hz) for harmonics. Resolution is 1 / length. Limits: 1000 Hz in test cases, 5 Hz live. Switching at 5 kHz and 20 kHz cannot be seen; the averaged model does not contain it.
@@ -179,8 +190,8 @@ It compares ways of operating with published typical curves. Real curves of the 
 No neural network forecasts life here; the trained one only names faults in the test cases (detect_faults, topic signal_processing).
 
 ## test_cases
-The System Tests tab of the Studio has three parts. SST: the 42 cases of the SST dashboard. Battery converter: 6 electrical cases (DCDC_..., same SST model, milliseconds: support in load steps, reversal, grid loss, power limit, converter lost) and 4 over minutes (BATTERY_...: module fault, cooling fault, weak cell, charging). Whole data center: 13 cases (PLANT_...: training load, load steps, grid loss, long outage, one SST lost, battery lost, row lost, coolant pump, strainer, grid limit, even grid power, two faults).
-PLANT_ and BATTERY_ cases: list_system_tests, run_system_tests, play_system_test. They run on a copy of the live data center's model, so the live one is not disturbed until one is played. All others: the sst_tests tools.
+The System Tests tab of the Studio has four parts. SST: the 42 cases of the SST dashboard. Battery converter: 6 electrical cases (DCDC_..., same SST model, milliseconds: support in load steps, reversal, grid loss, power limit, converter lost) and 4 over minutes (BATTERY_...: module fault, cooling fault, weak cell, charging). Whole data center: 13 cases (PLANT_...: training load, load steps, grid loss, long outage, one SST lost, battery lost, row lost, coolant pump, strainer, grid limit, even grid power, two faults). Job scheduler: 5 cases (JOBS_...: shifted training swings, and four of the faults again with its power budget).
+PLANT_, BATTERY_ and JOBS_ cases: list_system_tests, run_system_tests, play_system_test. They run on a copy of the live data center's model, so the live one is not disturbed until one is played. All others: the sst_tests tools.
 What converter tests leave out: the switching and the fast inner current loop, which are not in the model.
 42 recorded cases of the SST dashboard: normal operation, load changes, system tests H01 to H12, grid strength, protection tests PRT, and added cases for the 35 kV model. They last 0.3 to 2.5 s and are played at 1/50 of real speed.
 They use the dashboard's averaged model: 35 kV, 50 Hz, 9.315 MW (23 of 24 modules per phase needed). The live twin has three SSTs of 9.72 MW at 60 Hz.

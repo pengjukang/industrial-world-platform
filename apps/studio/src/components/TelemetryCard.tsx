@@ -3,6 +3,7 @@ import { canOperate } from '../live/access'
 import { useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
 import type { TelemetryFrame } from '../types/telemetry'
 import { DatacenterCard } from './DatacenterCard'
+import { JobsCard } from './JobsCard'
 import { WorkOrders } from './WorkOrders'
 
 type TelemetryCardProps =
@@ -40,6 +41,9 @@ export function TelemetryCard(props: TelemetryCardProps) {
     return (
       <>
         <DatacenterCard telemetry={telemetry} state={telemetry.datacenter} {...operate} />
+        {telemetry.datacenter.jobs && !telemetry.sst_test && (
+          <JobsCard jobs={telemetry.datacenter.jobs} send={telemetry.system_test ? undefined : operate.send} />
+        )}
         <WorkOrders />
       </>
     )

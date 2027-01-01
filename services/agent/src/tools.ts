@@ -32,6 +32,7 @@ const FREE_TOOLS = new Set([
   'validate_world',
   'get_sim_state',
   'get_agent_limits',
+  'get_jobs',
   'get_action_log',
   'get_fault_detector',
   'list_coils',

@@ -5,7 +5,7 @@ import { useTelemetry } from "./telemetryStore";
 
 /** A test of the whole data center, or of a battery with its converter and cells. Lasts minutes, not milliseconds. */
 export interface SystemCase extends Omit<SstCase, "views" | "area"> {
-  area: "plant" | "dcdc";
+  area: "plant" | "dcdc" | "jobs";
   panels: SstPanel[];
 }
 export interface SystemOverview {

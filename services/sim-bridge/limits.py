@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from blocks import BLOCKS, ROWS
 
 if TYPE_CHECKING:
+    from jobs import Job
     from datacenter import AiDatacenter, PowerBlock
 
 MOST_ROWS_OPEN = 1
@@ -30,6 +31,7 @@ TEXT = [
     f"The battery reserve stays at {LEAST_RESERVE_PCT:g} % or more.",
     f"No discharge by hand when a battery has less than {LEAST_CHARGE_PCT:g} % charge.",
     "The grid limit may not be lower than the plant's present average need, as the batteries would run down to their reserve.",
+    "A job of high priority may not be cancelled.",
     f"At most {MOST_CHANGES} changes in {CHANGES_SEC / 60:g} minutes.",
 ]
 
@@ -88,6 +90,11 @@ def check(sim: AiDatacenter, patch: Mapping[str, Any]) -> None:
             why.append(f"a grid limit of {after['grid_limit_mw']:g} MW is below the present average need of {need:.1f} MW")
     if why:
         raise Refused(f"Not allowed for an agent: {'; '.join(why)}. Nothing was changed. A person can still do it with the controls in the Studio")
+
+
+def check_cancel(job: Job) -> None:
+    if job.priority == "high":
+        raise Refused(f"Not allowed for an agent: job {job.number} ({job.name}) has high priority. A person can cancel it in the Studio")
 
 
 class Pace:

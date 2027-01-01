@@ -34,7 +34,7 @@ def candidates(now: dict[str, Any]) -> list[dict[str, Any]]:
 def snapshot(sim: AiDatacenter) -> dict[str, Any]:
     kept = ("discharge_mw", "charge_mw", "cdu_return", "cdu_racks", "sst_on", "load_average")
     return {"controls": sim._controls_copy(), "faults": sorted(sim.faults), "time_sec": sim.time_sec,
-            "blocks": [{k: copy.deepcopy(getattr(block, k)) for k in kept} | {"machines": [dict(vars(m)) for m in machines(block)]}
+            "blocks": [{k: copy.deepcopy(getattr(block, k)) for k in kept} | {"machines": [dict(vars(m)) for m in machines(block)], "work": block.work.dump()}
                        for block in sim.blocks]}
 
 
@@ -53,7 +53,9 @@ def trial(job: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Any]:
         for machine, state_of in zip(machines(block), values["machines"], strict=True):
             vars(machine).update(state_of)
         for name, value in values.items():
-            if name != "machines":
+            if name == "work":
+                block.work.load(value)
+            elif name != "machines":
                 setattr(block, name, copy.deepcopy(value))
     for _ in range(round(SETTLE_SEC / STEP)):
         sim.step(STEP)

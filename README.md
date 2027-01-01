@@ -297,6 +297,15 @@ Two things do not depend on what a model says, or on what was approved in the ch
 - **Limits.** The simulation service refuses an agent's command that is outside [`limits.py`](services/sim-bridge/limits.py): for example opening the grid breaker while the batteries cannot carry the load, switching off two rows at once, or a battery reserve below 40 %. People using the Studio's own controls are not bound by them. The limits cover the AI data center only, and they guard a simulation: they do not replace the protection of a real plant.
 - **The action log.** Every change an agent proposes is written to `services/sim-bridge/data/action_log.jsonl` with the question, the specialist, the decision and the result, and so is every change people make in the Studio and every refusal. When the record cannot be written, the change does not run. Each line has a checksum over the line before it, so a changed line shows. That does not protect it from someone who can rewrite the whole file. See it under **Agent → Log**, or ask the agent "what was changed today?".
 
+#### Compute jobs and power
+
+With the job scheduler (**Live Power Flow → Jobs**, off at the start) each rack row runs a compute job with a priority, and the **Compute Jobs** card shows what runs, how fast, and what waits:
+
+- **Shift swings, important first**: the training swings of the jobs are shifted against each other, which lowers the grid peak from 27.1 to 23.2 MW without losing computing. In a shortage the low-priority jobs pause first.
+- **Also survive a grid loss**: in addition each SST's load is held so low that its 800 V bus stays above 700 V when the grid fails at full load. This costs about a third of the computing, so it is meant for times when a loss is more likely.
+
+Without that power budget four system tests go below the limit (663 to 676 V), and no scheduler could react in time: the capacitors of the bus bridge about 2 ms, and the racks need 3 ms to cut their power. The `JOBS_...` system tests repeat these faults with the budget, under the same limits, and stay at 726 V. What is assumed stands at the top of [`jobs.py`](services/sim-bridge/jobs.py), most of all that racks follow a power cap within milliseconds and that all training jobs keep the same rhythm.
+
 ### The fault detectors
 
 There are two small neural networks: one for the SST test cases, and one that watches the live data center.

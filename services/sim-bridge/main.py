@@ -207,6 +207,17 @@ class ControlsPatch(BaseModel):
     grid_limit_mw: float | None = Field(default=None, ge=3, le=30)  # of the plant
     reserve_pct: float | None = Field(default=None, ge=25, le=95)
     breakers: dict[str, bool] | None = None  # True is closed
+    scheduler: Literal["off", "priority", "budget"] | None = None
+
+
+class JobRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    name: str = Field(min_length=1, max_length=60)
+    priority: Literal["high", "normal", "low"] = "normal"
+    kind: Literal["training", "steady"] = "training"
+    rows: int = Field(default=1, ge=1, le=4)
+    hours: float | None = Field(default=None, gt=0, le=10_000)  # at full speed; without it the job runs until it is cancelled
 
 
 class DisturbanceRequest(BaseModel):
@@ -735,6 +746,38 @@ async def set_controls(patch: ControlsPatch, request: Request = None) -> dict[st
     return {"ok": True, "controls": updated}
 
 
+@app.get("/api/jobs")
+def get_jobs() -> dict[str, Any]:
+    """The compute jobs, also while the scheduler is off and they stand still."""
+    plant = _datacenter()
+    return {"scheduler": plant.controls["scheduler"], **plant.jobs.report()}
+
+
+@app.post("/api/jobs")
+async def submit_job(job: JobRequest, request: Request = None) -> dict[str, Any]:
+    asked = job.model_dump()
+    with _recorded_action(request, "submit_job", asked) as by:
+        if by == "agent":
+            agent_pace.check()
+        added = _datacenter().submit_job(**asked)
+        if by == "agent":
+            agent_pace.count()
+    return {"ok": True, "job": added, "scheduler": _datacenter().controls["scheduler"]}
+
+
+@app.post("/api/jobs/{number}/cancel")
+async def cancel_job(number: int, request: Request = None) -> dict[str, Any]:
+    with _recorded_action(request, "cancel_job", {"job": number}) as by:
+        plant = _datacenter()
+        if by == "agent":
+            agent_pace.check()
+            limits.check_cancel(plant.jobs.find(number))
+        gone = plant.cancel_job(number)
+        if by == "agent":
+            agent_pace.count()
+    return {"ok": True, "job": gone}
+
+
 @app.get("/api/agent-limits")
 def get_agent_limits() -> dict[str, Any]:
     """What an agent may never do, whoever approves it."""
@@ -862,6 +905,10 @@ async def handle_client_message(raw: str) -> dict[str, Any] | None:
         elif msg.get("type") == "disturbance":
             fields = {k: msg[k] for k in ("delta_mm", "equipment_id", "kind") if k in msg}
             await trigger_disturbance(DisturbanceRequest.model_validate(fields))
+        elif msg.get("type") == "submit_job":
+            await submit_job(JobRequest.model_validate({k: v for k, v in msg.items() if k != "type"}))
+        elif msg.get("type") == "cancel_job":
+            await cancel_job(int(msg.get("id", 0)))
         elif msg.get("type") == "clear_faults":
             await clear_faults()
         elif msg.get("type") == "select_world":

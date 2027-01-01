@@ -17,7 +17,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,13 +30,14 @@ RECORD_MAX = 600  # points of a recorded curve
 LIVE_AFTER_SEC = 15.0
 JOBS = 3
 BUS_V = (700, 900)  # what the SST dashboard allows when the grid breaker opens
-SYSTEM, CONVERTER = "plant", "dcdc"
-GROUPS = {SYSTEM: "Whole data center", CONVERTER: "Battery converter, BMS and cells"}
+SYSTEM, CONVERTER, SCHEDULER = "plant", "dcdc", "jobs"
+GROUPS = {SYSTEM: "Whole data center", CONVERTER: "Battery converter, BMS and cells", SCHEDULER: "Job scheduler"}
 SIGNALS = {
     "grid_mw": ("Grid power", "MW", 2), "load_mw": ("Load", "MW", 2), "battery_mw": ("Battery power", "MW", 2),
     "served_pct": ("Load served", "%", 0), "bus_min_v": ("Lowest 800 V bus", "V", 0), "bus_max_v": ("Highest 800 V bus", "V", 0),
     "soc_pct": ("Battery charge", "%", 1), "converter_c": ("Converter temperature", "°C", 0), "cell_c": ("Hottest cell", "°C", 1),
     "coolant_c": ("Hottest coolant return", "°C", 1), "limit_mw": ("Battery power limit", "MW", 2), "sst1": ("SST 1 served", "%", 0),
+    "compute_pct": ("Computing done", "%", 0), "high_pct": ("Slowest high-priority job", "%", 0), "low_pct": ("Fastest low-priority job", "%", 0),
     "sst2": ("SST 2 served", "%", 0), "sst3": ("SST 3 served", "%", 0),
 }
 POWER, BUS, SERVED = ["grid_mw", "load_mw", "battery_mw"], ["bus_min_v", "bus_max_v"], ["served_pct"]
@@ -222,10 +223,41 @@ def _double(r: Result) -> None:
 def _module(r: Result) -> None:
     r.bus()
     r.within("limit_mw", 6.80, 6.95, 10.2, 49.9, " after the fault")
-    r.within("battery_mw", 0, 6.95)
+    over = max(b - limit for b, limit in zip(r.cols["battery_mw"], r.cols["limit_mw"], strict=True))
+    r.add(min(r.cols["battery_mw"]) >= 0 and over <= 0.02, f"Battery power stays {-over:.2f} MW or more below what its converters allow at that moment")
     r.within("served_pct", 20, 40, 21, 50, " in the outage")
     r.alarm("ess_dcdc_1", "module is off", 10, 0.2)
     r.served_after(50, 10)
+
+
+def _job_order(r: Result, a: float, b: float) -> None:
+    """What the scheduler adds: in the outage the important jobs go on and the others wait."""
+    r.within("high_pct", 20, 100, a, b, " in the outage")
+    r.within("low_pct", 0, 1, a, b, " in the outage")
+    before = r.part("compute_pct", 2, 5)
+    r.add(min(before) >= 60, f"Computing that the power budget leaves before the fault: {min(before):.0f} % (at least 60 %)")
+
+
+def _with_jobs(case: str, a: float, b: float) -> Case:
+    """A case again, with the scheduler and its power budget. The same limits hold."""
+    usual = CASES[case]
+
+    def check(r: Result) -> None:
+        usual.check(r)
+        _job_order(r, a, b)
+
+    return replace(usual, title=f"{usual.title}, with the scheduler", note=f"As {case}, but the job scheduler holds each SST's load within its power budget and pauses low-priority jobs first.",
+                   check=check, start={**(usual.start or {}), "scheduler": "budget"}, panels=(*usual.panels[:2], usual.panels[-1], JOB_PANEL), area=SCHEDULER)
+
+
+def _stagger(r: Result) -> None:
+    before, after = r.part("grid_mw", 5, 20), r.part("grid_mw", 25)
+    r.add(max(after) <= 0.9 * max(before), f"Grid peak: {max(before):.1f} MW before, {max(after):.1f} MW after (at most 90 % of it)")
+    a, b = max(before) - min(before), max(after) - min(after)
+    r.add(b <= 0.2 * a, f"Swing of the grid power: {a:.1f} MW before, {b:.1f} MW after (at most 20 % of it)")
+    r.within("compute_pct", 99, 100, 25)
+    r.within("served_pct", 100, 100)
+    r.bus()
 
 
 def _converter_heat(r: Result) -> None:
@@ -248,6 +280,7 @@ def _charge(r: Result) -> None:
     r.bus()
 
 
+JOB_PANEL = ("Computing and priorities", ["compute_pct", "high_pct", "low_pct"])
 STEADY = {"load_profile": "steady"}
 GRID_BACK = repaired(40, "The grid is back")
 CASES: dict[str, Case] = {
@@ -289,6 +322,15 @@ CASES: dict[str, Case] = {
     "BATTERY_CHARGE": Case("Charging for an outage", "Half load. The energy management charges the batteries towards 90 % within the converters' limit.", 180, (
         controls(5, "Charge to 90 %", ["ess_dcdc_1", "ess_dcdc_2", "ess_dcdc_3"], ems_mode="reserve", reserve_pct=90.0),), _charge,
         (("Battery power and its limit", ["battery_mw", "limit_mw"]), ("Battery charge", ["soc_pct"]), ("800 V buses", BUS)), {**STEADY, "rack_load_pct": 50.0}, 0.5, CONVERTER),
+}
+
+CASES |= {
+    "JOBS_STAGGER": Case("Training swings shifted against each other", "All rows swing together until the scheduler starts at 20 s. The batteries stand by.", 60, (
+        controls(20, "The scheduler shifts the swings of the jobs", ["dc_main_1", "dc_main_2", "dc_main_3"], scheduler="priority"),), _stagger, (*USUAL[:2], JOB_PANEL), area=SCHEDULER),
+    "JOBS_GRID_LOSS": _with_jobs("PLANT_GRID_LOSS", 11, 40),
+    "JOBS_SST_LOST": _with_jobs("PLANT_SST_LOST", 11, 40),
+    "JOBS_TWO_FAULTS": _with_jobs("PLANT_TWO_FAULTS", 21, 50),
+    "JOBS_BATTERY_MODULE": _with_jobs("BATTERY_MODULE", 21, 50),
 }
 
 
@@ -336,8 +378,13 @@ class Bench:
         def hottest(start: str, key: str) -> float:
             return max(m[key] for i, m in machines.items() if i.startswith(start) and key in m)
 
+        running = dc["jobs"]["running"] if dc["jobs"] else []
+        served = dc["served_pct"]  # without the scheduler it is the same for all
+        hit = [j for j in running if dc["ssts"][j["sst"] - 1]["served_pct"] < 99] or running  # where the supply is short
+        speeds = {p: [j["speed_pct"] for j in hit if j["priority"] == p] for p in ("high", "low")}
         return {
-            "t": round(self.t, 1), **{k: dc[k] for k in ("grid_mw", "load_mw", "battery_mw", "bus_min_v", "bus_max_v", "soc_pct", "coolant_c")},
+            "t": round(self.t, 1), "compute_pct": dc["jobs"]["compute_pct"] if running else served,
+            "high_pct": min(speeds["high"], default=served), "low_pct": max(speeds["low"], default=served), **{k: dc[k] for k in ("grid_mw", "load_mw", "battery_mw", "bus_min_v", "bus_max_v", "soc_pct", "coolant_c")},
             "served_pct": dc["served_pct"], "converter_c": hottest("ess_dcdc_", "temp_c"), "cell_c": hottest("ess_", "cell_max_c"),
             "limit_mw": dc["battery_limit_mw"], **{f"sst{s['sst']}": s["served_pct"] for s in dc["ssts"]},
         }

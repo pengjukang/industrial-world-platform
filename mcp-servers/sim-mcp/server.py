@@ -200,6 +200,7 @@ def set_microgrid_controls(
     rack_load_pct: float | None = None,
     breakers: dict[str, bool] | None = None,
     running: bool | None = None,
+    scheduler: str | None = None,
 ) -> str:
     """Operate the live AI data center. Give only what changes.
 
@@ -209,9 +210,11 @@ def set_microgrid_controls(
     load_profile: "training" swings the racks' power, "steady" holds it. rack_load_pct: 0-100.
     breakers: e.g. {"dc_feeder_1": false} opens one: hv_incoming, hv_sst_1 to _3, dc_feeder_1 to
     dc_feeder_12 (four rows for each SST), dc_battery_1 to _3. running: false pauses the simulation.
+    scheduler: plans compute jobs with the power. "off" all rows follow load_profile; "priority" staggers the training swings and pauses
+    low-priority jobs first in a shortage; "budget" also holds the load so low that the buses survive a grid loss, for about a third of the computing.
     Fixed limits hold for agents, see get_agent_limits: a change outside them is refused, also when it was approved."""
     given = {"ems_mode": ems_mode, "grid_limit_mw": grid_limit_mw, "reserve_pct": reserve_pct, "battery_mw": battery_mw,
-             "load_profile": load_profile, "rack_load_pct": rack_load_pct, "breakers": breakers, "running": running}
+             "load_profile": load_profile, "rack_load_pct": rack_load_pct, "breakers": breakers, "running": running, "scheduler": scheduler}
     return _req("POST", "/api/controls", {k: v for k, v in given.items() if v is not None})
 
 
@@ -234,6 +237,27 @@ def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None, 
         "/api/disturbance",
         {"delta_mm": delta_mm, "equipment_id": equipment_id, "kind": kind},
     )
+
+
+@mcp.tool()
+def get_jobs() -> str:
+    """The compute jobs of the live data center: on which rows and SST each runs, its priority, its speed now in percent (slowed by the
+    power budget, paused or off when the supply is short), hours done, what waits, and what ended. compute_pct is the computing done
+    of all rows at full speed. Jobs run only while the scheduler is not "off"."""
+    return json.dumps(_fetch("GET", "/api/jobs"), ensure_ascii=False)
+
+
+@mcp.tool()
+def submit_job(name: str, priority: str = "normal", kind: str = "training", rows: int = 1, hours: float | None = None) -> str:
+    """Put a compute job in the queue of the live data center. priority: high, normal or low. kind: "training" has power swings, "steady"
+    has none. rows: 1 to 4, all on one SST. hours at full speed; left out it runs until it is cancelled. It starts when rows are free."""
+    return _req("POST", "/api/jobs", {"name": name, "priority": priority, "kind": kind, "rows": rows, "hours": hours})
+
+
+@mcp.tool()
+def cancel_job(job_id: int) -> str:
+    """Cancel a waiting or running compute job, by its id from get_jobs. Its work is lost. Jobs of high priority are for a person to cancel."""
+    return _req("POST", f"/api/jobs/{job_id}/cancel")
 
 
 @mcp.tool()
@@ -329,7 +353,7 @@ def wait_for_sst_tests(max_seconds: int = 45) -> str:
 @mcp.tool()
 def list_system_tests(case: str | None = None) -> str:
     """List the system tests: 13 cases of the whole data center (ids PLANT_...: grid loss, an SST lost, a battery or row lost, cooling
-    faults, long outage, energy management) and 4 of a battery with its converter, BMS and cells over minutes (ids BATTERY_...), with
+    faults, long outage, energy management) 4 of a battery with its converter, BMS and cells over minutes (ids BATTERY_...), and 5 of the job scheduler (ids JOBS_...), with
     their latest results. With case: its checks with measured values and limits, and its alarms in order with their times in seconds.
     They use the model of the live data center, on a copy. passed is null for a case that has not been run."""
     found = _fetch("GET", "/api/system-tests")
@@ -633,7 +657,7 @@ HANDBOOK = dict(
 def microgrid_handbook(topic: str) -> str:
     """Read the engineering handbook of the AI data center microgrid before explaining equipment,
     operation, protection or a fault. Topics: overview, equipment_35kv, sst, dc_800v, battery,
-    converter, bms, racks_cooling, cdu, operation, ems, protection, diagnosis, fault_detectors, prognosis, signal_processing, tuning,
+    converter, bms, racks_cooling, cdu, operation, ems, jobs (compute job scheduler), protection, diagnosis, fault_detectors, prognosis, signal_processing, tuning,
     maintenance, test_cases, control_code, control_theory, online_estimation (grid impedance and SCR, ageing of parts), stability,
     limits_of_model."""
     text = HANDBOOK.get(topic.strip().lower())

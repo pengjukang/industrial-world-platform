@@ -232,6 +232,7 @@ const AREAS = {
   sst: "SST",
   dcdc: "Battery converter",
   plant: "Whole data center",
+  jobs: "Job scheduler",
 };
 type Area = keyof typeof AREAS;
 const ABOUT: Record<Area, string> = {
@@ -240,6 +241,7 @@ const ABOUT: Record<Area, string> = {
   dcdc: "Electrical cases in milliseconds on the detailed SST model, and cases of minutes for converter cooling, BMS and cells on the model of the live data center. The switching of the converter is not modelled.",
   plant:
     "Grid, three SSTs, batteries, racks and cooling together, over minutes, on the model of the live data center.",
+  jobs: "What the job scheduler does for the grid and the 800 V buses. Four of the faults of the whole data center again, with its power budget and the same limits.",
 };
 const isSystem = (test: AnyCase): test is SystemCase => "panels" in test;
 
@@ -354,6 +356,7 @@ export function SystemTests({
         {ABOUT[area]}{" "}
         {bench &&
           area !== "plant" &&
+          area !== "jobs" &&
           `The SST model is ${bench.model.kv} kV, ${bench.model.f} Hz and ${bench.model.mw.toFixed(1)} MW; the live data center has three SSTs of 9.7 MW at 60 Hz.`}{" "}
         The live values wait while a case is played.
       </p>

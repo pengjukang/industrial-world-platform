@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 import components
+import jobs
 import sst_tests
 from adapter import SimulationAdapter
 from blocks import BLOCKS, CONTAINERS, RACKS_PER_ROW, ROWS, global_id
@@ -72,6 +73,7 @@ ISLAND_V, ISLAND_RESTORE_SEC = 793.5, 0.5  # on battery alone the bus stops here
 SHED_DELAY_SEC = 0.003
 JUNCTION_TAU_SEC = 0.045
 STEP_SEC = 0.0005
+BUDGET_V = (795.0, 705.0)  # the bus may fall from about its usual value to this while the racks cut their power
 
 BREAKERS = {
     "hv_incoming": "35 kV incoming breaker",
@@ -153,6 +155,7 @@ class PowerBlock:
         self.loops = [CoolantLoop() for _ in range(2 * ROWS)]
         self.discharge_mw = self.charge_mw = BATTERY_MW  # what converter and BMS allow
         self.shed = 1.0  # part of the demand that is served
+        self.work = jobs.Work()
         self.sst_on = True
         self.restart_in = 0.0
         self.cdu_racks = [1.0] * (2 * ROWS)  # power the 8 racks of each CDU allow themselves for their temperature
@@ -191,7 +194,7 @@ class PowerBlock:
     def situation(self) -> tuple[Any, ...]:
         """All that decides what happens next. Blocks in the same situation need to be computed only once."""
         def plain(v: Any) -> Any:
-            return tuple(map(plain, v)) if isinstance(v, list) else tuple(vars(v).values()) if hasattr(v, "__dict__") else v
+            return v.situation() if isinstance(v, jobs.Work) else tuple(map(plain, v)) if isinstance(v, list) else tuple(vars(v).values()) if hasattr(v, "__dict__") else v
 
         state = tuple(map(plain, self._state().values()))
         breakers = tuple(self._closed(n) for n in ("hv_sst", "dc_battery", *(f"dc_feeder_{r + 1}" for r in range(ROWS))))
@@ -201,7 +204,8 @@ class PowerBlock:
         return state, breakers, faults
 
     def follow(self, other: PowerBlock) -> None:
-        vars(self).update(copy.deepcopy(other._state()))
+        vars(self).update(copy.deepcopy({k: v for k, v in other._state().items() if k != "work"}))
+        self.work.follow(other.work)
 
     def slow_step(self, dt: float) -> None:
         """Charge and temperatures, which change little within a frame."""
@@ -234,9 +238,31 @@ class PowerBlock:
         return (self.cdu_racks[2 * row] + self.cdu_racks[2 * row + 1]) / 2
 
     def rated_demand_mw(self, utilisation: float = 1.0) -> float:
+        if self.scheduled:
+            return self.work.peak_mw(self._rows_mw()) + self._aux_mw()
         racks = RACKS_PER_ROW * RACK_KW / 1000.0 * self.controls["rack_load_pct"] / 100.0 * utilisation
         cool = sum(self._row_cool(row) for row in range(ROWS) if self._closed(f"dc_feeder_{row + 1}"))
         return racks * cool + self._rows_on() * AUX_MW / ROWS
+
+    @property
+    def scheduled(self) -> bool:
+        return self.controls["scheduler"] != "off"
+
+    def _aux_mw(self) -> float:
+        return self._rows_on() * AUX_MW / ROWS
+
+    def _rows_mw(self) -> list[float]:
+        """What the racks of each row take at full use."""
+        full = RACKS_PER_ROW * RACK_KW / 1000.0 * self.controls["rack_load_pct"] / 100.0
+        return [full * self._row_cool(r) if self._closed(f"dc_feeder_{r + 1}") else 0.0 for r in range(ROWS)]
+
+    def _budget_mw(self) -> float | None:
+        """The load with which the bus stays above its limit when the grid fails. It holds on while it has failed, as the racks
+        need their time to cut further. None when there is no battery that could carry on."""
+        if self.controls["scheduler"] != "budget" or not self.battery_ready:
+            return None
+        stored_mj = 0.5 * STORAGE_F * (BUDGET_V[0] ** 2 - BUDGET_V[1] ** 2) / 1e6
+        return self.discharge_mw * 0.975 + stored_mj / SHED_DELAY_SEC
 
     def _utilisation(self, t: float) -> float:
         """Share of the racks' set power: training alternates between computing and waiting."""
@@ -284,10 +310,18 @@ class PowerBlock:
         # Serve what the sources can carry, judged by the highest demand so a swing sheds nothing.
         highest = self.rated_demand_mw()
         supply = (SST_RATED_MW if self.sst_on else 0.0) + (self.discharge_mw if battery else 0.0)
+        if self.scheduled:
+            rows_mw, aux = self._rows_mw(), self._aux_mw()
+            self.work.share_supply(h, supply * SHED_MARGIN - aux, rows_mw, SHED_DELAY_SEC, self.v > 750.0)
+            self.shed = (aux + self.work.granted_mw(rows_mw)) / highest if highest > 0 else 1.0
         allowed = 1.0
-        if highest > 0 and supply * SHED_MARGIN < highest:
+        if self.scheduled:
+            pass
+        elif highest > 0 and supply * SHED_MARGIN < highest:
             allowed = max(SHED_MIN, math.floor(supply * SHED_MARGIN / highest / SHED_STEP + 1e-6) * SHED_STEP)
-        if allowed < self.shed - 1e-9:
+        if self.scheduled:
+            pass
+        elif allowed < self.shed - 1e-9:
             self._short_for += h
             self._enough_for = 0.0
             if self._short_for >= SHED_DELAY_SEC:
@@ -302,7 +336,12 @@ class PowerBlock:
         if supply == 0.0 and self.v < 500.0:
             self.v = self.p_load = self.p_sst = self.p_battery = 0.0
             return
-        self.p_load = self.rated_demand_mw(self._utilisation(t)) * self.shed
+        if self.scheduled:
+            budget = self._budget_mw()
+            self.p_load = aux + self.work.rack_mw(h, rows_mw, lambda slot: self._utilisation(t + slot * SWING_PERIOD_SEC / jobs.SLOTS),
+                                                  None if budget is None else budget - aux)
+        else:
+            self.p_load = self.rated_demand_mw(self._utilisation(t)) * self.shed
         self.load_average += (self.p_load - self.load_average) * h / SMOOTH_TAU_SEC
         self.load_filtered += (self.p_load - self.load_filtered) * h / FEEDFORWARD_TAU_SEC
         error = V_BUS - self.v
@@ -359,11 +398,12 @@ class PowerBlock:
 
     def _rack_share(self, row: int, side: int) -> float:
         """Power of a rack on this CDU compared with its rating. Pumps and controls are kept longest."""
-        allowed = sum(self._row_cool(r) for r in range(ROWS) if self._closed(f"dc_feeder_{r + 1}"))
+        levels = self.work.levels if self.scheduled else [1.0] * ROWS
+        allowed = sum(self._row_cool(r) * levels[r] for r in range(ROWS) if self._closed(f"dc_feeder_{r + 1}"))
         if not self._row_on(row) or allowed <= 0:
             return 0.0
         racks_mw = max(0.0, self.p_load - AUX_MW / ROWS * self._rows_on())
-        return racks_mw / (allowed * RACKS_PER_ROW * RACK_KW / 1000.0) * self.cdu_racks[2 * row + side]
+        return racks_mw / (allowed * RACKS_PER_ROW * RACK_KW / 1000.0) * self.cdu_racks[2 * row + side] * levels[row]
 
     def _row_mw(self, row: int) -> float:
         racks = sum(self._rack_share(row, side) for side in range(2)) / 2 * RACKS_PER_ROW * RACK_KW / 1000.0
@@ -519,11 +559,13 @@ class AiDatacenter(SimulationAdapter):
             "ems_mode": "manual",
             "grid_limit_mw": 27.0,
             "reserve_pct": 80.0,
+            "scheduler": "off",
             "breakers": dict.fromkeys(BREAKERS, True),
         }
         self.faults: set[str] = set()
         self.time_sec = 0.0
         self.blocks = [PowerBlock(n + 1, self.controls, self.faults) for n in range(BLOCKS)]
+        self.jobs = jobs.JobQueue([b.work for b in self.blocks])
         return self.step(0.05)
 
     # ── Commands ────────────────────────────────────────────────────────────
@@ -565,6 +607,14 @@ class AiDatacenter(SimulationAdapter):
         """Tripped breakers stay open until they are closed."""
         self.faults.clear()
 
+    def submit_job(self, name: str, priority: str, kind: str, rows: int, hours: float | None) -> dict[str, Any]:
+        self._refuse_during_test()
+        return self.jobs.submit(name, priority, kind, rows, hours)
+
+    def cancel_job(self, number: int) -> dict[str, Any]:
+        self._refuse_during_test()
+        return self.jobs.cancel(number)
+
     def _controls_copy(self) -> dict[str, Any]:
         return {**self.controls, "breakers": dict(self.controls["breakers"])}
 
@@ -578,7 +628,11 @@ class AiDatacenter(SimulationAdapter):
             "reserve": f"the batteries charge to {c['reserve_pct']:g} % for an outage",
         }[c["ems_mode"]]
         opened = [name for name, closed in c["breakers"].items() if not closed]
-        return (f"ems_mode {c['ems_mode']}: {ems}. The three SSTs share battery power and grid limit equally. Racks at {c['rack_load_pct']:g} %, load profile {c['load_profile']}. "
+        plan = {"off": "off, all rows follow one load profile and a shortage slows all racks alike",
+                "priority": "the training swings are staggered and the lowest priority pauses first when the supply is short",
+                "budget": "as priority, and the load is held so low that the 800 V buses survive a loss of the grid"}[c["scheduler"]]
+        return (f"Job scheduler {c['scheduler']}: {plan}. "
+                f"ems_mode {c['ems_mode']}: {ems}. The three SSTs share battery power and grid limit equally. Racks at {c['rack_load_pct']:g} %, load profile {c['load_profile']}. "
                 f"Open breakers: {', '.join(opened) or 'none'}")
 
     # ── Steps ───────────────────────────────────────────────────────────────
@@ -594,6 +648,8 @@ class AiDatacenter(SimulationAdapter):
         if self.controls["running"]:
             dt = min(dt, 0.2)
             steps, start = round(dt / STEP_SEC), self.time_sec
+            if self.controls["scheduler"] != "off":
+                self.jobs.step([b.sst_on and b.v > 750.0 for b in self.blocks])
             done: dict[tuple[Any, ...], PowerBlock] = {}
             for block in self.blocks:
                 before = block.situation()
@@ -697,7 +753,8 @@ class AiDatacenter(SimulationAdapter):
                 "entry_gauge_mm": None, "exit_gauge_mm": None, "exit_gauge_error_um": None,
                 "line_speed_ms": None, "total_power_mw": plant["grid_mw"], "furnace_temp_c": None,
             },
-            "datacenter": {**plant, "grid_kv": round(kv, 2), "grid_hz": 60.0 if grid_present else None, "ssts": blocks},
+            "datacenter": {**plant, "grid_kv": round(kv, 2), "grid_hz": 60.0 if grid_present else None, "ssts": blocks,
+                           "jobs": self.jobs.report() if self.controls["scheduler"] != "off" else None},
             "tags": {
                 "dc.grid.power": plant["grid_mw"],
                 "dc.sst.power": plant["sst_mw"],

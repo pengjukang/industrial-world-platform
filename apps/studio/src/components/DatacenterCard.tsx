@@ -130,6 +130,17 @@ export function DatacenterCard({ telemetry, state: plant, setControls, send }: D
               <option value="limit_grid">Energy: grid below {controls.grid_limit_mw} MW</option>
               <option value="reserve">Energy: charge to {controls.reserve_pct} %</option>
             </select>
+            <select
+              className="chip"
+              aria-label="Job scheduler"
+              value={controls.scheduler ?? 'off'}
+              onChange={(e) => setControls({ scheduler: e.target.value as typeof controls.scheduler })}
+              title="How compute jobs and power are planned together"
+            >
+              <option value="off">Jobs: no scheduler</option>
+              <option value="priority">Jobs: shift swings, important first</option>
+              <option value="budget">Jobs: also survive a grid loss</option>
+            </select>
             {controls.ems_mode === 'manual' && (
               <select
                 className="chip"

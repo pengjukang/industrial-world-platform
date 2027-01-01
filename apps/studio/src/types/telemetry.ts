@@ -150,12 +150,37 @@ export interface SstState {
 }
 
 /** The whole AI data center: powers added up, and of the other values the one that needs attention. */
+export interface ComputeJob {
+  id: number
+  name: string
+  priority: 'high' | 'normal' | 'low'
+  kind: 'training' | 'steady'
+  rows: number
+  /** `off`: its racks have no power, `paused`: they idle. */
+  state: 'waiting' | 'running' | 'slowed' | 'paused' | 'off' | 'finished' | 'cancelled'
+  on_rows: number[]
+  sst: number | null
+  speed_pct: number
+  done_hours: number
+  hours: number | null
+}
+
+export interface ComputeJobs {
+  running: ComputeJob[]
+  waiting: ComputeJob[]
+  ended: ComputeJob[]
+  /** Computing done, of all rows at full speed. */
+  compute_pct: number
+}
+
 export interface DatacenterState extends Omit<SstState, 'sst' | 'state'> {
   state: SstState['state'] | 'mixed'
   grid_kv: number
   grid_hz: number | null
   /** While a test case is played, only the SST it is played on. */
   ssts: SstState[]
+  /** Null while the job scheduler is off. */
+  jobs?: ComputeJobs | null
 }
 
 /** One measured result of a test case: whether it is as expected, and what was measured. */
@@ -238,6 +263,7 @@ export interface TelemetryFrame {
     grid_limit_mw?: number
     reserve_pct?: number
     breakers?: Record<string, boolean>
+    scheduler?: 'off' | 'priority' | 'budget'
   }
   /** A value is null while nothing is being measured, for example with no strip in the mill. */
   summary: {

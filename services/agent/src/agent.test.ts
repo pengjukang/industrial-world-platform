@@ -72,11 +72,11 @@ test('every tool that can change something needs approval', async () => {
     const free = toolbox.definitions.map((t) => t.name).filter((n) => !needsApproval(n))
     assert.deepEqual(free.sort(), [
       'analyze_microgrid', 'analyze_signal', 'analyze_sst_test', 'compare_ems_options', 'compare_sst_tests', 'detect_faults',
-      'estimate_parameters', 'estimate_wear', 'get_action_log', 'get_agent_limits', 'get_coil', 'get_fault_detector', 'get_sim_state', 'get_sst_tuning', 'get_stability_result', 'get_world_summary',
+      'estimate_parameters', 'estimate_wear', 'get_action_log', 'get_agent_limits', 'get_coil', 'get_fault_detector', 'get_jobs', 'get_sim_state', 'get_sst_tuning', 'get_stability_result', 'get_world_summary',
       'inspect_components', 'list_coils', 'list_sst_tests', 'list_system_tests', 'list_work_orders', 'list_worlds', 'measure_microgrid', 'microgrid_handbook',
       'plot_data', 'read_sst_library', 'search_sst_library', 'trace_in_code', 'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests', 'write_report',
     ])
-    assert.equal(toolbox.definitions.length, 59)
+    assert.equal(toolbox.definitions.length, 62)
     const names = new Set(toolbox.definitions.map((t) => t.name))
     for (const [id, { tools }] of Object.entries(SPECIALISTS)) {
       assert.deepEqual(tools.filter((t) => !names.has(t)), [], `${id} has tools that do not exist`)
