@@ -128,6 +128,8 @@ test('the next strip waits at F7 until the previous one is coiled', async () => 
 
 test('coiling temperature follows the whole strip, not only its head', async () => {
   const w = await open()
+  // The start draws random numbers. Seeded, or every run gets a slightly different strip.
+  w.eval('{ let s = 77; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647 }')
   await startLine(w)
   w.eval('Math.random = () => 0.5')
   const ct = () => w.eval('ROT.actualCT')
