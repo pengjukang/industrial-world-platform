@@ -49,6 +49,7 @@ class Run:
         self.on: list[list[list[str]]] = []
         self.grid: list[list[float]] = []
         self.modules: list[dict[str, list[float]]] = []
+        self.transformers: dict[str, Any] | None = None  # what the controller's estimators read at the end
         self.check: list[list[Any]] | None = None
         self.finished_at: str | None = None
 
@@ -58,7 +59,7 @@ class Run:
 
     def add(self, line: dict[str, Any]) -> None:
         if "check" in line:
-            self.check = line["check"]
+            self.check, self.transformers = line["check"], line.get("transformers")
             return
         for key, value in line["row"].items():
             self.cols.setdefault(key, array("d")).append(value)
@@ -74,7 +75,7 @@ class Run:
     def to_json(self) -> dict[str, Any]:
         return {"engine": CATALOGUE["engine"], "case": self.case, "finished_at": self.finished_at, "check": self.check,
                 "cols": {k: list(v) for k, v in self.cols.items()}, "on": self.on, "grid": self.grid,
-                "modules": self.modules}
+                "modules": self.modules, "transformers": self.transformers}
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Run:
@@ -82,6 +83,7 @@ class Run:
         run.status, run.check, run.finished_at = "done", data["check"], data["finished_at"]
         run.cols = {k: array("d", v) for k, v in data["cols"].items()}
         run.on, run.grid, run.modules = data["on"], data["grid"], data["modules"]
+        run.transformers = data.get("transformers")
         return run
 
 

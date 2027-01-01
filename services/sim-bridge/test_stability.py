@@ -15,12 +15,18 @@ F = np.geomspace(2, 5000, 90)
 F1, R_G, L_G, VOLT = 50.0, 2.6, 0.041, 28600.0
 
 
-def records(ohm: float, henry: float, swing: float = 0.0) -> dict[str, dict]:
-    """What the recorders would see with a resistance and a reactor in place of the SST."""
+def records(ohm: float, henry: float, swing: float = 0.0, c_damp: float = 0.0, scale: float = 1.0) -> dict[str, dict]:
+    """What the recorders would see with a resistance and a reactor in place of the SST, and a damping branch beside them.
+    scale: of the admittance of resistance and reactor; a negative one makes the loop unstable."""
     z = stability.grid_dq(F, F1, R_G, L_G)
-    load = stability.grid_dq(F, F1, ohm, henry)
+    y = scale * np.linalg.inv(stability.grid_dq(F, F1, ohm, henry))
+    for k, sign in ((0, 1), (1, -1)):
+        s = 2j * np.pi * (F + sign * F1)
+        y[:, k, k] += s * c_damp / (1 + s * 100.0 * c_damp)
+    load = np.linalg.inv(y)
     normal = {
-        "f": F, "f1": F1, "r_g": R_G, "l_g": L_G, "v0": VOLT * np.exp(0.7j), "p_mw": 9.0, "bat_mw": 0.3, "vbus": 800.0, "served": 100.0,
+        "f": F, "f1": F1, "r_g": R_G, "l_g": L_G, "l_s": henry, "z_base": 131.5, "c_damp": c_damp, "r_damp": 100.0,
+        "v0": VOLT * np.exp(0.7j), "p_mw": 9.0, "bat_mw": 0.3, "vbus": 800.0, "served": 100.0,
         "grid_connected": True, "swing": swing, "swing_hz": 14.0, **{k: np.zeros(len(F), complex) for k in ("bus", "load", "draw")},
         **{k: np.full(len(F), 5.0 + 1j) for k in ("e1", "e2", "v1", "v2", "i1", "i2")},
     }
@@ -68,6 +74,17 @@ class AssessmentTest(unittest.TestCase):
         self.assertLess(m["recorder_error"].max(), 1e-9)
         np.testing.assert_allclose(1 / m["y_rack"], -0.072)
         np.testing.assert_allclose(m["z_bus"], 0.004)
+
+    def test_a_damping_branch_at_the_connection_does_not_change_the_verdict(self) -> None:
+        # Its resistance leaves the curve at 90 degrees at the highest frequency, which is not a turn around -1
+        setting = setting_of(10, 95, 0, 3, {})
+        found = stability.assess(records(137.0, 0.0175, c_damp=0.5e-6), setting)
+        self.assertEqual(found["poc_35kv"]["encirclements_of_minus_1"], 0)
+        self.assertEqual(found["verdict"], "stable with good margins")
+        # An SST that answers the wrong way round is unstable on this grid, with the branch and without
+        for c_damp in (0.0, 0.5e-6):
+            runs = records(20.0, 0.0175, c_damp=c_damp, scale=-1.0)
+            self.assertEqual(stability.assess(runs, setting)["verdict"], "unstable", c_damp)
 
     def test_report_and_plots(self) -> None:
         setting = setting_of(10, 95, 0, 3, {})

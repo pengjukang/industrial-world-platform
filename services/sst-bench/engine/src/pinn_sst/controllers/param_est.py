@@ -96,7 +96,7 @@ class GridImpedanceEstimator:
     SIGN = (1.0, -1.0, -1.0, 1.0)
 
     def __init__(self, P: AttrDict, dt: float):
-        c = P.ctl.ctl27
+        c = self.c = P.ctl.ctl27
         self.dt = float(dt)
         self.Z_base = float(P.grid.Z_base)
         self.amp = float(c.est_iq_pu) * float(P.sys.I_rated_pk)
@@ -105,7 +105,7 @@ class GridImpedanceEstimator:
         self.w_free = float(P.grid.w_nom)
         self.scr = float(P.grid.SCR_declared)
         z = self.Z_base / self.scr
-        xr = float(getattr(P.grid, "XR_declared", 5.0))
+        xr = float(P.grid.XR_declared)
         self.z = complex(z, z * xr) / math.sqrt(1.0 + xr * xr)
         self.count = 0
         self.rejected = 0
@@ -123,7 +123,7 @@ class GridImpedanceEstimator:
             self.fresh = False
             return 0.0
         if self.win < 0:
-            self.w_free += self.dt / 0.05 * (w_pll - self.w_free)
+            self.w_free += self.dt / self.c.tau_w_free * (w_pll - self.w_free)
             if t < self.t_next and not self.request:
                 return 0.0
             self.request = False
@@ -154,13 +154,13 @@ class GridImpedanceEstimator:
         return max(abs(q - z) for q in zs)
 
     def _evaluate(self, t: float) -> None:
-        self.t_next = t + 0.05
+        self.t_next = t + self.c.est_retry
         self.dv, self.di = self.sv / 4.0, self.si / 4.0
         if abs(self.si) < self.amp:                         # the current did not follow (expected 4 x amp)
             self.sets = []
             self.rejected += 1
             return
-        if abs(self.si) < 2.8 * self.amp:                   # hidden by a power swing: skip this one, keep the others
+        if abs(self.si) < self.c.k_di_min * self.amp:                   # hidden by a power swing: skip this one, keep the others
             self.rejected += 1
             return
         self.sets = (self.sets + [-self.sv / self.si])[-4:]
@@ -173,8 +173,8 @@ class GridImpedanceEstimator:
         size = sum(abs(q) for q in trio) / 3.0
         # Only the size sets the gains, so it must agree closely. Power swings on a weak grid turn the readings by 20 degrees or
         # so; more than that is a reading taken across a change of the grid
-        if (max(abs(abs(q) - size) for q in trio) > 0.15 * size + 0.005 * self.Z_base
-                or self._spread(trio) > 0.35 * size + 0.005 * self.Z_base):
+        if (max(abs(abs(q) - size) for q in trio) > self.c.tol_size * size + self.c.tol_z * self.Z_base
+                or self._spread(trio) > self.c.tol_spread * size + self.c.tol_z * self.Z_base):
             self.rejected += 1
             return
         self.sets = []
@@ -195,7 +195,7 @@ class ReactorEstimator:
         self.k = 1.0
         self.valid = False
         self.n_win = int(round(1.0 / (2.0 * P.grid.f_nom * dt)))
-        self.fit = LineFit(1, 120.0)
+        self.fit = LineFit(1, P.ctl.est.n_mem_l)
         self.v_prev: Optional[complex] = None
         self.i_prev = 0j
         self._clear()
@@ -216,10 +216,10 @@ class ReactorEstimator:
             if self.n >= self.n_win:
                 self.fit.add(np.array([self.u / self.n]), np.array([self.d / self.n]), np.array([True]))
                 self._clear()
-                s_min = 0.05 * self.P.sys.I_rated_pk * self.P.grid.w_nom      # current has varied by 5 %
-                if self.fit.w[0] > 8.0 and self.fit.sxx[0] > s_min ** 2 * self.fit.w[0]:
+                s_min = c.dI_min_l * self.P.sys.I_rated_pk * self.P.grid.w_nom      # the current has varied by this much
+                if self.fit.w[0] > c.n_min_l and self.fit.sxx[0] > s_min ** 2 * self.fit.w[0]:
                     L = float(self.fit.slope[0].real)
-                    if 0.4 * self.L_nom < L < 2.5 * self.L_nom:
+                    if c.rng_l[0] * self.L_nom < L < c.rng_l[1] * self.L_nom:
                         self.L, self.valid = L, True
         elif not enabled:
             self._clear()
@@ -233,7 +233,7 @@ class ReactorEstimator:
 class StorageEstimator:
     """
     Link capacitance as the energy loop sees it: C d(sum of V_half^2 / 2)/dt = net power - power into the bus capacitors.
-    Both sides pass the same 2 ms low-pass and 50 ms high-pass, so steady losses drop out.
+    Both sides pass the same low-pass and high-pass, so steady losses drop out.
     """
 
     def __init__(self, P: AttrDict, dt: float):
@@ -250,10 +250,10 @@ class StorageEstimator:
 
     def step(self, p_net: float, half_v2: float, v_bus: float, enabled: bool) -> None:
         """half_v2: sum of V_half^2 / 2 over all half links in service."""
-        c, dt, t1, t2 = self.P.ctl.est, self.dt, 2.0e-3, 50.0e-3
+        c, dt, (t1, t2) = self.P.ctl.est, self.dt, self.P.ctl.est.tau_c
         e = half_v2 + 0.5 * v_bus * v_bus * self.C_bus / self.C_nom
         self.t_on = self.t_on + dt if enabled else 0.0
-        if self.t_on < 0.1:                                  # let a sag or start-up settle first
+        if self.t_on < c.t_wait_c:                                # let a sag or start-up settle first
             self.ef, self.pf, self.eh, self.ph = e, p_net, 0.0, p_net
             return
         de = (e - self.ef) / t1
@@ -262,14 +262,14 @@ class StorageEstimator:
         self.eh += dt / t2 * (de - self.eh)
         self.ph += dt / t2 * (self.pf - self.ph)
         x, y = de - self.eh, self.pf - self.ph
-        x_min = 0.02 * self.P.sys.P_rated / self.C_nom      # only real transients count
+        x_min = c.dP_min_c * self.P.sys.P_rated / self.C_nom      # only real transients count
         if abs(x) > x_min:
-            g = 1.0 - dt / 0.05
+            g = 1.0 - dt / c.t_mem_c
             self.see = g * self.see + x * x * dt
             self.sep = g * self.sep + x * y * dt
             if self.see > 4.0e-3 * x_min * x_min:
                 C = self.sep / self.see
-                if 0.4 * self.C_nom < C < 2.5 * self.C_nom:
+                if c.rng_c[0] * self.C_nom < C < c.rng_c[1] * self.C_nom:
                     self.C, self.valid = C, True
         if self.valid and c.gains_en:
             goal = min(max(self.C / self.C_nom, c.k_c_min), c.k_c_max)
@@ -292,7 +292,7 @@ class TankEstimator:
         self.f_nom = float(pb.f_r)
         self.T_win = 1.0 / float(P.grid.f_nom)
         self.R_nom = float(pb.R_out)
-        self.fit_r, self.fit_x = PlaneFit(2 * Np, 60.0, 100.0, 0.05), LineFit(2 * Np, 60.0)
+        self.fit_r, self.fit_x = PlaneFit(2 * Np, c.n_mem_t, c.n_mem_t2, c.df_mem_t), LineFit(2 * Np, c.n_mem_t)
         self.R = np.full((Np, 2), self.R_nom)
         self.R_valid = np.zeros((Np, 2), dtype=bool)
         self.f_res = np.full((Np, 2), self.f_nom)
@@ -333,33 +333,33 @@ class TankEstimator:
         self.n, self.t_acc = 0, 0.0
         pb, c, shape = self.P.hw.pebb, self.P.ctl.est, self.R.shape
         I_rated = 0.5 * pb.P_pebb_rated / self.P.bus.V_pole_nom
-        ok = on[:, None] & full & (I > 0.05 * I_rated) & (np.abs(I - self.I_last) < 0.10 * I_rated)
+        ok = on[:, None] & full & (I > c.I_min_t * I_rated) & (np.abs(I - self.I_last) < c.dI_max_t * I_rated)
         self.I_last = I
-        s_min = (0.08 * I_rated) ** 2                        # current has varied by 8 % rms or more
+        s_min = (c.dI_min_t * I_rated) ** 2                  # the current has varied by this much (rms)
 
         # Resistance. A line needs points that lie on it: with switching ripple a few of them can give any slope
         # Not while over-current protection raises the frequency at the crest: gain and current then move together
-        ok_r = ok & (np.abs(f_w - self.f_rel[:, None]) < 0.002)
+        ok_r = ok & (np.abs(f_w - self.f_rel[:, None]) < c.df_max_t)
         self.fit_r.add(I_w.ravel(), f_w.ravel(), y_r.ravel(), ok_r.ravel())
         r, err, sxx = (q.reshape(shape) for q in self.fit_r.solve())
         w = self.fit_r.w.reshape(shape)
-        good = ok_r & (w > 5) & (sxx > s_min * w) & (r > 0.4 * self.R_nom) & (r < 4.0 * self.R_nom) & (err < c.r_err_max * self.R_nom)
+        good = ok_r & (w > c.n_min_t) & (sxx > s_min * w) & (r > c.rng_r[0] * self.R_nom) & (r < c.rng_r[1] * self.R_nom) & (err < c.r_err_max * self.R_nom)
         self.R = np.where(good, r, self.R)
         self.R_valid |= good
 
         # Reactance at the switching frequency, then the resonance. Primary fundamental quantities
         I1 = 0.5 * math.pi * I_w / pb.n_llc
         self.fit_x.add(I1.ravel().astype(complex), y_x.ravel().astype(complex), ok.ravel())
-        good = ok & (self.fit_x.w.reshape(shape) > 5) & (self.fit_x.sxx.reshape(shape)
+        good = ok & (self.fit_x.w.reshape(shape) > c.n_min_t) & (self.fit_x.sxx.reshape(shape)
                                                          > (0.5 * math.pi / pb.n_llc) ** 2 * s_min * self.fit_x.w.reshape(shape))
         good &= self.fit_x.slope_error.reshape(shape) < 4.0 * math.pi * self.f_nom * pb.L_r * c.f_err_max
         X = self.fit_x.slope.real.reshape(shape)
         f_s = self.f_rel[:, None] * self.f_nom
         f_r = f_s * np.sqrt(np.clip(1.0 - X / (2.0 * math.pi * f_s * pb.L_r), 0.5, 1.5))
-        self.f_res = np.where(good, self.f_res + 0.3 * (f_r - self.f_res), self.f_res)
+        self.f_res = np.where(good, self.f_res + c.k_f * (f_r - self.f_res), self.f_res)
         if c.trim_en:
             goal = np.clip(self.f_res.mean(axis=1) / self.f_nom, 1.0 - c.f_trim_max, 1.0 + c.f_trim_max)
-            d = np.clip(0.3 * (goal - self.f_rel), -c.f_trim_slew * self.T_win, c.f_trim_slew * self.T_win)
+            d = np.clip(c.k_f * (goal - self.f_rel), -c.f_trim_slew * self.T_win, c.f_trim_slew * self.T_win)
             self.f_rel = self.f_rel + d
             # The reactance moves with the frequency: carry the old points over
             dX = np.repeat(4.0 * math.pi * pb.L_r * d * self.f_nom, 2)
@@ -370,18 +370,19 @@ class TankEstimator:
         self.T_model += self.T_win / pb.tau_mft * (pb.R_th_mft * P_mft - (self.T_model - T_cool))
         r_mos = (1.0 - pb.w_R_mft) * (1.0 + pb.alpha_mos * (T_j - pb.T_R_ref))
         T_res = pb.T_R_ref + ((self.R / self.R_nom - r_mos) / pb.w_R_mft - 1.0) / pb.alpha_cu
-        self.T_res = np.where(self.R_valid, self.T_res + 0.1 * (np.clip(T_res, -20.0, 300.0) - self.T_res), self.T_model)
+        self.T_res = np.where(self.R_valid, self.T_res + c.k_T * (np.clip(T_res, -20.0, 300.0) - self.T_res), self.T_model)
 
         self.n_hot = np.where(self.R_valid & (self.T_res - self.T_model > c.dT_alarm), self.n_hot + 1, 0)
         self.n_drift = np.where(np.abs(self.f_res / self.f_nom - 1.0) > c.drift_alarm, self.n_drift + 1, 0)
-        self.alarm_r = np.any(self.n_hot > 12, axis=1)
-        self.alarm_f = np.any(self.n_drift > 6, axis=1)
+        self.alarm_r = np.any(self.n_hot > c.n_hot, axis=1)
+        self.alarm_f = np.any(self.n_drift > c.n_drift, axis=1)
 
 
 class PrechargeCapEstimator:
     """A string's modules share one current: C = charge / voltage rise (F, whole link of each module)."""
 
-    def __init__(self, Np: int):
+    def __init__(self, P: AttrDict, Np: int):
+        self.dV_min = float(P.ctl.est.dV_min_pre)
         self.C = np.zeros(Np)                                # 0 until the first pre-charge
         self.Ng = Np // 3
         self.on = False
@@ -393,7 +394,7 @@ class PrechargeCapEstimator:
             self.q += np.abs(i_abc) * dt
         elif self.on:
             dv = V_link - self.v0
-            self.C = np.where(dv > 300.0, np.repeat(self.q, self.Ng) / np.maximum(dv, 1.0), self.C)
+            self.C = np.where(dv > self.dV_min, np.repeat(self.q, self.Ng) / np.maximum(dv, 1.0), self.C)
         self.on = precharging
 
 

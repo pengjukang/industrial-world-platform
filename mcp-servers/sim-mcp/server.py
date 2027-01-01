@@ -473,7 +473,8 @@ def compare_ems_options(aim: str) -> str:
 def estimate_parameters(case: str = "", minutes: float = 5, sst: int = 1) -> str:
     """Estimate plant parameters from measured values, beside the design. Without case, of one SST (1, 2 or 3) of the live data
     center: SST loss curve, junction temperature, grid resistance, battery capacity. With case, of an SST
-    test: grid strength, reactor and link capacitor as the controller's estimators found them, and losses."""
+    test: what the SST controller's own online estimators found (grid strength SCR, reactor, link capacitor, resistance and
+    resonance of the 72 transformers with their ageing alarms), the gains they set, and losses."""
     path = f"/api/sst-tests/{quote(case, safe='')}/parameters" if case else f"/api/datacenter/parameters?{urlencode({'minutes': minutes, 'sst': sst})}"
     return json.dumps(_fetch("GET", path), ensure_ascii=False)
 
@@ -603,6 +604,8 @@ def close_work_order(number: int) -> str:
     return _req("POST", f"/api/work-orders/{number}/close")
 
 
+ONLINE_ESTIMATION = re.compile(
+    r"\bscr\b|short.circuit ratio|grid (impedance|strength)|weak.grid|ctl-?27|doublet|\bage?ing\b|param_est|online (parameter )?estimat", re.I)
 HANDBOOK = dict(
     re.findall(r"^## (\w+)\n(.*?)(?=^## |\Z)", (Path(__file__).parent / "microgrid_handbook.md").read_text("utf-8"), re.M | re.S)
 )
@@ -613,7 +616,8 @@ def microgrid_handbook(topic: str) -> str:
     """Read the engineering handbook of the AI data center microgrid before explaining equipment,
     operation, protection or a fault. Topics: overview, equipment_35kv, sst, dc_800v, battery,
     converter, bms, racks_cooling, cdu, operation, ems, protection, diagnosis, fault_detectors, prognosis, signal_processing, tuning,
-    maintenance, test_cases, control_code, control_theory, stability, limits_of_model."""
+    maintenance, test_cases, control_code, control_theory, online_estimation (grid impedance and SCR, ageing of parts), stability,
+    limits_of_model."""
     text = HANDBOOK.get(topic.strip().lower())
     return text.strip() if text else f"No topic '{topic}'. Topics: {', '.join(HANDBOOK)}"
 
@@ -632,7 +636,9 @@ def search_sst_library(query: str, source: str = "") -> str:
     if source and source not in library.SOURCES:
         return json.dumps({"ok": False, "error": f"Unknown source '{source}'. Sources: {', '.join(library.SOURCES)}"})
     wanted = [source] if source else list(library.SOURCES)
-    return json.dumps({"version": found.version, **{s: {"what": library.SOURCES[s], "hits": found.search(query, s, 7 if source else 4)} for s in wanted}},
+    # A table of gains over the grid strength is easily misread in the code, so the checked explanation comes along
+    known = {"checked_answer_first": HANDBOOK["online_estimation"].strip()} if ONLINE_ESTIMATION.search(query) else {}
+    return json.dumps({"version": found.version, **known, **{s: {"what": library.SOURCES[s], "hits": found.search(query, s, 7 if source else 4)} for s in wanted}},
                       ensure_ascii=False)
 
 

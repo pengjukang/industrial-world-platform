@@ -85,7 +85,7 @@ def outlook(col: Mapping[str, np.ndarray], t: np.ndarray) -> dict[str, Any]:
         ahead["if_grid_is_lost_now"] = {
             "load_served_pct": round(100 * share),
             "minutes_to_battery_reserve": _round(max(0.0, soc - BATTERY_RESERVE_PCT) / 100 * size / typical / 1000 * 60),
-            "what_happens": "the battery has nothing to give: every rack goes off at once" if limit <= 0 else "the SST stops and the battery holds the 800 V bus at about 793 V; the load is cut at once to the share "
+            "what_happens": "the battery has nothing to give: every rack goes off at once" if limit <= 0 else "the SST stops and the battery brings the 800 V bus back to 800 V within seconds; the load is cut at once to the share "
             "served, and the minutes hold for that reduced load; at the reserve the battery stops and every rack is off",
         }
         ahead["sst_spare_mw"] = _round(SST_MW * SUPPLY_MARGIN - float(col["sst_mw"][last].max()))

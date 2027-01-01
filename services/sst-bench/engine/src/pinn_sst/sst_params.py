@@ -40,12 +40,40 @@ GRID_CLASSES: Dict[str, Dict[str, Any]] = {
     "cfg_34p5kV": {
         "V_ac_nom": 34500.0, "f_nom": 60.0, "N_min": 23, "N_inst": 24,
         "P_rated": 9.315e6, "L_s": 17.5e-3, "V_ins_bil": 200000.0, "V_dc_iso_test": 75000.0,
+        "C_damp": 0.5e-6, "R_damp": 100.0,
     },
     "cfg_35kV": {
         "V_ac_nom": 35000.0, "f_nom": 50.0, "N_min": 23, "N_inst": 24,
         "P_rated": 9.315e6, "L_s": 17.5e-3, "V_ins_bil": 200000.0, "V_dc_iso_test": 76000.0,
+        "C_damp": 0.5e-6, "R_damp": 100.0,
     },
 }
+
+
+# Parameters that nothing in the model or the controller reads: values of the specification or of the original Simulink design that
+# have no function here. Changing them has no effect; a few are read by the reference blocks in controllers/components.py, which
+# only scripts/verify_matlab_port.py uses. tests/test_settings.py keeps this list complete.
+UNREAD = frozenset("""
+    sys.eta_target sys.THD_limit sys.I_sc_let sys.C_iso_stray sys.T_cool_in_max sys.dT_cool_max grid.V_cont_range grid.SCR_min_gfm
+    grid.V_unbal_cont grid.V_harm_bg grid.L_d_island grid.R_genset_load bus.V_bus_band_ss bus.V_bus_band_tr bus.V_bus_uv_trip
+    bus.V_bus_ripple_pp bus.t_clear_dc bus.P_unbal_pole_max bus.P_dab_mod bus.V_bat_nom bus.V_bat_min bus.V_bat_max
+    hw.pebb.V_link_uv_trip hw.pebb.V_half_ov_trip hw.pebb.dV_np_max hw.pebb.f_s_nom hw.pebb.t_dead_llc hw.pebb.R_ac_pri
+    hw.pebb.R_ac_sec hw.pebb.R_sr_on hw.pebb.T_j_derate hw.sens.t_lat_v_mv hw.sens.sigma_v_mv hw.sens.t_lat_i_mv
+    hw.sens.sigma_i_mv hw.sens.t_lat_v_half hw.sens.sigma_v_half hw.sens.e_gain_i_dc hw.sens.e_ofs_i_dc hw.sens.t_lat_i_dc
+    hw.sens.sigma_i_dc hw.sens.t_lat_v_bus hw.sens.sigma_v_bus hw.comm.n_lat_up hw.comm.n_jitter hw.comm.dt_sync_max
+    hw.comm.drift_sync hw.comm.t_trip_loop ctl.rates.f_pebb_fpga ctl.pll.v_pll_freeze_rel ctl.pll.t_pll_freeze_rel
+    ctl.pll.t_pll_reseed ctl.pll.f_pll_window ctl.pll.cos_pll_lock ctl.pll.f_pll_lock_lp ctl.pll.t_pll_lock ctl.pll.t_pll_block
+    ctl.pll.t_pll_freeze_fast ctl.pll.dtheta_reseed_min ctl.pll.h_pll_notch ctl.pll.Q_pll_notch ctl.ctl01.t_ff_enable
+    ctl.ctl01.t_ff_event ctl.ctl01.t_aw_clamp ctl.ctl05.t_vz_sat ctl.ctl18.t_d_damp ctl.ctl26.m_release ctl.ctl26.t_release
+    ctl.ctl26.t_act_26b ctl.ctl26.t_arm_26b ctl.ctl26.k_corr_floor ctl.ctl26.dv_raise_rate ctl.ctl26.t_raise ctl.rt.t_rt_entry
+    ctl.rt.t_rt_back ctl.rt.t_rt_hold ctl.gs.db_of ctl.gs.k_of ctl.gs.V_es_range ctl.gs.T_es_delay ctl.gfm.R_f_gfm
+    ctl.gfm.f_bw_vac ctl.gfm.Kp_vac ctl.gfm.Ki_vac ctl.gfm.df_rocof_isl ctl.gfm.dV_vec_isl ctl.gfm.t_handover ctl.ctl27.est_window
+    ctl.ctl27.probe_Iq ctl.ctl27.probe_period ctl.ctl27.est_holdoff ctl.ctl27.est_entry_max ctl.ctl27.dv_est_min
+    ctl.ctl27.est_spread_max ctl.ctl27.est_min_n ctl.ctl27.est_stale ctl.ctl27.est_df_max ctl.ctl27.est_scr_range
+    ctl.ctl27.est_xr_range ctl.ctl27.XR_bp ctl.ctl27.res_gate_margin ctl.ctl27.t_gfm_off ctl.ctl28.V_pcc_cap ctl.ctl28.V_pcc_rel
+    ctl.ctl28.Kp_vpcc ctl.ctl28.Ki_vpcc ctl.ctl28.Kp_vpcc_p ctl.ctl28.Ki_vpcc_p ctl.ctl08.f_eff_nom prot.i_cte_block
+    prot.t_cte_block prot.t_desat prot.I_llc_oc prot.t_Bypass_close sim.n_sub_tank sim.seed_noise
+""".split())
 
 
 class AttrDict(dict):
@@ -105,6 +133,7 @@ def _build_base_params() -> AttrDict:
             R_s=0.03,
             R_pre=200.0,
             t_cb=60e-3,
+            t_contactor=50e-3,          # pre-charge bypass contactor, operating time (s)
             C_f_cable=2e-6,
             L_d_island=0.0,
             R_island_load=52.9,
@@ -125,6 +154,8 @@ def _build_base_params() -> AttrDict:
             tau_avr=0.5,
             K_avr=10.0,
             R_genset_load=106.0,
+            dV_genset_sync=0.15, t_genset_sync=0.02,    # genset breaker closes below this voltage difference (pu) after this time (s)
+            P_sst2_ref=0.25, tau_sst2=5e-3,     # second SST on the island: power reference (pu), power filter (s)
         ),
         bus=AttrDict(
             V_bus_nom=800.0,
@@ -146,6 +177,7 @@ def _build_base_params() -> AttrDict:
             t_clear_dc=2e-3,
             R_gnd_hrg=400.0,
             R_fault_gnd=1.0,
+            R_iso_nom=1.0e6,            # insulation of the 800 V poles without a fault (ohm)
             P_bess_max=2.5e6,
             E_bess=1.5e9,
             SoC_init=0.8,
@@ -181,6 +213,8 @@ def _build_base_params() -> AttrDict:
             V_psu_on_pu=0.92,           # ...and on again after t_psu_on above this, ramping up over t_psu_walk
             t_psu_on=0.1,
             t_psu_walk=0.1,
+            t_disp_ramp=0.2,            # dispatched battery power may change by rated power in this time (s)
+            P_exp_on=0.01,              # battery power above the load at which the DC-DC stages turn round (pu)
             t_dcr_wait=50e-3,           # DC breaker stays open at least this long (s)
             t_dcr_retry=0.3,            # wait before a second or third attempt (s)
             t_dcr_settle=5e-3,          # bus must match the links this long before closing (s)
@@ -190,6 +224,16 @@ def _build_base_params() -> AttrDict:
             I_dcr_pu=0.10,              # grid current allowed to hold the links while the breaker is open (pu)
             V_dcr_link=1850.0,          # highest mean link voltage for closing: charging the bus takes the surplus (V)
             t_dcr_quiet=5e-3,           # bridge restarts after this long without grid current (s)
+            i_quiet_pu=0.05,            # ...below this (pu)
+            t_dcr_close=2e-3,           # closing command stays on this long before the result is judged (s)
+            t_dcr_ok=1.0,               # closed this long: the attempts are forgotten (s)
+            V_dcr_link_min=0.9,         # lowest mean link voltage for closing, and lowest bus for recharging (pu)
+            V_dcr_goal=(0.93, 1.05),    # range in which the links follow the bus meanwhile (pu)
+            k_dcr=60.0,                 # bandwidth of that control (1/s)
+            k_dcb_trip=1.5, t_dcb_off=20e-6, t_dcb_mov=60e-6,   # converter breaker: trip (of rated current), turn-off, arrester time (s)
+            V_dcb_mov=1300.0, L_dcb=5e-6,       # its arrester voltage across both poles (V), inductance to the fault (H)
+            L_bar=2e-6, R_bar=0.5e-3,   # busbar between converter and load section, BUS_SECTIONED only (H, ohm)
+            t_ems_shed=2e-3, k_ems_keep=0.3,    # auxiliary load on a shed request: contactor delay (s), share that stays
             N_feeders=4,                # load feeders on the 800 V bus, equal shares, each with a solid-state breaker (assumed)
             k_sscb_trip=1.5, didt_sscb=50e6,    # feeder and battery breakers trip at this multiple of rated current or this rise (A/s)
             t_sscb_off=20e-6, V_sscb_mov=1300.0, L_sscb=5e-6,   # turn-off delay (s), arrester voltage (V), inductance to the fault (H)
@@ -199,6 +243,12 @@ def _build_base_params() -> AttrDict:
             t_soft_max=0.3,             # give up after this long (s)
             f_soft_max=2.0,             # highest switching frequency meanwhile, relative to resonance
             k_soft=200.0, k_soft_bal=15.0,      # current controller gain (1/s); sharing by link voltage (pu per pu)
+            k_soft_bal_max=0.8,         # most that sharing may add or take (pu)
+            tau_soft=0.2e-3,            # filter of the measured module current (s)
+            k_soft_corr=(0.5, 1.5), k_chg_corr=(0.2, 1.5),      # range of the current controller, into the bus and into the links
+            dV_soft_free=0.03,          # it integrates only with at least this voltage left to drive the current (pu)
+            V_soft_link=0.80, dV_soft_link=0.08,    # links: no current at the first voltage, all of it this far above (pu)
+            t_soft_match=1e-3,          # bus and links must agree this long (s)
             dV_skip=(5.0, 15.0),        # DC-DC stages pause with the bus this far above the highest link: off below, on above (V)
             P_link_chg_pu=0.10,         # most power taken from the bus to recharge drained links (pu); otherwise what the battery has left
             V_link_chg=(740.0, 775.0),  # bus voltage at which the recharge has stopped, and above which it is not reduced (V)
@@ -220,6 +270,12 @@ def _build_base_params() -> AttrDict:
             R_bat_0=6.5e-3,             # LFP rack ohmic resistance per pole rack (6.5 mOhm)
             R_bat_1=4.5e-3,             # LFP electrochemical polarization resistance (4.5 mOhm)
             C_bat_1=400.0,              # LFP polarization capacitance (tau_1 = R_1 * C_1 = 1.8 s)
+            V_bat_lim=(520.0, 880.0),   # range of the rack voltage in the model (V)
+            L_bess=200e-6, R_bess_ind=5e-3,     # BESS_LOOP only: output inductor per pole (H, ohm)...
+            f_bw_bess=2000.0, V_int_bess=200.0, # ...bandwidth of its current controller (Hz), limit of the integral (V)
+            k_np_mismatch=0.01,         # timing mismatch of the half-voltage steps (assumed)
+            k_np_bat=0.05, dV_np_bat=4.0,       # neutral-point control: largest shift of the step time, reached at this difference (V)
+            R_bleed_bat=10.0e3,         # bleeder across each half (ohm, assumed)
         ),
         hw=AttrDict(
             pebb=AttrDict(
@@ -260,6 +316,14 @@ def _build_base_params() -> AttrDict:
                 w_R_mft=0.6, alpha_cu=0.0039, alpha_mos=0.0030, T_R_ref=40.0,
                 R_th_mft=0.08, tau_mft=120.0,       # each of the two transformers, winding to plate (K/W, s)
                 R_esr_half=1.0e-3, R_th_cap=2.0, tau_cap=50.0,
+                tau_i_cap=0.02,             # capacitor current squared is averaged over this time for the heat balance (s)
+                R_esr_dc=1e-3,              # bus-side capacitor of a module (ohm)
+                alpha_afe=0.003, T_afe_ref=25.0,    # bridge on-state resistance over temperature (1/K, C)
+                V_aux_min=300.0, t_aux=0.05,        # gate supplies need this link voltage, for this long (V, s)
+                t_thy=10e-6, V_thy=1.5, R_thy=2e-3,     # bypass thyristor: firing delay (s), on-state (V, ohm)
+                t_byp_latch=20e-3, R_contactor=0.5e-3,  # bypass contactor: closing time (s), resistance (ohm)
+                k_byp_discharge=0.997,      # links of a bypassed module keep this share of their voltage per plant step
+                C_cm_pebb=200e-12, R_cm_damp=25.0,  # module to frame (F), damping resistor of the common-mode path (ohm)
                 C_dc=1.2e-3,
                 # As found (0.05, 0.02, 0.025 and 0.015) the junctions would settle near 190 C at rated load: the converter derated
                 # itself. These values are what the rating requires of devices and cooling, not data from a design
@@ -344,6 +408,7 @@ def _build_base_params() -> AttrDict:
                 h_pll_notch=np.array([6.0, 12.0]),
                 Q_pll_notch=4.0,
                 k_pll_zg=0.5,
+                f_i_zg=200.0,           # filter of the current that estimates the voltage behind the grid impedance (Hz)
             ),
             ctl01=AttrDict(
                 f_bw_i=500.0,           # Kp / (2 pi L_s) (Hz)
@@ -370,6 +435,8 @@ def _build_base_params() -> AttrDict:
                 tau_ff_rt=8e-3,         # what counts as fast (s): the fundamental resonator needs 1/(2 pi f_res_i) to follow
                 t_lead=0.3e-3,          # total loop delay the grid voltage is turned ahead by (s), computed by sst_tune_loops
                 f_ref_shape=600.0,
+                t_ff_out=20e-3,         # the ride-through feedforward fades out over this time (s)
+                tau_harm=0.04, I_harm_max=0.05,     # grid harmonics in the power: averaging time (s), largest correcting current (pu)
             ),
             ctl02=AttrDict(
                 f_bw_e=25.0,
@@ -396,11 +463,14 @@ def _build_base_params() -> AttrDict:
                 Ki_bus_trim=6.0,          # about 1 Hz; at 5 Hz it met the energy loop and oscillated at 14 Hz on weak grids
                 dv_bus_trim_max=0.03,
                 f_vbus_lp=100.0,
+                dv_ff_rt=0.1,           # ride-through: feedforward voltage not below the momentary voltage less this (pu)
+                k_virt_damp=0.35, tau_virt_damp=0.02,   # damping of the bus without a battery (A/V, s)
             ),
             ctl03=AttrDict(
                 f_bw_03=5.0,
                 Ki_03=7540.0,
                 v0_max=0.05,
+                v0_max_byp=0.10, m_max_byp=0.95,    # with two modules of a string bypassed, if the modulation is below the second value
                 I_03_floor=0.10,
                 f_bw_rt=5.0,            # balancing of link voltages in ride-through, strings and modules (Hz)
                 f_lp_rt=20.0,           # filter on string energies in ride-through (Hz)
@@ -415,6 +485,8 @@ def _build_base_params() -> AttrDict:
                 k_vq_cap_04b=0.5,
                 v_q_min_04b=0.02,
                 dvq_04b_max=0.05,
+                v_q_on_04b=0.03,
+                I_min_04=0.1,           # gains are scaled with the current down to this (pu), CTL-05 as well
             ),
             ctl05=AttrDict(
                 f_bw_05=50.0,
@@ -424,7 +496,10 @@ def _build_base_params() -> AttrDict:
                 Id_off_05=0.05,
                 Vp_min_05=0.5,          # neutral-point control pauses below this grid voltage (pu)
                 t_vz_sat=10e-3,
+                bw_notch_2w=10.0, depth_notch_2w=0.01,
+                k_mh=0.995,             # peak hold of the modulation, per DSP step
             ),
+            ctl07=AttrDict(Ki_sec=25.0),     # slow restoration of the bus voltage; limit: bus.dV_sec_max
             ctl18=AttrDict(
                 R_d_damp=432.0,
                 f_damp=1600.0,          # R_d / (2 pi L_s) (Hz)
@@ -447,6 +522,10 @@ def _build_base_params() -> AttrDict:
                 V_bus_raise=886.0,
                 dv_raise_rate=430.0,
                 t_raise=12.0,
+                rate_kq=(20.0, 5.0),        # step 1, reactive current: down and up (1/s)
+                rate_dV=(200.0, 50.0),      # step 2, higher bus: up and down (V/s)
+                rate_k3=(10.0, 2.5), k3_min=0.25,   # step 3, current of a phase: down and up (1/s), lowest
+                rate_shed=(5.0, 1.0), shed_max=0.5, # step 4, power: down and up (1/s), most
             ),
             rt=AttrDict(
                 V_sag_entry=0.88,
@@ -469,6 +548,7 @@ def _build_base_params() -> AttrDict:
                 I_d_reserve=0.2,        # active current kept free of reactive demand in ride-through (pu)
                 V_neg_db=0.02,
                 I_q_neg_max=0.50,
+                tau_v_src=(0.2e-3, 2e-3),   # filters of the voltage behind the grid impedance, fast and slow (s)
             ),
             gs=AttrDict(
                 V_vv_bp=np.array([0.88, 0.92, 0.98, 1.02, 1.08, 1.12]),
@@ -508,6 +588,13 @@ def _build_base_params() -> AttrDict:
                 dphi_sync=10.0,
                 t_sync_hold=200e-3,
                 t_handover=100e-3,
+                tau_sync_meas=0.05,     # voltage and frequency difference to the utility are averaged over this (s)
+                k_oc_clear=0.90, t_oc_clear=0.020,      # overcurrent ends below this part of the limit, after this time (s)
+                k_inrush=0.85, R_v_inrush=0.80,         # black start: extra virtual resistance (pu) above this part of I_inrush_lim
+                k_sync_f=2.0, k_sync_th=1.0, k_sync_i=4.0, k_sync_v=0.5, dw_sync_max=0.5,   # resynchronisation trims
+                w_lim=(0.95, 1.05),     # speed (pu)
+                k_E=0.5, dE_max=0.05, E_lim=(0.85, 1.12),            # voltage trim (1/s, pu) and range (pu)
+                k_E_sync=10.0, dE_max_sync=0.15, E_max_sync=1.20,    # the same while resynchronising: faster and wider
             ),
             ctl27=AttrDict(
                 est_window=0.2,
@@ -524,6 +611,9 @@ def _build_base_params() -> AttrDict:
                 est_period=10.0,
                 est_iq_pu=0.03,         # reactive current of the measuring pattern (pu)
                 est_first=0.15,         # wait after start or ride-through (s)
+                est_retry=0.05, tau_w_free=0.05,        # wait after a rejected reading, filter of the free-running angle (s)
+                k_di_min=2.8,           # the current must follow with this part of 4 times the pattern
+                tol_size=0.15, tol_spread=0.35, tol_z=0.005,    # readings must agree: size, spread (relative), plus this (pu)
                 est_scr_range=np.array([1.0, 50.0]),
                 est_xr_range=np.array([0.3, 30.0]),
                 mismatch_alarm=0.30,
@@ -548,6 +638,7 @@ def _build_base_params() -> AttrDict:
                 V_id=(0.80, 0.92), I_id=(0.60, 1.20),           # active current by grid voltage (pu): beyond the peak of the
                                                                 # power curve more current brings less power
                 SCR_on=2.0, SCR_off=2.5,
+                tau_p=0.1, tau_f=0.1,   # mean power and frequency (s)
                 df_isl=1.0,             # mean frequency this far off: not a weak grid but an island that drifts (Hz)
                 P_min=0.05,             # swings count only while the grid supplies power (pu, 0.1 s mean): without it this may be an island
                 dI_probe=0.15, t_probe=0.4,     # the voltage support rests during a grid probe unless it is this far off (pu), or has just begun (s)
@@ -565,6 +656,17 @@ def _build_base_params() -> AttrDict:
                 drift_alarm=0.025, dT_alarm=60.0,
                 r_err_max=0.05,                 # accept a resistance once its standard error is below this part of nominal
                 f_err_max=0.005,                # the same for a resonant frequency
+                n_mem_l=120.0, n_min_l=8.0, dI_min_l=0.05, rng_l=(0.4, 2.5),     # reactor: memory and least number of points (half cycles),
+                                                # variation of the current needed (pu), believable result (of nominal)
+                tau_c=(2e-3, 50e-3), t_wait_c=0.1, dP_min_c=0.02, t_mem_c=0.05, rng_c=(0.4, 2.5),   # links: band of the filter, settling,
+                                                # power change needed (pu), memory (s), believable result
+                n_mem_t=60.0, n_mem_t2=100.0, df_mem_t=0.05, n_min_t=5, dI_min_t=0.08, rng_r=(0.4, 4.0),   # tanks: memory and least number of
+                                                # points (cycles), variation of the current needed (pu), believable resistance
+                I_min_t=0.05, dI_max_t=0.10, df_max_t=0.002,     # points count above this current and while it is steady (pu)
+                k_f=0.3, k_T=0.1,               # smoothing of resonance and temperature, per cycle
+                n_hot=12, n_drift=6,            # alarms after this many cycles
+                dV_min_pre=300.0,               # pre-charge: capacitance from a voltage rise of at least this (V)
+                k_loss_afe=0.011,               # bridge loss in the power balance (of its power)
             ),
             ctl28=AttrDict(
                 V_pcc_cap=1.08,
@@ -575,18 +677,16 @@ def _build_base_params() -> AttrDict:
                 Ki_vpcc_p=25.0,
             ),
             modes=AttrDict(
-                t_precharge_to=5.0,
-                v_precharge_done=0.80,
-                dv_precharge_rate=10.0,
-                e_boost_done=0.02,
-                t_boost_done=50e-3,
-                P_boost_rate=0.05,
-                t_selfstart_to=5.0,
-                t_rampdown=1.0,
-                t_cshutdown=1.0,
-                t_brk_close_max=0.2,
-                t_brk_check=5e-3,
-                auto_restart=1.0,
+                v_precharge_done=0.90,      # of the diode plateau
+                t_precharge_to=1.0,         # not charged by then: blocked (s)
+                t_boost=0.10,               # ramp of the link energy from zero to nominal (s)
+                v_boost_done=0.95, t_boost_to=0.15,     # links ready (pu); give up (s)
+                v_selfstart_done=0.92, t_selfstart=0.05,    # links charged from the bus: voltage (pu), or this time (s)
+                Vp_grid_back=0.90,          # grid voltage for returning to it (pu)
+                E_bs_done=0.98, t_bs_to=5.0,    # black start: voltage reached (pu); give up (s)
+                t_resync_to=10.0,           # give up synchronising (s)
+                t_rampdown=0.10, k_rampdown_done=0.02,  # stop: ramp (s), finished below this share
+                t_cshutdown=0.05,           # controlled shutdown (s)
                 init_mode="M1_GFL",
             ),
         ),
@@ -600,7 +700,7 @@ def _build_base_params() -> AttrDict:
             OF1_f=61.2, OF1_t=300.0,
             OF2_f=62.0, OF2_t=0.16,
             t_meas_trip_V=20e-3,
-            t_meas_trip_f=10e-3,
+            t_meas_trip_f=14e-3,
             i_cte_block=0.02,
             t_cte_block=5e-3,
             t_desat=2e-6,
@@ -692,6 +792,7 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
     P.grid.N_inst = gc["N_inst"]
     P.sys.P_rated = gc["P_rated"]
     P.grid.L_s = gc["L_s"]
+    P.grid.C_damp, P.grid.R_damp = gc.get("C_damp", 0.0), gc.get("R_damp", 0.0)  # damping branch at the PCC, per phase (0: none)
     P.ctl.ctl18.R_d_gfm *= P.grid.L_s / 7e-3
     P.bus.R_d *= 3.645e6 / P.sys.P_rated  # same rated droop voltage (40.6 V) in every class; base value is 13.8 kV
     P.sys.V_ins_bil = gc["V_ins_bil"]
@@ -741,6 +842,7 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
 
     # PEBB & CLLC derived quantities (sst_build_params.m lines 223-294)
     pb = P.hw.pebb
+    pb.f_s_rel = (float(pb.f_s_range[0] / pb.f_r), float(pb.f_s_range[1] / pb.f_r))     # switching frequency range, relative
     pb.L_r = 2.0 * pb.L_r_half
     pb.C_r2_pri = pb.C_r2 / (pb.n_llc ** 2)
     pb.C_r_loop = (pb.C_r * pb.C_r2_pri) / (pb.C_r + pb.C_r2_pri)
@@ -954,6 +1056,8 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
     P.ctl.prot = AttrDict(
         t_rocof_window=P.ctl.gfm.t_rocof_isl,
         ROCOF_trip=3.0,
+        t_rocof_trip=0.050, n_rocof_min=20,     # delay (s), slow steps before the first value counts
+        t_div=0.020,               # open breaker for this long: island (s)
         rocof_trip_en=False,  # 81R is a flag; a utility that requires a trip sets this
         V_neg_trip=0.10,
         t_Vneg_trip=2.0,
@@ -961,13 +1065,18 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
         k_sfs=0.08,
         dQ_sfs=0.01,
         f_sfs_mod=2.0,
+        dth_sfs_max=0.15,          # largest shift (rad)
+        df_sfs_trip=0.50, t_sfs_trip=0.250,     # frequency drift that means an island (Hz, s)
         V_link_ov_trip=pb.V_link_ov_trip,
         R_iso_alarm=10e3, t_iso_alarm=0.1,   # insulation monitor of the 800 V poles (ohm, s)
         dV_link_ov_own=100.0,      # over-voltage this far above the string median is a module fault, not string energy (V)
         V_link_ov_block=1650.0,    # string median above this blocks the bridge, to stay under 1750 V (V)
         V_link_ov_release=1620.0,  # bridge unblocks below this after an over-voltage of a whole string (V)
         dV_np_trip_pu=0.20,
+        n_ot_max=3,                # more modules too hot at once than this: a common cause, not module faults
+        k_desat=2.0,               # desaturation protection of a module (of rated peak current)
         I_llc_limit_pu=2.5,        # of the mean at rated power; the 2w pulsation alone reaches 2.0 at the crest
+        k_llc_f=0.5,               # above it the frequency rises by this much (pu per pu)
     )
 
     # Curve aliases (`volt_var`, `volt_var_weak`, `volt_watt`, `scr_pll_bw`, `scr_id_rate`, `scr_energy`, `xfmr_sat`)

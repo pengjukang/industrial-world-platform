@@ -90,12 +90,18 @@ def main(kind: str, setting: dict[str, float], file: str) -> None:
 
     def step(*args: object, **more: object) -> dict:
         nonlocal n
-        before = vector(plant.i_s)
+        # At the 35 kV connection: with the damping branch, which draws its own current beside the SST's strings
+        v_before, i_before = vector(plant.grid.v_pcc), vector(plant.grid.cable.i_g_cable)
+        string_before = vector(plant.i_s)
         out = plant_step(*args, **more)
         if first <= n < last:
             k = n - first
-            record["e"][k], record["v"][k] = vector(plant.grid.source.e_grid), vector(plant.v_pcc)
-            record["i"][k] = (before + vector(plant.i_s)) / 2
+            # The source holds its voltage during a step, so voltage and current belong to the middle of it
+            record["e"][k] = vector(plant.grid.source.e_grid)
+            record["v"][k] = (v_before + vector(plant.grid.v_pcc)) / 2
+            # During the step the damping resistor already carries the strings' new current
+            record["v"][k] -= grid.R_damp / 2 * (vector(plant.i_s) - string_before)
+            record["i"][k] = (i_before + vector(plant.grid.cable.i_g_cable)) / 2
         n += 1
         return out
 
@@ -116,7 +122,7 @@ def main(kind: str, setting: dict[str, float], file: str) -> None:
     swing = np.abs(np.fft.fft(still - still.mean())) / count
     strongest = int(swing[1 : count // 2].argmax()) + 1
     modes = [r["mode"] for r in bench.rows[-int(RECORD_SEC / dt / 50) :]]
-    np.savez(file, f=f, f1=f1, r_g=grid.R_g, l_g=grid.L_g / k_grid, z_base=grid.Z_base, p_rated=plant.P.sys.P_rated, grid_connected=all(m == 1 for m in modes),
+    np.savez(file, f=f, f1=f1, r_g=grid.R_g, l_g=grid.L_g / k_grid, z_base=grid.Z_base, l_s=grid.L_s, c_damp=grid.C_damp, r_damp=grid.R_damp, p_rated=plant.P.sys.P_rated, grid_connected=all(m == 1 for m in modes),
              swing=np.std(still) / plant.P.sys.I_rated_pk, swing_hz=strongest / RECORD_SEC,
              p_mw=row["P"], q_mvar=row["Q"], vbus=row["vbus"], bat_mw=row["Pbat"], served=row["served"], scr_seen=row["scr"], **spectra)
 

@@ -4,7 +4,7 @@ complete solid-state transformer (SST) with a three-phase 35 kV input, its own 8
 four rack rows and their coolant distribution units (CDUs). The blocks share only the 35 kV side.
 
 It is a simplified model for live display. Its losses, temperatures, bus voltage swings and load
-shedding were fitted to the switched C model of the SST (PINN_SST_ISOP_improved, commit 8992de7);
+shedding were fitted to the switched C model of the SST (PINN_SST_ISOP_improved, commit 8992de7, checked again with 1bcdafe);
 test_datacenter.py holds those reference values. All modules of a phase are treated as equal.
 The transformers' temperature is left out: in the C model it climbs towards 280 C at full load,
 which has to be explained there first.
@@ -68,7 +68,7 @@ BUS_KP = 0.045  # MW per V
 BUS_KI = 0.25  # MW per V and second
 SUPPORT_MW_PER_V = 0.065  # battery's help while the SST holds the bus
 SUPPORT_DEADBAND_V = 1.0
-ISLAND_V = 793.5
+ISLAND_V, ISLAND_RESTORE_SEC = 793.5, 0.5  # on battery alone the bus stops here first, then returns to nominal in this time
 SHED_DELAY_SEC = 0.003
 JUNCTION_TAU_SEC = 0.045
 STEP_SEC = 0.0005
@@ -159,6 +159,7 @@ class PowerBlock:
         demand = self.rated_demand_mw()
         self.load_filtered = demand
         self.integral = (1 - FEEDFORWARD_SHARE) * demand
+        self.restored_v = 0.0
         self.p_sst = self.p_load = demand
         self.p_battery = 0.0
         self.load_average = demand
@@ -306,6 +307,8 @@ class PowerBlock:
         self.load_filtered += (self.p_load - self.load_filtered) * h / FEEDFORWARD_TAU_SEC
         error = V_BUS - self.v
         self.p_sst = 0.0
+        if self.sst_on or not battery:
+            self.restored_v = 0.0
         if self.sst_on:
             self.integral = min(1.0, max(-1.0, self.integral + BUS_KI * error * h))
             scheduled = self._scheduled_battery_mw() if battery else 0.0
@@ -315,7 +318,8 @@ class PowerBlock:
             wanted = FEEDFORWARD_SHARE * self.load_filtered - scheduled + BUS_KP * error + self.integral
             self.p_sst = min(SST_RATED_MW, max(0.0, wanted))
         elif battery:
-            wanted = self.load_filtered + 0.35 * (ISLAND_V - self.v)
+            self.restored_v += (V_BUS - ISLAND_V - self.restored_v) * h / ISLAND_RESTORE_SEC
+            wanted = self.load_filtered + 0.35 * (ISLAND_V + self.restored_v - self.v)
             self.p_battery = min(self.discharge_mw * 0.975, max(0.0, wanted))
         else:
             self.p_battery = 0.0

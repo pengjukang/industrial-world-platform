@@ -1,6 +1,6 @@
 # Handbook of the AI data center microgrid
 
-For the agent: `microgrid_handbook` returns one section at a time. Sources: `services/sim-bridge/datacenter.py` (live twin) and `docs/DESIGN_BASIS.md` and `docs/SPECIFICATION.md` of PINN_SST_ISOP_improved at commit f2dd5cc (SST and its test cases). Keep the sections short.
+For the agent: `microgrid_handbook` returns one section at a time. Sources: `services/sim-bridge/datacenter.py` (live twin) and `docs/DESIGN_BASIS.md` and `docs/SPECIFICATION.md` of PINN_SST_ISOP_improved at commit 1bcdafe (SST and its test cases). Keep the sections short.
 
 ## overview
 Three equal power blocks share one 35 kV connection: grid line (grid_line) > surge arresters > disconnector > metering CT/VT (grid_metering) > 35 kV switchgear (hv_incoming, hv_metering, hv_relays). From there each block b (1, 2, 3) is on its own: breaker hv_sst_b > a complete SST (sst_b) with a three-phase 35 kV input > 800 V main breaker dc_main_b > its own 800 V bus > four row feeders > 64 racks and 8 coolant units. Its battery joins the bus through converter ess_dcdc_b and breaker dc_battery_b.
@@ -11,7 +11,7 @@ Ratings of one block: SST 9.72 MW (72 modules of 135 kW), battery 2.5 MW and 417
 It is a microgrid because each battery can carry its 800 V bus alone (an island) when the grid is lost, with reduced load. There is no generator and no solar plant.
 
 ## equipment_35kv
-Incoming line: three-phase 35 kV, 60 Hz in the live twin. Short-circuit ratio (SCR, grid strength) 10 is assumed: full load lowers the voltage slightly, to about 34.5 kV.
+Incoming line: three-phase 35 kV, 60 Hz in the live twin. The simulated grid of the live twin has a short-circuit ratio (SCR, grid strength) of 10, an assumption about the grid: full load lowers the voltage slightly, to about 34.5 kV. It is not a setting of the SST: its controller measures the grid strength while running and adapts to it (topic online_estimation).
 Surge arresters: limit lightning and switching over-voltage to earth; they conduct only during a surge.
 Disconnector: isolates visibly for maintenance. It must never be opened under load; open the breaker first.
 Metering CT/VT: current and voltage transformers that feed meters and relays. Never open a CT secondary in service.
@@ -37,7 +37,7 @@ A fault on the bus itself opens dc_main_b; the battery then holds or recharges t
 ## battery
 For each SST: two containers, 2.5 MW and 417 kWh together, with a bidirectional DC/DC converter on the 800 V bus (topics converter and bms). The plant has three such batteries. Reserve 20 %, charging stops at 95 %.
 While the grid is present: follows the energy management (topic ems), in manual mode battery_mw, which is for all three batteries and is shared equally (positive discharges, negative charges), and helps within milliseconds when the bus leaves 800 V by more than 1 V. Nothing is fed back to the grid in the live twin.
-When the grid or its SST is lost: holds its bus at about 793 V and carries the load that is left, up to about 2.4 MW for each battery.
+When the grid or its SST is lost: brings its bus back to about 800 V and carries the load that is left, up to about 2.4 MW for each battery.
 Time left of one battery = (charge - 20 %) x 417 kWh / power. From 60 %: 167 kWh, 4.2 minutes at 2.4 MW.
 Above 1 C: 2.5 MW on 417 kWh is a 6 C rate, so it is a bridge for minutes, not for hours. Operators need a generator or an orderly shutdown of computing for longer outages.
 Smoothing the training swings works the battery hard, many partial cycles an hour; its wear is not modelled.
@@ -113,12 +113,13 @@ current_p: inner current loop (500 Hz). Lower is sluggish; higher loses margin t
 DC/DC converter of the battery (converter dcdc), a dual active bridge that holds the 800 V bus together with the SST:
 droop: how far the bus may fall at rated current (40.6 V). Lower: stiffer bus, but the battery takes more of every load change and overshoots more after a grid loss.
 response_time: how fast the battery current follows the droop (1 ms). Shorter: smaller dips; too short meets the delays of the inner current loop.
-restoration: integral gain (25 per second) in the SST controller, tuned together with the droop: how quickly the SST brings the bus back to 800 V and takes the load over from the battery. Higher: less dip, much more overshoot on a weak grid. With the grid lost it does not act: the bus then stays below 800 V by the droop.
+restoration: integral gain (25 per second) in the SST controller, tuned together with the droop: how quickly the SST brings the bus back to 800 V and takes the load over from the battery. Higher: less dip, much more overshoot on a weak grid. With the grid lost it does not act. In the C code the battery converter then has an integral part of its own (ki_rest in dab_controller.c) that brings the bus back to 800 V within a second, as in the live twin; the averaged Python model of the test cases has none, so there the bus stays about 8 V low.
 Its test: load steps, then loss of the grid with the battery alone on the bus. Its inner current loop (2 kHz), neutral-point balance and modulation exist in the C code but not in this model: they cannot be tuned here; look them up with search_sst_library and say so. The DC/DC stages inside the SST modules (CLLC) run at resonance without a voltage loop, so there is no gain to tune in normal operation.
 PLL (converter pll), which synchronises the SST with the grid and decides most of the margin on a weak grid:
 pll_speed: bandwidth (25 Hz on a strong grid, lowered with the measured grid strength), at the same damping. pll_damping: proportional gain at the same integral gain (damping ratio 0.707 in the design).
 Its search sweeps the 35 kV connection at a short-circuit ratio of 2.5 with three SSTs at 95 % load, and compares the closest approach to -1, gain margin and phase margin; then it checks ratios 4 and 10. Sags, phase jumps and frequency changes are not part of it: run the SST test cases too.
-Found on 2027-01-01 with engine f2dd5cc (gain margin, distance to -1 at ratio 2.5): design 3.2 dB, 0.22; damping 1.5 times: 3.9 dB, 0.22, all 42 cases pass; 2 times: 4.7 dB, 0.26, but the case BATTERY_SHORT then sheds load; 4 times: 5.0 dB, 0.36, and after the sag to 60 % the bus falls to 672 V instead of 714 V. Other speeds do not help, faster ones hurt. At ratio 2.0 and 95 % load it swings at 2 Hz with either setting. So the PLL alone does not cure the weak grid; 1.5 times is the most that does no harm.
+With the present engine 1bcdafe (gain margin, distance to -1 at ratio 2.5): design 2.8 dB, 0.21; damping 1.5 times: 4.3 dB, 0.22. The 42 cases have not been run again with other PLL gains on this engine.
+Earlier, with engine f2dd5cc (gain margin, distance to -1 at ratio 2.5): design 3.2 dB, 0.22; damping 1.5 times: 3.9 dB, 0.22, all 42 cases pass; 2 times: 4.7 dB, 0.26, but the case BATTERY_SHORT then sheds load; 4 times: 5.0 dB, 0.36, and after the sag to 60 % the bus falls to 672 V instead of 714 V. Other speeds do not help, faster ones hurt. At ratio 2.0 and 95 % load it swings at 2 Hz with either setting. So the PLL alone does not cure the weak grid; 1.5 times is the most that does no harm.
 Rules: change only what the aim needs. Judge on the strong AND the weak grid, and on reactor and capacitor tolerances. A proposal is not a release: all SST test cases must still pass, then the responsible engineer decides.
 The search changes nothing in the twin. The live data center has its own simple bus control without these gains; the battery settings (topic ems) can be optimised live with compare_ems_options.
 Parameter estimation with estimate_parameters: a grid that got weaker, an inductance or a loss curve that moved away from the design, are reasons to tune again or to inspect.
@@ -171,7 +172,7 @@ Training with train_fault_detector: existing runs are enough normally; new runs 
 ## prognosis
 What can be forecast now, with analyze_microgrid: minutes to battery reserve or full, load served and minutes if the grid were lost now, spare SST power, and whether junction or coolant temperature is still rising.
 A change per minute near 0 means the temperature has settled. Do not extend a trend of seconds into hours.
-What the SST control itself estimates in the test cases: grid strength (within 7 %), reactor inductance, link capacitance (alarm signs: capacitance falling below 0.8 of rated), transformer resistance (alarm at a 60 K equivalent rise) and tank resonance (alarm at 2.5 % drift). The case "Aged plant" shows them.
+What the SST control itself estimates in the test cases: grid strength (within 7 %), reactor inductance, link capacitance (alarm signs: capacitance falling below 0.8 of rated), transformer resistance (alarm at a 60 K equivalent rise) and tank resonance (alarm at 2.5 % drift). The case "Aged plant" (PLANT_DRIFT) shows them: estimate_parameters with that case; how they work is in the topic online_estimation. They measure the present state of the parts; estimate_wear is something else, a calculation of this twin about life used up.
 Wear to watch in a real SST: link capacitors (capacitance down, resistance up), SiC switches (on-resistance and junction rise at the same load), resonant capacitors (resonance drift), fans, pumps and filters (flow down, return temperature up), battery (capacity down, resistance up), breaker operations.
 Lifing with estimate_wear: SiC modules wear by junction temperature swings (bond wires and solder; roughly, halving the swing gives 20 times the cycles) and by a high mean temperature. Film capacitors halve their life for 10 C more in the hot spot, and a lower voltage helps by the 7th to 9th power.
 It compares ways of operating with published typical curves. Real curves of the parts, humidity, and the history of the plant are missing, so never give a failure date. Training swings every 2 s are about 43,000 cycles a day: that is why smoothing or steadier computing matters.
@@ -205,10 +206,33 @@ Series input: each phase has $N=24$ modules in series, so one module sees about 
 Plant of the current loop, per axis of the stationary frame $\alpha\beta$: $$L_s\frac{di}{dt}=v_{grid}-v_{conv}-R_s i,\qquad G(s)=\frac{1}{L_s s+R_s}$$ $L_s$ string reactor (H), $R_s$ its resistance (ohm).
 Current loop, proportional-resonant (PR), not PI: $$C(s)=K_p+\frac{2K_i s}{s^2+\omega_1^2}+\sum_{h=5,7}\frac{2K_{r,h}\,\omega_c\,(s\cos\varphi_h-h\omega_1\sin\varphi_h)}{s^2+2\omega_c s+(h\omega_1)^2}$$ $\omega_1$ grid frequency in rad/s; $\omega_c=2\pi\cdot 1$ rad/s is the width of the harmonic resonators, not their frequency; $\varphi_h$ phase lead that makes up for the delay. The gain is unlimited at $\omega_1$, so a sinusoidal reference is followed without error and no dq frame is needed.
 Voltage reference: $v_{conv}=v_{ff}-C(s)\,(i_{ref}-i)$, where $v_{ff}$ is the measured grid voltage fed forward. Open loop: $L(s)=C(s)\,G(s)\,e^{-sT_d}$ with the delay $T_d\approx 250$ microseconds. Design: $K_p=2\pi\cdot 500\,\mathrm{Hz}\cdot L_s=55$ V/A, $K_i=2\pi\cdot 20\,\mathrm{Hz}\cdot K_p=6909$ V/(A s).
-PLL: the grid angle follows $$\theta=\int\Big(\omega_0+K_p^{pll}v_q+K_i^{pll}\!\int v_q\,dt\Big)dt$$ $v_q$ q-component of the positive sequence, separated from the negative one (DDSRF); bandwidth 25 Hz, 5 Hz during ride-through so that a disturbed voltage does not pull the angle away.
+PLL: the grid angle follows $$\theta=\int\Big(\omega_0+K_p^{pll}v_q+K_i^{pll}\!\int v_q\,dt\Big)dt$$ $v_q$ q-component of the positive sequence, separated from the negative one (DDSRF); bandwidth 25 Hz on a strong grid and less on a weak one, following the measured SCR (topic online_estimation), 5 Hz during ride-through so that a disturbed voltage does not pull the angle away.
 Energy loop: regulates the energy of all links, $$E=\sum_{k}\tfrac12 C_{half}\,(V_{PO,k}^2+V_{ON,k}^2)$$ A PI controller turns the energy error into active grid current, with a notch at $2\omega_1$ because single-phase power pulsates there; design bandwidth 25 Hz. The load current is fed forward. Bus droop: $V_{bus}^*=V_{nom}-R_d I_{tot}+\Delta V_{trim}$.
 Load shedding: allowed part of the load $$k=\min\Big(k_{uv},\;\Delta k\Big\lfloor\frac{1}{\Delta k}\cdot\frac{0.95\,(P_{grid,max}+P_{bat,max})}{P_{demand}}\Big\rfloor\Big),\qquad k\ge 0.2,\ \Delta k=0.05$$ $P_{grid,max}$ falls with the grid voltage because the current is limited: $P_{grid,max}\approx\tfrac32\hat V\hat I_{max}$. $k_{uv}$ is a backstop that acts on a low bus. Below 720 V the supply term is reduced further so that the bus can recover.
 Bus voltage: $$C_{eq}V_{bus}\frac{dV_{bus}}{dt}=P_{SST}+P_{bat}-P_{load}$$ With so little stored energy the bus moves within milliseconds; that is why feedforward and fast shedding matter.
+
+## online_estimation
+The controller of the SST, Python and C alike, measures the grid and its own parts while it runs. None of these values is fixed in the design. Code: controllers/param_est.py and class SCREstimatorBlock in sst_ctrl.py; in C sst_grid_functions.c (sst_estimator_step) and sst_param_est.c.
+Grid impedance, CTL-27. In quiet grid-following operation the SST adds a small reactive current of 3 % in the pattern + - - +, two grid cycles each, 0.16 s together at 50 Hz. From the answer of the voltage: $$Z_g=-\frac{\Delta V}{\Delta I},\qquad SCR=\frac{Z_{base}}{|Z_g|}$$ $Z_g$ grid impedance (ohm), $Z_{base}=131.5$ ohm. A value counts when three readings agree within about 15 %; then the next measurement follows after 10 s. Accuracy 3 to 7 % from SCR 3 to 20. X/R is measured too, but roughly, and only shown.
+Before the first accepted value: declared SCR 5. Python sets its gains for 3 at most until then, and again after each ride-through. C uses the declared value, and the gains for SCR 2 when the voltage stays low.
+What follows the measured SCR, by table, linear between the rows and constant beyond its ends:
+
+| SCR | PLL bandwidth (Hz) | Energy loop gain | Fastest change of active current (pu/s) |
+|---|---|---|---|
+| 2 or less | 8 | 0.75 | 52 |
+| 3 | 12 | 0.85 | 75 |
+| 5 | 18 | 0.95 | 117 |
+| 10 | 25 | 1 | 199 |
+| 20 or more | 25 | 1 | 200 |
+
+In sst_params.py the SCR column is P_cap_SCR_bp, the others f_pll_SCR_tab, K_eff_SCR_tab and a formula; in C SST_SCHED_SCR, SST_SCHED_PLL (parts of 25 Hz), SST_SCHED_ENERGY. Below SCR 2.5 grid-forming operation is advised, until above 3.5. The gain of the inner current loop does not follow the SCR: it is designed for the stiff grid, its worst case.
+Reactor inductance: slope of voltage against current change. Sets the current loop gain, factor 0.7 to 1.3, at most 1 while the grid is weak or not measured. It includes a share of the grid, so it reads 6 to 16 % high with real sensors and more on a weak grid.
+Link capacitance: energy against power during load changes. Sets the energy loop gain, factor 0.7 to 1.3. Also measured for each module at pre-charge. Falling capacitance is the sign of an ageing capacitor.
+Transformer resistance, two tanks in each of the 72 modules: gives the winding temperature; alarm when it is 60 K above the heat balance (ageing or poor cooling).
+Resonance of each tank: the switching frequency follows it within 5 %; alarm at 2.5 % drift (ageing resonant capacitor).
+All but the grid measurement need a changing load; at constant load they keep the last value. The gains move by at most 0.5 per second with reactor and capacitance.
+To see them: estimate_parameters with a case. Z_EST_DOUBLET (SCR 5, 2.5, 2), WEAK_GRID_SCR and GRID_SCR3 for the grid, PLANT_DRIFT for ageing. Signals: scr measured, scr_true simulated, probes count, k_pll, k_l, k_c gain factors, L and C part of design, al_r and al_f number of alarms, al_scr measured strength far from the declared one.
+The live data center is a simple model without these estimators: its grid has SCR 10, assumed. Never conclude from that, or from scr 10 in a stability sweep, that the SST's design has a fixed SCR.
 
 ## stability
 Question: do grid and SSTs, each stable alone, stay stable together? The SST regulates fast, so it looks like a constant power load with negative resistance at low frequency; with a high grid impedance this can swing.
@@ -218,13 +242,14 @@ Angles of impedances: 360 degrees more or less is the same direction, so the plo
 Gain margin: how many dB the loop may grow until a curve reaches $-1$; here it grows with the grid impedance, so a gain margin of $G$ dB means instability near $SCR/10^{G/20}$. Phase margin: angle left where an eigenvalue has size 1 (0 dB). When the loop stays below size 1 at every frequency there is no such place: the phase margin is unlimited, the best case, as usual on the 800 V bus. Say that, never "not available". Usual targets: at least 6 dB and 30 degrees. Closest distance to $-1$: above 0.5 is comfortable.
 Middlebrook's criterion: $|Z_{source}|\,|Y_{load}|<1/2$ at every frequency. It is enough for stability but not necessary. At the 35 kV connection of a converter it is usually not met at high frequency, where both sides are inductive and harmless; then the Nyquist curves decide. Not met is therefore not the same as unstable.
 800 V bus: $L=Z_{bus}/Z_{rack}$ with the output impedance of SST and battery and the input impedance of the rack supplies, at low frequency $-V^2/P$ (about -72 milliohm per SST at 95 % load). Here the classical Middlebrook criterion fits.
-Which frequency means what: 2 to 30 Hz energy loop, PLL and grid strength; 250 and 350 Hz in the phases (near 300 Hz in dq) the resonant controllers; 500 Hz to 2 kHz current loop, its delay and the active damping; above that only reactors.
-Checked against time simulation: with the gains of an unmeasured grid the sweep at SCR 10 expects instability below SCR 1.7 near 13 Hz; in the time simulation the swing dies out at SCR 1.8 and stays at SCR 1.5, at 15 to 18 Hz.
+Which frequency means what: 2 to 30 Hz energy loop, PLL and grid strength; 250 and 350 Hz in the phases (near 300 Hz in dq) the resonant controllers; 500 Hz to 2 kHz current loop, its delay and the active damping; above that only the reactors and the damping branch.
+Checked against time simulation: with the gains of an unmeasured grid the sweep at SCR 10 expects instability below SCR 1.7 near 13 Hz; in the time simulation the swing dies out at SCR 1.8 and stays at SCR 1.5, at 15 to 18 Hz (engine f2dd5cc; the sweeps with 1bcdafe expect 1.8 to 1.9).
 More margin: stronger grid or fewer SSTs on it, battery support that lowers the grid power, slower energy loop and PLL on a weak grid. After a change of gains sweep again and run the SST test cases too.
+Damping branch: 0.5 uF and 100 ohm in series per phase at the 35 kV connection of each SST, star point not earthed (since engine 1bcdafe). It keeps the current loop stable with any cable length, costs about 3 kW and gives 192 kvar at 50 Hz. The recorders at the connection see SST and branch together.
 Limits: small-signal, averaged 50 Hz model, all SSTs equal, grid without cable capacitance or other plants, whose resonances would show as extra peaks of $Z_g$.
 
 ## limits_of_model
-Live twin: a simple model fitted to the SST's C model. Assumed, not from a real site: layout, 130 kW per rack, 0.5 MW auxiliaries, the shape of the swings, grid strength 10, coolant flow and temperatures, 5 s restart, alarm limits, no tie between the 800 V buses, and all figures of battery converter, BMS and CDU.
+Live twin: a simple model fitted to the SST's C model. Assumed, not from a real site: layout, 130 kW per rack, 0.5 MW auxiliaries, the shape of the swings, the simulated grid's strength of 10 (the live model has no estimator, the SST's controller has one), coolant flow and temperatures, 5 s restart, alarm limits, no tie between the 800 V buses, and all figures of battery converter, BMS and CDU.
 Not in the live twin: differences between modules, transformer temperature, harmonics, reactive power, wear of the battery.
 SST design data that must be confirmed by a real design: cooling figures (0.025 K/W junction to case), feeder ratings and breaker settings, losses.
 Known weak points found in the SST study: at full load the bus collapses in a bus short circuit because 2 ms of shedding delay is too long for a 2.5 MW battery; on weak grids (SCR 3 to 5) opening at full load can lift links above 1750 V. The own bypass of the modules is therefore set to 1850 V; switches and capacitors must be rated for that.

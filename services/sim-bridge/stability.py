@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,6 +69,17 @@ def grid_dq(f: np.ndarray, f1: float, r: float, l: float) -> np.ndarray:  # noqa
     return z
 
 
+def passive_dq(f: np.ndarray, base: dict[str, Any]) -> np.ndarray:
+    """det(1 + Z Y) with only resistors, reactors and the damping branch in place of the SST. It is stable for certain, and at
+    both ends of the sweep it points where the SST's own does, so it shows how far a stable curve turns."""
+    det = np.ones(len(f), complex)
+    for s in (2j * np.pi * (f + float(base["f1"])), 2j * np.pi * (f - float(base["f1"]))):
+        c, r = float(base["c_damp"]), float(base["r_damp"])
+        y = s * c / (1 + s * r * c) + 1 / (float(base["z_base"]) + s * float(base["l_s"]))
+        det *= 1 + (float(base["r_g"]) + s * float(base["l_g"])) * y
+    return det
+
+
 def measure(runs: dict[str, Any]) -> dict[str, Any]:
     """Impedances from the four records. Everything that is there without an injection is subtracted."""
     base = runs["none"]
@@ -105,8 +117,9 @@ def _loci(loop: np.ndarray) -> np.ndarray:
     return found
 
 
-def margins(f: np.ndarray, loop: np.ndarray) -> dict[str, Any]:
-    """Margins of the loop, a matrix or a number per frequency, by its Nyquist curves around -1."""
+def margins(f: np.ndarray, loop: np.ndarray, stable_one: Callable[[np.ndarray], np.ndarray] | None = None) -> dict[str, Any]:
+    """Margins of the loop, a matrix or a number per frequency, by its Nyquist curves around -1. stable_one: det(1 + L) of
+    a loop known to be stable with the same ends, needed when L does not end on the real axis."""
     f, loop = _between(f, loop)
     curves = _loci(loop) if loop.ndim == 3 else loop[:, None]
     gain: list[tuple[float, float]] = []
@@ -122,8 +135,8 @@ def margins(f: np.ndarray, loop: np.ndarray) -> dict[str, Any]:
     away = np.abs(1 + curves)
     k = int(np.argmin(away.min(axis=1)))
     det = np.prod(1 + curves, axis=1)
-    turns = np.unwrap(np.angle(det))
-    # Both ends of the curve are real, so the winding from 0 Hz to the highest frequency is a whole number of half turns
+    turns = np.unwrap(np.angle(det)) - (np.unwrap(np.angle(stable_one(f))) if stable_one else 0.0)
+    # Both ends of the curve are real, or those of a stable one are taken off, so the winding from 0 Hz to the highest frequency is a whole number of half turns
     half_turns = round(float(turns[-1] - turns[0]) / math.pi)
     return {
         "stable": half_turns == 0, "encirclements": -half_turns,
@@ -169,7 +182,7 @@ def assess(runs: dict[str, Any], setting: dict[str, Any]) -> dict[str, Any]:
     sst = np.stack([1 / turned[:, 0, 0], 1 / turned[:, 1, 1]])
     ratio = np.linalg.norm(z, 2, axis=(1, 2)) * np.linalg.norm(y, 2, axis=(1, 2))
     bus_loop = m["z_bus"] * m["y_rack"]
-    poc, bus = margins(f, z @ y), margins(f, bus_loop)
+    poc, bus = margins(f, z @ y, lambda at: passive_dq(at, base)), margins(f, bus_loop)
     worst = int(ratio.argmax())
     report = {
         "verdict": _judge(poc) if "good" not in _judge(poc) else _judge(bus),

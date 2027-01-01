@@ -80,6 +80,7 @@ class PLGateDecode:
         self.Np = Np
         self.f_c = float(P.hw.pebb.f_c)
         self.f_r = float(P.hw.pebb.f_r)
+        self.f_lim = (P.hw.pebb.f_s_rel[0], P.bus.f_soft_max)
         self.llc_phase = np.zeros(Np, dtype=np.float64)  # cycles
         self.t_prev: Optional[float] = None
 
@@ -102,7 +103,7 @@ class PLGateDecode:
         s_a_raw = ((m_a_tot >= tri_a).astype(np.float64) - ((-m_a_tot) > tri_a).astype(np.float64)) * gate_mask
         s_b_raw = ((m_b_tot >= tri_b).astype(np.float64) - ((-m_b_tot) > tri_b).astype(np.float64)) * gate_mask
 
-        f_s_hz = np.clip(f_s_rel, 0.8, 2.0) * self.f_r
+        f_s_hz = np.clip(f_s_rel, *self.f_lim) * self.f_r
         # Integrate frequency: t * f_s jumps in phase whenever f_s changes
         if self.t_prev is None or t < self.t_prev:
             self.llc_phase = (t * f_s_hz) % 1.0
@@ -343,7 +344,7 @@ class PLDCXAvg:
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         pb = self.P.hw.pebb
         h = self.h
-        f_rel = np.clip(f_s_rel, 0.8, 1.3)[:, None] / self.f_r_scale       # gain follows the distance to resonance
+        f_rel = np.clip(f_s_rel, *pb.f_s_rel)[:, None] / self.f_r_scale       # gain follows the distance to resonance
         k_v = np.interp(f_rel, self.P.curves.llc_gain.bp1, self.P.curves.llc_gain.table) / pb.n_llc
         denom1 = pb.L_eq + h * self.R_now[:, 0]
         denom2 = pb.L_eq + h * self.R_now[:, 1]
@@ -373,7 +374,7 @@ class PLDCXAvg:
         pb = self.P.hw.pebb
         k = 4.0 / math.pi
         for j, (V_half, V_pole, mask) in enumerate(((V_PO, V_pos, llc1_mask), (V_ON, V_neg, llc2_mask))):
-            r = np.clip(f_s_rel, 0.8, 2.0) / self.f_r_scale[:, j]
+            r = np.clip(f_s_rel, pb.f_s_rel[0], self.P.bus.f_soft_max) / self.f_r_scale[:, j]
             X = pb.Z_r * (r - 1.0 / r)
             R = 8.0 / math.pi ** 2 * pb.n_llc ** 2 * self.R_now[:, j]
             v1 = V_half * np.sin(0.5 * math.pi * duty)
@@ -538,7 +539,7 @@ class PLPoleCap:
     """
     def __init__(self, P: AttrDict, Np: int):
         self.C_dc = float(P.hw.pebb.C_dc)
-        self.R_esr = float(getattr(P.hw.pebb, "R_esr_dc", 1e-3))
+        self.R_esr = float(P.hw.pebb.R_esr_dc)
         self.Np = Np
 
     def compute(self, I_pole1: np.ndarray, I_pole2: np.ndarray, active_mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray, float]:
@@ -582,7 +583,7 @@ class PLLoss:
     ) -> np.ndarray:
         pb = self.P.hw.pebb
         i_abs = np.abs(i_s_pebb)
-        temp_fac_afe = 1.0 + 0.003 * (T_j[:, 0] - 25.0)
+        temp_fac_afe = 1.0 + pb.alpha_afe * (T_j[:, 0] - pb.T_afe_ref)
         P_afe_loss = (
             2.0 * (pb.V_ce0_afe * i_abs + self.R_on_afe * temp_fac_afe * (i_s_pebb ** 2))
             + pb.k_sw_afe * pb.f_c * (V_PO + V_ON) * i_abs * 1e-6 * gate_mask
@@ -591,8 +592,8 @@ class PLLoss:
         self.P_core = 0.5 * pb.P_core_nom * np.column_stack([llc1_mask, llc2_mask]) * active_mask[:, None]
         P_llc1_loss = R_dcx[:, 0] * (I_pole1 ** 2) * active_mask + self.P_core[:, 0]
         P_llc2_loss = R_dcx[:, 1] * (I_pole2 ** 2) * active_mask + self.P_core[:, 1]
-        # Below 300 V the gate drivers are off
-        self.i_link = np.where(V_PO + V_ON > 300.0, (P_afe_loss + self.P_core.sum(axis=1)) / np.maximum(V_PO + V_ON, 300.0), 0.0)
+        # Without auxiliary supply the gate drivers are off
+        self.i_link = np.where(V_PO + V_ON > pb.V_aux_min, (P_afe_loss + self.P_core.sum(axis=1)) / np.maximum(V_PO + V_ON, pb.V_aux_min), 0.0)
         return np.column_stack([P_afe_loss, P_llc1_loss, P_llc2_loss])
 
     def link_current(self) -> np.ndarray:
@@ -648,7 +649,7 @@ class PLThermal:
         self.T_p += (h / pb.C_th[2]) * (q_cp - q_pa)
 
         # Capacitor & MFT hot-spot first-order thermal dynamics (`PMS 4.6.2`)
-        self.i_cap_sq += (h / 0.02) * (i_cap ** 2 - self.i_cap_sq)
+        self.i_cap_sq += (h / pb.tau_i_cap) * (i_cap ** 2 - self.i_cap_sq)
         self.T_cap += (h / pb.tau_cap) * (pb.R_esr_half * pb.R_th_cap * self.i_cap_sq - (self.T_cap - T_cool_in_degC))
         P_mft = pb.w_R_mft * (P_loss[:, 1:3] - P_core) + P_core
         self.T_mft += (h / pb.tau_mft) * (pb.R_th_mft * P_mft - (self.T_mft - self.T_p[:, 1:3]))
@@ -676,11 +677,11 @@ class PLBypass:
         self.P = P
         self.Np = Np
         self.h = float(P.sim.Ts_plant_avg)
-        self.t_thy = float(getattr(P.hw.pebb, "t_thy", 10e-6))
-        self.t_latch = float(getattr(P.hw.pebb, "t_byp_latch", 20e-3))
-        self.V_thy = 1.5
-        self.R_thy = 2e-3
-        self.R_contactor = 0.5e-3
+        self.t_thy = float(P.hw.pebb.t_thy)
+        self.t_latch = float(P.hw.pebb.t_byp_latch)
+        self.V_thy = float(P.hw.pebb.V_thy)
+        self.R_thy = float(P.hw.pebb.R_thy)
+        self.R_contactor = float(P.hw.pebb.R_contactor)
         self.reset()
 
     def reset(self) -> None:
@@ -751,8 +752,8 @@ class PLPebbHw:
         self.reset()
 
     def reset(self, V_dc_0: float = 1360.0) -> None:
-        self.aux_timer = np.full(self.Np, 0.05 if V_dc_0 > 300.0 else 0.0, dtype=np.float64)
-        self.aux_ready = np.full(self.Np, V_dc_0 > 300.0, dtype=bool)
+        self.aux_timer = np.full(self.Np, self.P.hw.pebb.t_aux if V_dc_0 > self.P.hw.pebb.V_aux_min else 0.0, dtype=np.float64)
+        self.aux_ready = np.full(self.Np, V_dc_0 > self.P.hw.pebb.V_aux_min, dtype=bool)
         self.desat_flags = np.zeros((self.Np, 12), dtype=bool)
         self.desat_any = np.zeros(self.Np, dtype=bool)
         self.unprotected_short = np.zeros(self.Np, dtype=bool)
@@ -766,12 +767,12 @@ class PLPebbHw:
         fi_pebb_type: int,
         coolant_flow_ok: bool,
     ) -> Dict[str, Any]:
-        above_300 = V_dc > 300.0
-        self.aux_timer = np.where(above_300, np.minimum(self.aux_timer + self.h, 0.06), 0.0)
-        self.aux_ready = self.aux_timer >= 0.05 - 0.5 * self.h
+        pb = self.P.hw.pebb
+        self.aux_timer = np.where(V_dc > pb.V_aux_min, np.minimum(self.aux_timer + self.h, pb.t_aux + 0.01), 0.0)
+        self.aux_ready = self.aux_timer >= pb.t_aux - 0.5 * self.h
 
         self.desat_flags[:] = False
-        i_desat_thr = float(getattr(self.P.ctl.prot, "I_desat_A", 2.0 * float(self.P.sys.I_rated_pk)))
+        i_desat_thr = float(self.P.ctl.prot.k_desat * self.P.sys.I_rated_pk)
         over_i = np.abs(i_s_pebb) > i_desat_thr
         if np.any(over_i):
             self.desat_flags[over_i, 0] = True
@@ -857,7 +858,7 @@ class PLPrecharge:
     """
     def __init__(self, P: AttrDict, use_delay: bool = False):
         self.R_pre = float(P.grid.R_pre)
-        self.t_contactor = float(getattr(P.grid, "t_contactor", 50e-3))
+        self.t_contactor = float(P.grid.t_contactor)
         self.h = float(P.sim.Ts_plant_avg)
         self.use_delay = use_delay
         self.reset()
@@ -980,8 +981,8 @@ class PLStringReactor:
         self.P = P
         self.h = float(P.sim.Ts_plant_avg)
         self.enable_common_mode = enable_common_mode
-        self.C_cm_total = 3.0 * float(P.grid.N_inst) * 200e-12  # 200 pF per PEBB to grounded frame
-        self.R_cm_damp = 25.0
+        self.C_cm_total = 3.0 * float(P.grid.N_inst) * float(P.hw.pebb.C_cm_pebb)
+        self.R_cm_damp = float(P.hw.pebb.R_cm_damp)
         self.reset()
 
     def reset(self, i_s_0: Optional[np.ndarray] = None) -> None:
@@ -1193,13 +1194,15 @@ class PLMVBreaker:
 class PLGridCable:
     r"""
     `pl_grid_cable.m` (`PMS 6.1 & 6.1.2` - `GRID_CABLE` & Input `LCL` Harmonic Filter):
-    Models both:
-      1. `GRID_CABLE`: Underground MV feeder shunt capacitance $C_f$ at the PCC node.
-      2. `LCL` Input Harmonic Filter (`lcl_mode=True`): Splits the string reactor into
+    Models:
+      1. `GRID_CABLE`: Underground MV feeder shunt capacitance $C_f$ at the PCC node (no loss of its own).
+      2. Damping branch at the PCC: `C_damp` and `R_damp` in series per phase, star point not earthed. In the 35 kV and
+         34.5 kV classes by default, with or without a cable (docs/DESIGN_BASIS.md). Not used together with the LCL filter.
+      3. `LCL` Input Harmonic Filter (`lcl_mode=True`): Splits the string reactor into
          converter-side $L_{s,1} = k_{lcl} L_s$ and grid-side $L_{s,2} = (1 - k_{lcl}) L_s$
          with shunt filter capacitor $C_f$ and passive damping resistor $R_{d,f} = \frac{1}{3\omega_{res} C_f}$.
     """
-    def __init__(self, P: AttrDict, lcl_mode: bool = False, k_lcl: float = 0.7):
+    def __init__(self, P: AttrDict, lcl_mode: bool = False, k_lcl: float = 0.7, cable: bool = True):
         self.P = P
         self.h = float(P.sim.Ts_plant_avg)
         self.C_f = float(P.grid.C_f)
@@ -1211,11 +1214,17 @@ class PLGridCable:
         self.w_res = 1.0 / math.sqrt(max(L_eq * self.C_f, 1e-12))
         self.f_res_Hz = self.w_res / (2.0 * math.pi)
         self.R_d_f = (1.0 / (3.0 * self.w_res * self.C_f)) if self.lcl_mode else 0.0
+        self.C_node = self.C_f if cable else 0.0
+        self.C_damp = 0.0 if self.lcl_mode else float(P.grid.C_damp)
+        self.R_damp = float(P.grid.R_damp)
+        self.is_node = self.C_node > 0.0 or self.C_damp > 0.0  # the PCC voltage is a state of its own
+        self._key, self._M = None, None
         self.reset()
 
     def reset(self, v_0: Optional[np.ndarray] = None, i_g_0: Optional[np.ndarray] = None) -> None:
         self.v_cf = np.zeros(3, dtype=np.float64) if v_0 is None else v_0.copy()
         self.v_cable = self.v_cf.copy()
+        self.v_damp = self.v_cf.copy()
         self.i_g_cable = np.zeros(3, dtype=np.float64) if i_g_0 is None else i_g_0.copy()
 
     def get_Split_Impedance(self, enabled: bool) -> Tuple[float, float, float, float]:
@@ -1236,24 +1245,56 @@ class PLGridCable:
         L_g_eff: float,
         R_g_eff: float,
     ) -> np.ndarray:
-        if enabled:
+        if enabled and self.lcl_mode:
             _, _, L_s2_add, R_s2_add = self.get_Split_Impedance(True)
             L_g_tot = max(L_g_eff + L_s2_add, 1e-5)
             R_g_tot = R_g_eff + R_s2_add
-            R_d = self.R_d_f if self.lcl_mode else 0.0
 
             di_g = (e_grid - R_g_tot * self.i_g_cable - self.v_cable) / L_g_tot
             self.i_g_cable = self.i_g_cable + self.h * di_g
             i_cf = self.i_g_cable + i_in_node
             self.v_cf = self.v_cf + (self.h / max(self.C_f, 1e-12)) * i_cf
-            self.v_cable = self.v_cf + R_d * i_cf
+            self.v_cable = self.v_cf + self.R_d_f * i_cf
             return self.v_cable.copy()
+        if enabled and self.is_node:
+            if self._key != (L_g_eff, R_g_eff):
+                self._key, self._M = (L_g_eff, R_g_eff), self._transition(max(L_g_eff, 1e-5), R_g_eff)
+            x = self._M @ np.stack([self.i_g_cable, self.v_cf, self.v_damp, e_grid, i_in_node])
+            self.i_g_cable, self.v_cf, self.v_damp = x[0], x[1], x[2]
+            if not self.C_node:  # without a cable the branch alone sets the voltage
+                self.v_cf = self.v_damp + self.R_damp * (self.i_g_cable + i_in_node)
+            self.v_cable = self.v_cf.copy()
+            return self.v_cable.copy()
+        v_pcc_conn = e_grid - R_g_eff * i_s - L_g_eff * di_dt
+        self.v_cf = v_pcc_conn.copy()
+        self.v_cable = v_pcc_conn.copy()
+        self.i_g_cable = -i_in_node
+        if self.C_damp:  # the branch stays on the grid side of an open breaker
+            i_d = (v_pcc_conn - self.v_damp) / (self.R_damp + self.h / self.C_damp)
+            self.v_damp = self.v_damp + self.h / self.C_damp * i_d
+            self.i_g_cable = self.i_g_cable + i_d
+        return v_pcc_conn
+
+    def _transition(self, L_g: float, R_g: float) -> np.ndarray:
+        """Exact solution over one plant step of grid inductance, cable and damping branch (source and string current held)."""
+        A = np.zeros((5, 5))  # i_g, v_cable, v_damp; inputs e_grid, i_in
+        A[0, 0], A[0, 3] = -R_g / L_g, 1.0 / L_g
+        if self.C_node:
+            A[0, 1] = -1.0 / L_g
+            A[1, 0] = A[1, 4] = 1.0 / self.C_node
+            if self.C_damp:
+                A[1, 1], A[1, 2] = -1.0 / (self.R_damp * self.C_node), 1.0 / (self.R_damp * self.C_node)
+                A[2, 1], A[2, 2] = 1.0 / (self.R_damp * self.C_damp), -1.0 / (self.R_damp * self.C_damp)
         else:
-            self.i_g_cable = -i_in_node
-            v_pcc_conn = e_grid - R_g_eff * i_s - L_g_eff * di_dt
-            self.v_cf = v_pcc_conn.copy()
-            self.v_cable = v_pcc_conn.copy()
-            return v_pcc_conn
+            A[0, 0] -= self.R_damp / L_g
+            A[0, 2], A[0, 4] = -1.0 / L_g, -self.R_damp / L_g
+            A[2, 0] = A[2, 4] = 1.0 / self.C_damp
+        n = max(0, int(math.ceil(math.log2(max(np.abs(A * self.h).sum(axis=1).max(), 1e-9)))) + 4)
+        X = A * self.h / 2.0 ** n
+        M = np.eye(5) + X @ (np.eye(5) + X / 2.0 @ (np.eye(5) + X / 3.0 @ (np.eye(5) + X / 4.0 @ (np.eye(5) + X / 5.0))))
+        for _ in range(n):
+            M = M @ M
+        return M
 
 
 PLInputLCLFilter = PLGridCable
@@ -1359,9 +1400,9 @@ class PLIslandGenset:
             e_gen = self.Efd_gen_pu * self.P.grid.V_phase_pk * np.sin(self.th_gen + self.phi_3)
             dv_pu = float(np.max(np.abs(e_gen - self.v_gen_pcc)) / self.P.grid.V_phase_pk)
             if not self.gen_brk_closed:
-                if dv_pu < 0.15:
+                if dv_pu < self.P.grid.dV_genset_sync:
                     self.gen_sync_timer += h
-                    if self.gen_sync_timer >= 0.02:
+                    if self.gen_sync_timer >= self.P.grid.t_genset_sync:
                         self.gen_brk_closed = True
                 else:
                     self.gen_sync_timer = 0.0
@@ -1409,7 +1450,7 @@ class PLIslandSST2:
         self.th_sst2 = float(theta_0)
         self.v_mag_pu = 1.0
         self.i_sst2 = np.zeros(3, dtype=np.float64)
-        self.P_filt_pu = 0.25
+        self.P_filt_pu = float(self.P.grid.P_sst2_ref)
         self.Q_filt_pu = 0.0
 
     def step(self, active: bool, i_in: np.ndarray, v_pcc_conn: np.ndarray, theta_grid: float, dP_isl: float) -> np.ndarray:
@@ -1422,7 +1463,7 @@ class PLIslandSST2:
             self.th_sst2 = theta_grid
             self.v_mag_pu = 1.0
             self.i_sst2 = np.zeros(3, dtype=np.float64)
-            self.P_filt_pu = 0.25
+            self.P_filt_pu = float(self.P.grid.P_sst2_ref)
             self.Q_filt_pu = 0.0
         else:
             e_sst2 = self.v_mag_pu * self.P.grid.V_phase_pk * np.sin(self.th_sst2 + self.phi_3)
@@ -1437,8 +1478,8 @@ class PLIslandSST2:
             self.v_sst2_pcc = self.v_sst2_pcc + (h / C_node) * (i_in + self.i_sst2 - i_load)
 
             P_pu = float(np.sum(self.v_sst2_pcc * self.i_sst2)) / float(self.P.sys.P_rated)
-            self.P_filt_pu += (h / 0.005) * (P_pu - self.P_filt_pu)
-            self.w_sst2_pu = 1.0 + gfm.m_p * (0.25 - self.P_filt_pu)
+            self.P_filt_pu += (h / self.P.grid.tau_sst2) * (P_pu - self.P_filt_pu)
+            self.w_sst2_pu = 1.0 + gfm.m_p * (self.P.grid.P_sst2_ref - self.P_filt_pu)
             self.th_sst2 = (self.th_sst2 + h * self.P.grid.w_nom * self.w_sst2_pu) % (2.0 * math.pi)
 
             Vt_pk = float(np.sqrt(2.0 / 3.0 * np.sum(self.v_sst2_pcc ** 2)))
@@ -1490,7 +1531,7 @@ class PLGrid:
         self.source = PLGridSource(P)
         self.fault_gen = PLFaultGen(P)
         self.breaker = PLMVBreaker(P, zero_cross_open=zero_cross_breaker)
-        self.cable = PLGridCable(P, lcl_mode=self.lcl_filter_present)
+        self.cable = PLGridCable(P, lcl_mode=self.lcl_filter_present, cable=self.cable_present)
         self.lcl_filter = self.cable
         self.isl_rlc = PLIslandRLC(P)
         self.isl_dead = PLIslandDead(P)
@@ -1503,7 +1544,7 @@ class PLGrid:
         self.breaker.reset(brk_closed_0)
         i0 = np.zeros(3, dtype=np.float64) if i_s_0 is None else i_s_0
         v0 = self.source.e_grid.copy() if brk_closed_0 else np.zeros(3, dtype=np.float64)
-        self.cable.reset(v_0=self.source.e_grid, i_g_0=-i0)
+        self.cable.reset(v_0=self.source.e_grid, i_g_0=i0)
         self.isl_rlc.reset(v_0=v0)
         self.isl_dead.reset()
         self.isl_genset.reset(v_0=v0, theta_0=theta_grid_0)
@@ -1534,14 +1575,14 @@ class PLDAB3LevelSw:
     def __init__(self, P: AttrDict):
         self.P = P
         bus = P.bus
-        self.n_modules = int(getattr(bus, "N_dab_pole", 10))
-        self.f_s = float(getattr(bus, "f_s_dab", 50e3))
-        self.n_dab = float(getattr(bus, "n_dab", 1.875))
-        self.l_sigma = float(getattr(bus, "L_sigma_dab", 7.5e-6))
-        self.r_sigma = float(getattr(bus, "R_sigma_dab", 12e-3))
-        self.l_m = float(getattr(bus, "L_m_dab", 450e-6))
-        self.t_dead = float(getattr(bus, "t_dead_dab", 250e-9))
-        self.c_oss = float(getattr(bus, "C_oss_dab", 1.8e-9))
+        self.n_modules = int(bus.N_dab_pole)
+        self.f_s = float(bus.f_s_dab)
+        self.n_dab = float(bus.n_dab)
+        self.l_sigma = float(bus.L_sigma_dab)
+        self.r_sigma = float(bus.R_sigma_dab)
+        self.l_m = float(bus.L_m_dab)
+        self.t_dead = float(bus.t_dead_dab)
+        self.c_oss = float(bus.C_oss_dab)
 
         # Precompute 180-point switching-period phase grid with fractional edge anti-aliasing
         self.n_grid = 180
@@ -1686,21 +1727,19 @@ class PLBess:
         self.bess_mode = bess_mode.upper()
         self.variant = variant.upper()
         self.h = float(P.sim.Ts_plant_avg)
-        self.L_bess = 200e-6
-        self.R_bess_ind = 5e-3
-        self.R_bat_int = 15e-3
-
         bus = P.bus
-        self.n_dab = float(getattr(bus, "n_dab", 1.875))
-        self.f_s_dab = float(getattr(bus, "f_s_dab", 50e3))
-        self.l_sigma_dab = float(getattr(bus, "L_sigma_dab", 7.5e-6))
-        self.r_sigma_dab = float(getattr(bus, "R_sigma_dab", 12e-3))
-        self.l_m_dab = float(getattr(bus, "L_m_dab", 450e-6))
-        self.n_modules = int(getattr(bus, "N_dab_pole", 10))
-        self.c_bat_half = float(getattr(bus, "C_bat_half", 6.0e-3))
-        self.r_bat_0 = float(getattr(bus, "R_bat_0", 6.5e-3))
-        self.r_bat_1 = float(getattr(bus, "R_bat_1", 4.5e-3))
-        self.c_bat_1 = float(getattr(bus, "C_bat_1", 400.0))
+        self.L_bess = float(bus.L_bess)
+        self.R_bess_ind = float(bus.R_bess_ind)
+        self.n_dab = float(bus.n_dab)
+        self.f_s_dab = float(bus.f_s_dab)
+        self.l_sigma_dab = float(bus.L_sigma_dab)
+        self.r_sigma_dab = float(bus.R_sigma_dab)
+        self.l_m_dab = float(bus.L_m_dab)
+        self.n_modules = int(bus.N_dab_pole)
+        self.c_bat_half = float(bus.C_bat_half)
+        self.r_bat_0 = float(bus.R_bat_0)
+        self.r_bat_1 = float(bus.R_bat_1)
+        self.c_bat_1 = float(bus.C_bat_1)
 
         self.dab_pinn = DAB3LevelSurrogatePINN(
             n_dab=self.n_dab,
@@ -1709,8 +1748,8 @@ class PLBess:
             r_sigma=self.r_sigma_dab,
             l_m=self.l_m_dab,
             n_modules=self.n_modules,
-            t_dead=float(getattr(bus, "t_dead_dab", 250e-9)),
-            c_oss=float(getattr(bus, "C_oss_dab", 1.8e-9)),
+            t_dead=float(bus.t_dead_dab),
+            c_oss=float(bus.C_oss_dab),
         )
         self.dab_sw = PLDAB3LevelSw(P)
         self.reset()
@@ -1755,7 +1794,7 @@ class PLBess:
         self.zvs_ok = True
         self.zvs_margin = 0.65
         self.mod_mode = "TPS"
-        self.M_conv_p = (self.n_dab * 400.0) / v_ocv0
+        self.M_conv_p = (self.n_dab * bus.V_pole_nom) / v_ocv0
 
     def step(
         self,
@@ -1792,13 +1831,13 @@ class PLBess:
         if self.bess_mode == "BESS_LOOP":
             I_ref_p = float(np.clip(I_cmd_p, -I_lim_p, I_lim_p))
             I_ref_n = float(np.clip(I_cmd_n, -I_lim_n, I_lim_n))
-            w_bw = 2.0 * math.pi * 2000.0
+            w_bw = 2.0 * math.pi * bus.f_bw_bess
             Kp = w_bw * self.L_bess
             Ki = w_bw * self.R_bess_ind
             err_p = I_ref_p - self.I_bess_lag_p
             err_n = I_ref_n - self.I_bess_lag_n
-            self.int_i_p = float(np.clip(self.int_i_p + h * Ki * err_p, -200.0, 200.0))
-            self.int_i_n = float(np.clip(self.int_i_n + h * Ki * err_n, -200.0, 200.0))
+            self.int_i_p = float(np.clip(self.int_i_p + h * Ki * err_p, -bus.V_int_bess, bus.V_int_bess))
+            self.int_i_n = float(np.clip(self.int_i_n + h * Ki * err_n, -bus.V_int_bess, bus.V_int_bess))
             v_conv_p = V_pos + Kp * err_p + self.int_i_p
             v_conv_n = V_neg + Kp * err_n + self.int_i_n
             self.I_bess_lag_p += (h / self.L_bess) * (v_conv_p - V_pos - self.R_bess_ind * self.I_bess_lag_p)
@@ -1852,17 +1891,17 @@ class PLBess:
 
         self.V_ocv_p = float(compute_lfp_ocv(self.SoC_p))
         self.V_ocv_n = float(compute_lfp_ocv(self.SoC_n))
-        self.V_bat_p = float(np.clip(self.V_ocv_p - self.r_bat_0 * self.I_bat_p - self.V_rc_p, 520.0, 880.0))
-        self.V_bat_n = float(np.clip(self.V_ocv_n - self.r_bat_0 * self.I_bat_n - self.V_rc_n, 520.0, 880.0))
+        self.V_bat_p = float(np.clip(self.V_ocv_p - self.r_bat_0 * self.I_bat_p - self.V_rc_p, *bus.V_bat_lim))
+        self.V_bat_n = float(np.clip(self.V_ocv_n - self.r_bat_0 * self.I_bat_n - self.V_rc_n, *bus.V_bat_lim))
 
         # 3-Level NPC split capacitor neutral-point dynamics with active zero-sequence balancing
         # The midpoint carries current only during the half-voltage steps of the bridge (share 1 - D1). Equal steps cancel;
-        # a timing mismatch of 1 % (assumed) leaves a net current, which the modulator corrects by shifting up to 5 %
-        # of the step time. Bleeders (10 kohm, assumed) act when there are no half-voltage steps.
+        # a timing mismatch leaves a net current, which the modulator corrects by shifting part
+        # of the step time. Bleeders act when there are no half-voltage steps.
         for s, d1_x, i_l, sgn in (("p", d1_p, res_p["i_lsigma_rms"], 1.0), ("n", d1_n, res_n["i_lsigma_rms"], -1.0)):
             dv = getattr(self, "dV_np_bat_" + s)
             i_step = self.n_modules * float(i_l) * 0.5 * (1.0 - d1_x)
-            i_np = i_step * (0.01 * sgn - 0.05 * min(max(dv / 4.0, -1.0), 1.0)) - dv / 10.0e3
+            i_np = i_step * (bus.k_np_mismatch * sgn - bus.k_np_bat * min(max(dv / bus.dV_np_bat, -1.0), 1.0)) - dv / bus.R_bleed_bat
             setattr(self, "dV_np_bat_" + s, dv + h / self.c_bat_half * i_np)
         self.V_bat_po_p = 0.5 * (self.V_bat_p + self.dV_np_bat_p)
         self.V_bat_on_p = 0.5 * (self.V_bat_p - self.dV_np_bat_p)
@@ -1974,6 +2013,7 @@ class PLLoadRes:
     """
     def __init__(self, P: AttrDict):
         self.h = float(P.sim.Ts_plant_avg)
+        self.t_shed, self.k_keep = float(P.bus.t_ems_shed), float(P.bus.k_ems_keep)
         self.reset()
 
     def reset(self) -> None:
@@ -1983,13 +2023,13 @@ class PLLoadRes:
     def step(self, V_pos: float, V_neg: float, G_load_S: float, shed_request: bool = False) -> Tuple[float, float]:
         if shed_request and not self.shed_open:
             self.shed_timer += self.h
-            if self.shed_timer >= 0.002 - 0.5 * self.h:
+            if self.shed_timer >= self.t_shed - 0.5 * self.h:
                 self.shed_open = True
         elif not shed_request:
             self.shed_open = False
             self.shed_timer = 0.0
 
-        g_eff = (0.3 * G_load_S) if self.shed_open else G_load_S
+        g_eff = (self.k_keep * G_load_S) if self.shed_open else G_load_S
         G_load_pos = 2.0 * g_eff
         G_load_neg = 2.0 * g_eff
         return V_pos * G_load_pos, V_neg * G_load_neg
@@ -2003,8 +2043,8 @@ class PLGroundingHRG:
     """
     def __init__(self, P: AttrDict):
         self.h = float(P.sim.Ts_plant_avg)
-        self.R_g_M = 400.0
-        self.R_iso_nom = 1.0e6
+        self.R_g_M = float(P.bus.R_gnd_hrg)
+        self.R_iso_nom = float(P.bus.R_iso_nom)
         self.reset()
 
     def reset(self) -> None:
@@ -2056,11 +2096,11 @@ class PLDCFaultBreaker:
         self.P = P
         self.h = float(P.sim.Ts_plant_avg)
         self.I_rated_bus = float(P.sys.P_rated / P.bus.V_bus_nom)
-        self.I_trip = 1.5 * self.I_rated_bus
-        self.t_det = 20e-6
-        self.t_mov = 60e-6
-        self.L_fault_dc = 5e-6
-        self.V_mov_pole = 650.0
+        self.I_trip = P.bus.k_dcb_trip * self.I_rated_bus
+        self.t_det = float(P.bus.t_dcb_off)
+        self.t_mov = float(P.bus.t_dcb_mov)
+        self.L_fault_dc = float(P.bus.L_dcb)
+        self.V_mov_pole = 0.5 * float(P.bus.V_dcb_mov)
         self.reset()
 
     def reset(self) -> None:
@@ -2200,8 +2240,8 @@ class PLBusPole:
         self.P = P
         self.bus_mode = bus_mode.upper()
         self.h = float(P.sim.Ts_plant_avg)
-        self.L_bar = 2e-6
-        self.R_bar = 0.5e-3
+        self.L_bar = float(P.bus.L_bar)
+        self.R_bar = float(P.bus.R_bar)
         self.reset()
 
     def reset(self, V_pole_0: Optional[float] = None) -> None:
@@ -2322,7 +2362,7 @@ class PLSensor:
         self.Np = Np
         self.mode = mode.upper()
         self.h = float(P.sim.Ts_plant_avg)
-        seed = int(getattr(P.sim, "seed_spread", 42))
+        seed = int(P.sim.seed_spread)
         self.rng = np.random.default_rng(seed + 101)
         sn = P.hw.sens
         self.g_v_mv = sn.e_gain_v_mv * (2.0 * self.rng.random(3) - 1.0)
@@ -2459,7 +2499,7 @@ class PLFiber:
         self.p_loss = float(P.hw.comm.p_frame_loss)
         self.N_loss_trip = int(P.hw.comm.n_loss_trip)
         self.dt_sync = P.spread.dt_sync[:, 0].copy()
-        seed = int(getattr(P.sim, "seed_spread", 42))
+        seed = int(P.sim.seed_spread)
         self.rng = np.random.default_rng(seed + 202)
         self.reset()
 

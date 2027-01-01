@@ -15,7 +15,7 @@ from pathlib import Path
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-ENGINE = "f2dd5cc"  # the commit `engine/` was copied from
+ENGINE = "1bcdafe"  # the commit `engine/` was copied from
 RECORD_STEPS = 50  # one record every 0.5 ms, as on the dashboard
 MODULES_EVERY = 4  # the values of all 72 modules every 2 ms
 
@@ -140,7 +140,11 @@ def run(case: str, seconds: float | None = None, gains: dict[str, float] | None 
         if n % MODULES_EVERY == 0:
             line["modules"] = {k: bench.modules[k] for k in ("link", "bypass")}
         print(json.dumps(line, separators=(",", ":")), flush=n % 20 == 0)
-    print(json.dumps({"check": bench.check}), flush=True)
+    pebb = bench.P.hw.pebb
+    # What the controller's estimators of ageing read at the end, for all 72 modules (mOhm, kHz)
+    estimates = {k: bench.modules[k] for k in ("r", "f", "al_r", "al_f", "r_valid")}
+    estimates["design"] = {"r": pebb.R_out * 1e3, "f": pebb.f_r / 1e3}
+    print(json.dumps({"check": bench.check, "transformers": estimates}), flush=True)
 
 
 if __name__ == "__main__":

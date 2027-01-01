@@ -104,9 +104,8 @@ class RideThroughBlock:
         self.h = float(P.ctl.rates.Ts_slow)
         rt = P.ctl.rt
         t_cb = float(P.grid.t_cb)
-        # Measurement latency subtracted from trip delays (`ct_sys_slow.m`: t_lat_v = 0.02, t_lat_f = 0.014)
-        t_lat_v = 0.020
-        t_lat_f = 0.014
+        # Measuring time is part of the clearing time, like the breaker opening
+        t_lat_v, t_lat_f = float(P.prot.t_meas_trip_V), float(P.prot.t_meas_trip_f)
 
         self.tmr_uv1 = OnDelayTimer(max(rt.t_UV1 - t_cb - t_lat_v, self.h), self.h)
         self.tmr_uv2 = OnDelayTimer(max(rt.t_UV2 - t_cb - t_lat_v, self.h), self.h)
@@ -448,7 +447,7 @@ class DcRestartBlock:
             self.state, self.tries, self.t, self.t_match = self.WAIT, 0, 0.0, 0.0
         if self.state == self.IDLE:
             self.t_ok += h
-            if self.t_ok > 1.0:
+            if self.t_ok > b.t_dcr_ok:
                 self.tries = 0
             if is_open:
                 self.state, self.t, self.t_match = self.WAIT, 0.0, 0.0
@@ -456,9 +455,9 @@ class DcRestartBlock:
                 self.state, self.t, self.t_match = self.SOFT, 0.0, 0.0
         elif self.state == self.WAIT:
             if b.dc_soft_en and not two_way:
-                match = 0.9 * self.pb.V_link_nom < V_link < b.V_dcr_link      # high links are drained by charging the bus
+                match = b.V_dcr_link_min * self.pb.V_link_nom < V_link < b.V_dcr_link      # high links are drained by charging the bus
             else:
-                match = dV < b.dV_dcr and (dV > -b.dV_dcr or not two_way or (recharge and V_bus > 0.9 * b.V_bus_nom))
+                match = dV < b.dV_dcr and (dV > -b.dV_dcr or not two_way or (recharge and V_bus > b.V_dcr_link_min * b.V_bus_nom))
             self.t_match = self.t_match + h if match and V_bus < b.V_bus_ov_release else 0.0
             if self.t >= (b.t_dcr_retry if self.tries else b.t_dcr_wait) and self.t_match >= b.t_dcr_settle:
                 self.state, self.t = self.CLOSE, 0.0
@@ -466,7 +465,7 @@ class DcRestartBlock:
             elif self.t >= b.t_dcr_max:
                 self.state = self.LOCKOUT
         elif self.state == self.CLOSE:
-            if self.t >= 2e-3:
+            if self.t >= b.t_dcr_close:
                 if is_open:
                     self._try_again()
                 else:
@@ -478,7 +477,7 @@ class DcRestartBlock:
             self.t_match = self.t_match + h if near else 0.0
             if is_open:
                 self._try_again()
-            elif not running or self.t_match >= 1e-3:
+            elif not running or self.t_match >= b.t_soft_match:
                 self.state, self.t_ok = self.IDLE, 0.0
             elif self.t >= b.t_soft_max:
                 self.state = self.LOCKOUT
@@ -502,13 +501,13 @@ class DcRestartBlock:
         b, pb, h = self.b, self.pb, self.h
         V_mean = float(np.sum(V_dc * active) / max(float(np.sum(active)), 1.0))
         # Less when the links sag: the grid side may be limited
-        goal = self.i_top * min(max((V_mean / pb.V_link_nom - 0.80) / 0.08, 0.0), 1.0)
+        goal = self.i_top * min(max((V_mean / pb.V_link_nom - b.V_soft_link) / b.dV_soft_link, 0.0), 1.0)
         self.i_ref = min(self.i_ref + self.i_top * h / b.t_soft_ramp, goal)
-        self.i_f += h / 0.2e-3 * (I_dc - self.i_f)
+        self.i_f += h / b.tau_soft * (I_dc - self.i_f)
         # High links give more, low ones less: all are close together when normal operation starts
-        i_mod = self.i_ref * (1.0 + np.clip(b.k_soft_bal * (V_dc / max(V_mean, 1.0) - 1.0), -0.8, 0.8))
-        free = V_dc - self.n * V_bus > 0.03 * V_dc       # nearly up: the current ends by itself, do not wind up against it
-        self.corr = np.where(free, np.clip(self.corr + h * b.k_soft * (i_mod - self.i_f) / self.i_top, 0.5, 1.5), self.corr)
+        i_mod = self.i_ref * (1.0 + np.clip(b.k_soft_bal * (V_dc / max(V_mean, 1.0) - 1.0), -b.k_soft_bal_max, b.k_soft_bal_max))
+        free = V_dc - self.n * V_bus > b.dV_soft_free * V_dc       # nearly up: the current ends by itself, do not wind up against it
+        self.corr = np.where(free, np.clip(self.corr + h * b.k_soft * (i_mod - self.i_f) / self.i_top, *b.k_soft_corr), self.corr)
         self.i_sum = float(np.sum(self.i_f * active))
         self.q += self.i_sum * h
         i_pk = np.maximum(i_mod * self.corr, 0.1) * 0.5 * math.pi / self.n
@@ -518,7 +517,7 @@ class DcRestartBlock:
         x = 0.5 * np.sqrt(np.maximum(v1 ** 2 - v2 ** 2, 0.0)) / (i_pk * pb.Z_r)
         duty = np.where(need < 1.0, 2.0 / math.pi * np.arcsin(np.minimum(need, 1.0)), 1.0)
         f_rel = np.where(need < 1.0, b.f_soft_max, np.minimum(x + np.sqrt(x ** 2 + 1.0), b.f_soft_max))
-        return np.clip(f_rel * f_res, 0.8, b.f_soft_max), duty
+        return np.clip(f_rel * f_res, pb.f_s_rel[0], b.f_soft_max), duty
 
 
 class LinkChargeBlock:
@@ -553,7 +552,7 @@ class LinkChargeBlock:
             self._clear()
         elif self.active:
             self.t_match = self.t_match + self.h if dV < self.b.dV_soft else 0.0
-            self.active = on and self.t_match < 1e-3
+            self.active = on and self.t_match < self.b.t_soft_match
         return self.active
 
     def modulate(self, V_dc: np.ndarray, V_bus: float, I_dc: np.ndarray, active: np.ndarray, f_res: Any, P_spare: float) -> Tuple[np.ndarray, np.ndarray]:
@@ -566,11 +565,11 @@ class LinkChargeBlock:
         v0, v1 = b.V_link_chg
         goal = min(max(P_spare, 0.0), p_max) * min(max((V_bus - v0) / (v1 - v0), 0.0), 1.0)
         self.p_ref = min(self.p_ref + p_max * h / b.t_soft_ramp, goal)
-        i_link = min(self.p_ref / N / V_mean, self.i_top) * (1.0 + np.clip(b.k_soft_bal * (1.0 - V / V_mean), -0.8, 0.8))
+        i_link = min(self.p_ref / N / V_mean, self.i_top) * (1.0 + np.clip(b.k_soft_bal * (1.0 - V / V_mean), -b.k_soft_bal_max, b.k_soft_bal_max))
         i_bus = i_link * V / max(V_bus, 100.0)
-        self.i_f += h / 0.2e-3 * (I_dc - self.i_f)
-        free = self.n * V_bus - V > 0.03 * self.n * V_bus     # nearly up: the current ends by itself
-        self.corr = np.where(free, np.clip(self.corr + h * b.k_soft * np.clip(1.0 - self.i_f / np.maximum(i_bus, 0.1), -1.0, 1.0), 0.2, 1.5), self.corr)
+        self.i_f += h / b.tau_soft * (I_dc - self.i_f)
+        free = self.n * V_bus - V > b.dV_soft_free * self.n * V_bus     # nearly up: the current ends by itself
+        self.corr = np.where(free, np.clip(self.corr + h * b.k_soft * np.clip(1.0 - self.i_f / np.maximum(i_bus, 0.1), -1.0, 1.0), *b.k_chg_corr), self.corr)
         i_pk = np.maximum(i_link * self.corr, 0.02) * 0.5 * math.pi
         v_in, v_out = 2.0 / math.pi * self.n * max(V_bus, 1.0), 2.0 / math.pi * V
         x_max = pb.Z_r * (b.f_soft_max - 1.0 / b.f_soft_max)
@@ -584,7 +583,7 @@ class LinkChargeBlock:
         pulses = i < 0.5 * math.pi * (vi - vo) * vo / vi / x_max
         duty = np.where(pulses, np.sqrt(2.0 * np.maximum(i, 0.0) * vo * x_max / (math.pi * (vi - vo) * vi)), duty)
         f_rel = np.where(pulses, b.f_soft_max, f_rel)
-        return np.clip(f_rel * f_res, 0.8, b.f_soft_max), duty
+        return np.clip(f_rel * f_res, pb.f_s_rel[0], b.f_soft_max), duty
 
 
 class HeadroomSequencerBlock:
@@ -629,28 +628,28 @@ class HeadroomSequencerBlock:
         if m2_rt:
             self.k_q = 1.0
         elif s1:
-            self.k_q = max(0.0, self.k_q - 20.0 * self.h)
+            self.k_q = max(0.0, self.k_q - c26.rate_kq[0] * self.h)
         elif rec_ok:
-            self.k_q = min(1.0, self.k_q + 5.0 * self.h)
+            self.k_q = min(1.0, self.k_q + c26.rate_kq[1] * self.h)
 
         # Step 2: dV_raise
         if s2:
-            self.dV_raise = min(c26.dV_bus_raise_max, self.dV_raise + 200.0 * self.h)
+            self.dV_raise = min(c26.dV_bus_raise_max, self.dV_raise + c26.rate_dV[0] * self.h)
         elif rec_ok and self.k_q >= 1.0 - 1e-4:
-            self.dV_raise = max(0.0, self.dV_raise - 50.0 * self.h)
+            self.dV_raise = max(0.0, self.dV_raise - c26.rate_dV[1] * self.h)
 
         # Step 3: k_3 per phase
         for p in range(3):
             if s3 and sat_p[p]:
-                self.k_3[p] = max(0.25, self.k_3[p] - 10.0 * self.h)
+                self.k_3[p] = max(c26.k3_min, self.k_3[p] - c26.rate_k3[0] * self.h)
             elif rec_ok:
-                self.k_3[p] = min(1.0, self.k_3[p] + 2.5 * self.h)
+                self.k_3[p] = min(1.0, self.k_3[p] + c26.rate_k3[1] * self.h)
 
         # Step 4: shed_p
         if s4:
-            self.shed_p = min(0.5, self.shed_p + 5.0 * self.h)
+            self.shed_p = min(c26.shed_max, self.shed_p + c26.rate_shed[0] * self.h)
         elif rec_ok:
-            self.shed_p = max(0.0, self.shed_p - 1.0 * self.h)
+            self.shed_p = max(0.0, self.shed_p - c26.rate_shed[1] * self.h)
 
         if s4 or self.shed_p > 1e-4:
             self.step_num = 4
@@ -768,13 +767,13 @@ class WeakGridBlock:
         self.t += self.h
         self.t_on = self.t_on + self.h if self.on else 0.0
         self.t_sag = w.t_sag if self.sag else max(self.t_sag - self.h, 0.0)
-        self.p_lp += self.h / 0.1 * (p_in - self.p_lp)
+        self.p_lp += self.h / w.tau_p * (p_in - self.p_lp)
         if not active or self.t_sag > 0.0:
             keep = self.on, self.t, self.iq, self.sag, self.t_sag, self.t_on, self.p_lp
             self.reset()
             self.on, self.t, self.iq, self.sag, self.t_sag, self.t_on, self.p_lp = keep
             return self.on
-        self.f_lp = f if self.f_lp is None else self.f_lp + self.h / 0.1 * (f - self.f_lp)
+        self.f_lp = f if self.f_lp is None else self.f_lp + self.h / w.tau_f * (f - self.f_lp)
         if abs(self.f_lp - self.f_nom) > w.df_isl:
             # Holding the voltage would keep an island alive that the frequency shift is there to find
             self.on, self.t_f, self.t_m = False, [], []
@@ -905,19 +904,19 @@ class GridFormingVSMBlock:
         else:
             df_pu = (f_util_hz - self.P.grid.f_nom) / self.P.grid.f_nom
             # Integral term: droop alone leaves a load-dependent angle error above the 10 deg window
-            self.dw_sync_int = float(np.clip(self.dw_sync_int + h * 4.0 * math.sin(dtheta_sync_rad), -0.5, 0.5))
-            dw_sync = 2.0 * df_pu + 1.0 * math.sin(dtheta_sync_rad) + self.dw_sync_int
-            dE_sync = 0.5 * (v_util_pu - Vp_pcc_pu)
+            self.dw_sync_int = float(np.clip(self.dw_sync_int + h * gfm.k_sync_i * math.sin(dtheta_sync_rad), -gfm.dw_sync_max, gfm.dw_sync_max))
+            dw_sync = gfm.k_sync_f * df_pu + gfm.k_sync_th * math.sin(dtheta_sync_rad) + self.dw_sync_int
+            dE_sync = gfm.k_sync_v * (v_util_pu - Vp_pcc_pu)
 
-        self.w_pu = float(np.clip(self.w_pu + h * (dw_dt + dw_sync), 0.95, 1.05))
+        self.w_pu = float(np.clip(self.w_pu + h * (dw_dt + dw_sync), *gfm.w_lim))
 
         # Reactive Power-Voltage Droop + integral trim (`E* = 1.0 - n_q (Q - Q*) + dE_trim`)
         e_v = 1.0 - Vp_pcc_pu + dE_sync
         # Resync must bring the terminal voltage inside the 3 % window, so it gets a faster and wider trim
-        k_e, dE_max = (10.0, 0.15) if mode == MODE_M5_RESYNC else (0.5, 0.05)
+        k_e, dE_max = (gfm.k_E_sync, gfm.dE_max_sync) if mode == MODE_M5_RESYNC else (gfm.k_E, gfm.dE_max)
         self.dE_trim_pu = float(np.clip(self.dE_trim_pu + h * k_e * e_v, -dE_max, dE_max))
         E_cmd = 1.0 - gfm.n_q * (Q_isl_pu - Q_ref_isl_pu) + self.dE_trim_pu
-        self.E_pu = float(np.clip(E_cmd, 0.85, 1.20 if mode == MODE_M5_RESYNC else 1.12))
+        self.E_pu = float(np.clip(E_cmd, gfm.E_lim[0], gfm.E_max_sync if mode == MODE_M5_RESYNC else gfm.E_lim[1]))
 
     def step_fast(
         self,
@@ -953,9 +952,9 @@ class GridFormingVSMBlock:
             self.overcurrent_mode = True
             self.oc_clear_timer = 0.0
         elif self.overcurrent_mode:
-            if I_mag < 0.90 * I_max_A:
+            if I_mag < gfm.k_oc_clear * I_max_A:
                 self.oc_clear_timer += h
-                if self.oc_clear_timer >= 0.020:  # 1 fundamental cycle below 0.90 I_lim
+                if self.oc_clear_timer >= gfm.t_oc_clear:
                     self.overcurrent_mode = False
             else:
                 self.oc_clear_timer = 0.0
@@ -967,8 +966,8 @@ class GridFormingVSMBlock:
 
         # Fast 20 kHz transformer inrush limiter during M7_BlackStart (`CTL-25`, CMS 5.8)
         I_inrush_A = gfm.I_inrush_limit * self.P.sys.I_rated_pk
-        if mode == MODE_M7_BLACK_START and I_mag > 0.85 * I_inrush_A:
-            R_virt += 0.80 * Z_base
+        if mode == MODE_M7_BLACK_START and I_mag > gfm.k_inrush * I_inrush_A:
+            R_virt += gfm.R_v_inrush * Z_base
 
         # (R + jX) i, current filtered in the rotating frame. Unfiltered, the sensor and link delay turned the virtual
         # impedance into a source of negative damping: at 35 kV it oscillated at 1.1 kHz near rated current
@@ -1005,7 +1004,7 @@ class SystemProtectionBlock:
         self.N_rocof = max(1, round(prt.t_rocof_window / self.h))
         self.f_hist = np.full(self.N_rocof, self.f_nom, dtype=np.float64)
         self.f_ptr = 0
-        self.tmr_rocof = OnDelayTimer(0.050, self.h)
+        self.tmr_rocof = OnDelayTimer(prt.t_rocof_trip, self.h)
 
         # 47 Negative-sequence overvoltage timer (V- > 0.10 pu for 2.0 s)
         self.tmr_vneg = OnDelayTimer(prt.t_Vneg_trip, self.h)
@@ -1014,10 +1013,10 @@ class SystemProtectionBlock:
         self.tmr_sync = OnDelayTimer(P.ctl.gfm.t_sync_hold, self.h)
 
         # Island divergence detector (|v_util - v_pcc| > 0.10 pu for 20 ms)
-        self.tmr_div = OnDelayTimer(0.020, self.h)
+        self.tmr_div = OnDelayTimer(prt.t_div, self.h)
 
         # PRT-12 SFS Anti-Islanding frequency-drift timer (|f - f_nom| > 0.5 Hz for 0.25 s)
-        self.tmr_sfs = OnDelayTimer(0.250, self.h)
+        self.tmr_sfs = OnDelayTimer(prt.t_sfs_trip, self.h)
         self.f_err_prev = 0.0
         self.df_f = 0.0
         self.dV_f = 0.0
@@ -1044,7 +1043,7 @@ class SystemProtectionBlock:
         self.f_ptr = (self.f_ptr + 1) % self.N_rocof
         self.f_count = getattr(self, "f_count", 0) + 1
         n_win = min(self.f_count, self.N_rocof)
-        if n_win >= 20:
+        if n_win >= prt.n_rocof_min:
             rocof_hz_s = (f_pll - f_old) / (n_win * self.h)
         else:
             rocof_hz_s = 0.0
@@ -1056,9 +1055,9 @@ class SystemProtectionBlock:
         # 3. Synchro-Check 25 (`|dV| < 3%`, `|df| < 0.1 Hz`, `|dtheta| < 10 deg` for 100 ms)
         # Voltage and frequency difference over about 50 ms, as a relay measures them: on an island in current limit the
         # PLL signals carry millisecond spikes of 0.06 pu and 0.5 Hz that would keep restarting the qualification timer
-        self.dV_f += self.h / 0.05 * (Vp_util - Vp_pcc - self.dV_f)
+        self.dV_f += self.h / gfm.tau_sync_meas * (Vp_util - Vp_pcc - self.dV_f)
         dV_sync = abs(self.dV_f)
-        self.df_f += self.h / 0.05 * (f_util - f_pll - self.df_f)
+        self.df_f += self.h / gfm.tau_sync_meas * (f_util - f_pll - self.df_f)
         df_sync = abs(self.df_f)
         dth_raw = (th_util - th_pcc + math.pi) % (2.0 * math.pi) - math.pi
         sync_cond = (
@@ -1076,13 +1075,13 @@ class SystemProtectionBlock:
         # 5. PRT-12 Sandia Frequency Shift (SFS) Active Anti-Islanding (CMS 5.13)
         df_sfs = f_pll - self.f_nom
         if sfs_enabled:
-            dtheta_sfs = float(np.clip((prt.c_f0_sfs + prt.k_sfs * df_sfs) * 0.5 * math.pi, -0.15, 0.15))
+            dtheta_sfs = float(np.clip((prt.c_f0_sfs + prt.k_sfs * df_sfs) * 0.5 * math.pi, -prt.dth_sfs_max, prt.dth_sfs_max))
             q_sfs_pu = prt.dQ_sfs * (1.0 if ((t_now * prt.f_sfs_mod) % 1.0) < 0.5 else -1.0)
         else:
             dtheta_sfs = 0.0
             q_sfs_pu = 0.0
 
-        sfs_drift = sfs_enabled and (abs(df_sfs) > 0.50)
+        sfs_drift = sfs_enabled and (abs(df_sfs) > prt.df_sfs_trip)
         sfs_island_detected = bool(self.tmr_sfs.step(sfs_drift))
         self.f_err_prev = abs(df_sfs)
 
@@ -1177,7 +1176,7 @@ class SSTControllerSystem:
         self.id_rl_state = 0.0
         self.lim_hi = False
         self.lim_lo = False
-        self.i_s_filt_zg = LagZOH(self.h_fast, 1.0 / (2.0 * math.pi * 200.0), y0=np.zeros(3))
+        self.i_s_filt_zg = LagZOH(self.h_fast, 1.0 / (2.0 * math.pi * P.ctl.pll.f_i_zg), y0=np.zeros(3))
 
         # CTL-14 I2t overload integrator & FPGA clamp latches
         self.ctl14_i2t = PIAntiWindup(self.h_fast, x0=0.0)
@@ -1222,7 +1221,7 @@ class SSTControllerSystem:
         self.ctl05_P_avg = MovingAverage(N_cyc_dsp, shape=(self.Np,), y0=0.0)
         self.ctl05_V2_avg = MovingAverage(N_cyc_dsp, shape=(self.Np,), y0=0.5 * (pb.V_link_nom * P.ctl.ctl26.m_nom) ** 2)
         self.ctl05_notch = BiquadFilter(shape=(self.Np,), s0=0.0)
-        self.c_notch_05 = notch_coefs(2.0 * P.grid.w_nom, 10.0, 0.01, self.h_dsp)
+        self.c_notch_05 = notch_coefs(2.0 * P.grid.w_nom, P.ctl.ctl05.bw_notch_2w, P.ctl.ctl05.depth_notch_2w, self.h_dsp)
         self.ctl05_pi = PIAntiWindup(self.h_dsp, x0=np.zeros(self.Np, dtype=np.float64))
         self.v_z = np.zeros(self.Np, dtype=np.float64)
         self.mh_pebb = np.full(self.Np, P.ctl.ctl26.m_nom, dtype=np.float64)
@@ -1269,8 +1268,8 @@ class SSTControllerSystem:
         self.v0_max_eff = float(P.ctl.ctl03.v0_max)
         self.ctl07 = CTL07SecondaryRestorationBlock(
             V_nom=float(P.bus.V_bus_nom),
-            Ki_sec=25.0,
-            dV_max=float(getattr(P.bus, "dV_sec_max", 90.0)),
+            Ki_sec=float(P.ctl.ctl07.Ki_sec),
+            dV_max=float(P.bus.dV_sec_max),
             h=self.h_slow,
         )
         self.ctl07_dV_sec = 0.0
@@ -1280,7 +1279,7 @@ class SSTControllerSystem:
         self.bess_prev_avail = True
         self.aprc_en = True
         self.virt_damp_en = True
-        self.k_virt_damp = 0.35  # A/V active positive dynamic damping
+        self.k_virt_damp = float(P.ctl.ctl02.k_virt_damp)
         self.v_bus_hpf_state = float(P.bus.V_bus_nom)
         self.vd_lp_state = float(P.grid.V_phase_pk)
         self.vq_lp_state = 0.0
@@ -1304,10 +1303,10 @@ class SSTControllerSystem:
         self.est_l = ReactorEstimator(P, self.h_fast)
         self.est_c = StorageEstimator(P, self.h_fast)
         self.est_tank = TankEstimator(P, self.Np)
-        self.est_pre = PrechargeCapEstimator(self.Np)
+        self.est_pre = PrechargeCapEstimator(P, self.Np)
         self.bus_ov_block = self.bus_ov_trip = False
         self.t_resume = self.t_back = 0.0
-        self.v_bus_ov_f = 800.0                  # filtered bus voltage for its rate of rise (V)
+        self.v_bus_ov_f = float(P.bus.V_bus_nom)                  # filtered bus voltage for its rate of rise (V)
         self.t_iso, self.iso_alarm = 0.0, False
         self.ovl, self.ovl_full, self.I_lim_60s = 0.0, False, float(P.sys.I_max_60s)
         self.tj_env, self.I_tj_pu = 0.0, float(P.curves.tj_derate.table[0])
@@ -1417,20 +1416,20 @@ class SSTControllerSystem:
         elif m == MODE_PRECHARGE:
             # Diode plateau: the line-to-line peak charges two star strings in series
             v_rect = math.sqrt(3.0) * P.grid.V_phase_pk / (2.0 * self.Ng)
-            if grid_meas["breaker_closed"] and V_dc_min >= 0.90 * v_rect and (not self.pll.lockloss) and (not self.pll.frozen):
+            if grid_meas["breaker_closed"] and V_dc_min >= P.ctl.modes.v_precharge_done * v_rect and (not self.pll.lockloss) and (not self.pll.frozen):
                 self.mode = MODE_BOOST
                 self.mode_timer = 0.0
                 self.boost_E_ref = self.E_meas
-            elif self.mode_timer >= 1.0:  # charging through R_pre takes about 0.25 s
+            elif self.mode_timer >= P.ctl.modes.t_precharge_to:  # charging through R_pre takes about 0.25 s
                 self.mode = MODE_BLOCKED  # links did not charge or no grid: do not start
                 self.mode_timer = 0.0
 
         elif m == MODE_BOOST:
-            self.boost_E_ref = min(P.bus.E_Sys_nom, self.boost_E_ref + (P.bus.E_Sys_nom / 0.10) * h)
-            if V_dc_mean >= 0.95 * pb.V_link_nom:
+            self.boost_E_ref = min(P.bus.E_Sys_nom, self.boost_E_ref + (P.bus.E_Sys_nom / P.ctl.modes.t_boost) * h)
+            if V_dc_mean >= P.ctl.modes.v_boost_done * pb.V_link_nom:
                 self.mode = MODE_M1_GFL
                 self.mode_timer = 0.0
-            elif self.mode_timer >= 0.15:
+            elif self.mode_timer >= P.ctl.modes.t_boost_to:
                 self.mode = MODE_BLOCKED
                 self.mode_timer = 0.0
 
@@ -1471,7 +1470,7 @@ class SSTControllerSystem:
             elif scenario.blackstart_cmd or scenario.serve_mv_island:
                 self.mode = MODE_M4_SELF_START
                 self.mode_timer = 0.0
-            elif scenario.permit_close and (not scenario.breaker_open_ext) and (not self.pll_prot.lockloss) and (self.pll_prot.Vp > 0.90):
+            elif scenario.permit_close and (not scenario.breaker_open_ext) and (not self.pll_prot.lockloss) and (self.pll_prot.Vp > P.ctl.modes.Vp_grid_back):
                 self.mode = MODE_M4_SELF_START
                 self.mode_timer = 0.0
 
@@ -1481,7 +1480,7 @@ class SSTControllerSystem:
                 self.mode_timer = 0.0
             elif self.dc_restart.hold or bus_meas.get("dc_breaker_open", False):
                 pass                                # the links cannot be charged now
-            elif not self.link_charge.active and ((V_dc_mean >= 0.92 * pb.V_link_nom) or (self.mode_timer >= 0.05)):
+            elif not self.link_charge.active and ((V_dc_mean >= P.ctl.modes.v_selfstart_done * pb.V_link_nom) or (self.mode_timer >= P.ctl.modes.t_selfstart)):
                 if scenario.blackstart_cmd:
                     self.mode = MODE_M7_BLACK_START
                     self.gfm_block.E_bs_pu = 0.0
@@ -1495,13 +1494,13 @@ class SSTControllerSystem:
                 self.mode_timer = 0.0
 
         elif m == MODE_M7_BLACK_START:
-            if self.gfm_block.E_bs_pu >= 0.98:
+            if self.gfm_block.E_bs_pu >= P.ctl.modes.E_bs_done:
                 self.mode = MODE_M6_GFM
                 self.mode_timer = 0.0
             elif not bus_meas["bess_available"]:
                 self.mode = MODE_CONTROLLED_SHUTDOWN
                 self.mode_timer = 0.0
-            elif self.mode_timer >= 5.0:
+            elif self.mode_timer >= P.ctl.modes.t_bs_to:
                 self.mode = MODE_BLOCKED  # ramp held by inrush limiting for too long
                 self.mode_timer = 0.0
 
@@ -1509,7 +1508,7 @@ class SSTControllerSystem:
             if not bus_meas["bess_available"]:
                 self.mode = MODE_CONTROLLED_SHUTDOWN
                 self.mode_timer = 0.0
-            elif scenario.permit_close and (not scenario.serve_mv_island) and (self.pll_prot.Vp > 0.90):
+            elif scenario.permit_close and (not scenario.serve_mv_island) and (self.pll_prot.Vp > P.ctl.modes.Vp_grid_back):
                 self.mode = MODE_M5_RESYNC
                 self.mode_timer = 0.0
 
@@ -1517,18 +1516,18 @@ class SSTControllerSystem:
             if grid_meas["breaker_closed"]:
                 self.mode = MODE_M1_GFL
                 self.mode_timer = 0.0
-            elif self.mode_timer >= 10.0:
+            elif self.mode_timer >= P.ctl.modes.t_resync_to:
                 self.mode = MODE_M3_DC_ISLAND
                 self.mode_timer = 0.0
 
         elif m == MODE_RAMPDOWN:
-            self.rampdown_scale = max(0.0, self.rampdown_scale - h / 0.10)
-            if self.rampdown_scale <= 0.02:
+            self.rampdown_scale = max(0.0, self.rampdown_scale - h / P.ctl.modes.t_rampdown)
+            if self.rampdown_scale <= P.ctl.modes.k_rampdown_done:
                 self.mode = MODE_OFF
                 self.mode_timer = 0.0
 
         elif m == MODE_CONTROLLED_SHUTDOWN:
-            if self.mode_timer >= 0.05:
+            if self.mode_timer >= P.ctl.modes.t_cshutdown:
                 self.mode = MODE_BLOCKED
                 self.mode_timer = 0.0
 
@@ -1638,7 +1637,7 @@ class SSTControllerSystem:
         # runs down, the diodes set the voltage at the connection point (1.6 pu at SCR 3). Starting from that voltage drove 0.85 pu
         # the wrong way and the strings apart. Wait until the current has been zero for a while: then the grid itself is measured.
         # Links that are too high wait for the bus: charging it takes about the energy that the opening left in them
-        i_low = float(np.max(np.abs(i_ac_3))) < 0.05 * P.sys.I_rated_pk
+        i_low = float(np.max(np.abs(i_ac_3))) < P.bus.i_quiet_pu * P.sys.I_rated_pk
         self.t_i_low = self.t_i_low + self.h_plant if i_low else 0.0
         hold = self.dc_restart.hold and not self.gfm_flag
         opens = bool(bus_meas.get("dc_breaker_open", False)) and not self.dc_restart.hold and not self.gfm_flag
@@ -1669,7 +1668,7 @@ class SSTControllerSystem:
         ov_trip = ov_own
         np_trip = np.abs(V_PO - V_ON) > (P.ctl.prot.dV_np_trip_pu * np.maximum(V_dc, 400.0))
         ot_trip = pebb_meas["T_j_max"] > pb.T_j_trip
-        if np.count_nonzero(ot_trip & ~byp_mask) > 3:
+        if np.count_nonzero(ot_trip & ~byp_mask) > P.ctl.prot.n_ot_max:
             # Many at once: cooling or load is the cause, not the modules. Bypassing them loads the others more; the current
             # limit is zero at this temperature
             ot_trip = np.zeros(self.Np, dtype=bool)
@@ -1719,8 +1718,8 @@ class SSTControllerSystem:
 
         prt04_shutdown = False
         if np.any(n_byp_phase >= 2):
-            if float(np.max(self.m_max_phase)) <= 0.95:
-                self.v0_max_eff = 0.10
+            if float(np.max(self.m_max_phase)) <= P.ctl.ctl03.m_max_byp:
+                self.v0_max_eff = float(P.ctl.ctl03.v0_max_byp)
             else:
                 prt04_shutdown = True
         else:
@@ -1835,11 +1834,11 @@ class SSTControllerSystem:
                 self.P_disp_trim -= float(bus_meas["P_load_W"]) - self.P_eff_W + self.P_disp_trim - goal   # no wind-up at the limit
             else:
                 self.P_disp_trim = 0.0
-            dP = P.sys.P_rated * self.h_slow / 0.2
+            dP = P.sys.P_rated * self.h_slow / P.bus.t_disp_ramp
             self.P_disp = 0.0 if self.dc_restart.hold else self.P_disp + float(np.clip(goal - self.P_disp, -dP, dP))
             # The DC-DC stages rectify on one side: turn them round once the battery delivers more than the load takes
             surplus = self.P_disp - float(bus_meas["P_load_W"]) if disp else -1.0
-            self.exporting = surplus > (0.0 if self.exporting else 0.01 * P.sys.P_rated)
+            self.exporting = surplus > (0.0 if self.exporting else P.bus.P_exp_on * P.sys.P_rated)
 
             # Insulation monitor of the 800 V poles: alarm only, the high-resistance ground allows running with one fault
             self.t_iso = self.t_iso + self.h_slow if float(bus_meas.get("R_iso_Ohm", 1e6)) < P.ctl.prot.R_iso_alarm else 0.0
@@ -1947,12 +1946,12 @@ class SSTControllerSystem:
             n_act_p = np.maximum(mk_3.sum(axis=1), 1.0)
             I_mean_p = np.repeat(I_dc_3.sum(axis=1) / n_act_p, self.Ng)
             e_04 = (I_mean_p - I_dc) * mk_f * (0.0 if self.hold_bal else 1.0)
-            ks_04 = P.sys.I_rated_pk / max(I_amp, 0.1 * P.sys.I_rated_pk)
+            ks_04 = P.sys.I_rated_pk / max(I_amp, P.ctl.ctl04.I_min_04 * P.sys.I_rated_pk)
             dvl = c4.dv_04_max * V_dc
             dv_raw = self.ctl04_pi.step(e_04, c4.Kp_04 * ks_04, c4.Ki_04 * ks_04, -dvl, dvl, rst=not self.afe_en or self.m2_flag)
             if self.m2_flag:
                 V_str_mean = np.repeat((V_dc * mk_f).reshape(3, self.Ng).sum(axis=1) / n_act_p, self.Ng)
-                k_v = 2.0 * w_rt * pb.C_link_eq * V_str_mean / max(I_amp, 0.1 * P.sys.I_rated_pk)
+                k_v = 2.0 * w_rt * pb.C_link_eq * V_str_mean / max(I_amp, P.ctl.ctl04.I_min_04 * P.sys.I_rated_pk)
                 dv_raw = np.clip(k_v * (V_str_mean - V_dc), -dvl, dvl)
             dv_masked = dv_raw * mk_f
             dv_mean_p = np.repeat(dv_masked.reshape(3, self.Ng).sum(axis=1) / n_act_p, self.Ng)
@@ -1968,8 +1967,8 @@ class SSTControllerSystem:
             eb = m_mean_p - self.m_pebb
             vqr = vq_m / np.maximum(va_m, 1.0)
             avqr = np.abs(vqr)
-            self.ctl04b_en = np.where(avqr > 0.03, True, np.where(avqr < c4.v_q_min_04b, False, self.ctl04b_en))
-            fI = I_amp / max(I_amp, 0.1 * P.sys.I_rated_pk)
+            self.ctl04b_en = np.where(avqr > c4.v_q_on_04b, True, np.where(avqr < c4.v_q_min_04b, False, self.ctl04b_en))
+            fI = I_amp / max(I_amp, P.ctl.ctl04.I_min_04 * P.sys.I_rated_pk)
             sgn_vq = np.where(vqr >= 0.0, 1.0, -1.0)
             ebm = (V_dc * eb * sgn_vq / np.maximum(avqr, c4.v_q_min_04b)) * self.ctl04b_en.astype(np.float64) * mk_f * (0.0 if self.hold_bal else 1.0) * fI
             dql = np.minimum(c4.dvq_04b_max * V_dc, c4.k_vq_cap_04b * np.abs(vq_m))
@@ -2003,9 +2002,9 @@ class SSTControllerSystem:
             di_ab = np.zeros(2) if self.i_ab_last is None else (i_ab - self.i_ab_last) / self.h_fast
             self.i_ab_last = np.array(i_ab, dtype=float)
             L_g = P.grid.Z_base / (max(self.scr_block.est.scr, 1.0) * P.grid.w_nom)
-            self.v_src[0] += self.h_fast / 0.2e-3 * (float(np.hypot(*(v_ab_pcc + L_g * di_ab))) / P.grid.V_phase_pk - self.v_src[0])
+            self.v_src[0] += self.h_fast / P.ctl.rt.tau_v_src[0] * (float(np.hypot(*(v_ab_pcc + L_g * di_ab))) / P.grid.V_phase_pk - self.v_src[0])
             # A strong grid that has not been measured: the assumed inductance is too large, but then the connection point is at zero
-            self.v_src[1] += self.h_fast / 2.0e-3 * (min(self.v_src[0], 3.0 * self.v_mag_fast) - self.v_src[1])
+            self.v_src[1] += self.h_fast / P.ctl.rt.tau_v_src[1] * (min(self.v_src[0], 3.0 * self.v_mag_fast) - self.v_src[1])
             probing = self.mode == MODE_M1_GFL and self.afe_en and not (self.ov_block or self.bus_ov_block) and self.t_rt_fast <= 0.0
             iq_probe = self.scr_block.step_fast(self.t_ctrl, v_ab_pcc, i_ab, self.pll.w, probing)
             self.est_pre.step(i_ac_3, V_dc, self.mode == MODE_PRECHARGE, self.h_fast)
@@ -2071,11 +2070,11 @@ class SSTControllerSystem:
                     I_ff = 0.0
                     # Keep the links at the voltage of the bus, ready to close without a current surge
                     V_lk = float(np.sum(V_dc * mk_f) / N_act_total)
-                    V_goal = min(max(pb.n_llc * V_bus_now, 0.93 * pb.V_link_nom), 1.05 * pb.V_link_nom)
+                    V_goal = min(max(pb.n_llc * V_bus_now, P.bus.V_dcr_goal[0] * pb.V_link_nom), P.bus.V_dcr_goal[1] * pb.V_link_nom)
                     P_soft = V_bus_now * self.dc_restart.i_sum                    # what the DC-DC stages take from the links
-                    if P.bus.dc_soft_en and not self.llc_rev and (self.dc_restart.soft or V_bus_now < 0.93 * P.bus.V_bus_nom):
+                    if P.bus.dc_soft_en and not self.llc_rev and (self.dc_restart.soft or V_bus_now < P.bus.V_dcr_goal[0] * P.bus.V_bus_nom):
                         V_goal = pb.V_link_nom                                     # the bus comes up to the links
-                    P_lk = P_soft + 60.0 * 0.5 * N_act_total * pb.C_half * V_lk * (V_goal - V_lk)
+                    P_lk = P_soft + P.bus.k_dcr * 0.5 * N_act_total * pb.C_half * V_lk * (V_goal - V_lk)
                     I_dcr = P.bus.I_dcr_pu * P.sys.I_rated_pk
                     Id_req = min(max(P_lk / (1.5 * P.grid.V_phase_pk * max(pll_out["Vp"], 0.5)), -I_dcr),
                                  I_dcr + P_soft / (1.5 * P.grid.V_phase_pk * max(pll_out["Vp"], 0.5)))
@@ -2089,7 +2088,7 @@ class SSTControllerSystem:
                     # and it must drop at once when the voltage returns, before the PLL's filtered magnitude does.
                     v_ff = max(pll_out["Vp"], 0.5)
                     if self.m2_flag:
-                        v_ff = max(v_ff, float(np.hypot(v_ab_pcc[0], v_ab_pcc[1])) / P.grid.V_phase_pk - 0.1)
+                        v_ff = max(v_ff, float(np.hypot(v_ab_pcc[0], v_ab_pcc[1])) / P.grid.V_phase_pk - P.ctl.ctl02.dv_ff_rt)
                     P_ff = P_dc_tot
                     in_rt = self.m2_flag or self.t_rt_fast > 0.0
                     if P.ctl.ctl02.ff_load_rt:
@@ -2105,8 +2104,8 @@ class SSTControllerSystem:
                     I_ff = float(self.lag_iff.step(I_ff_raw)) * (0.0 if self.mode == MODE_BOOST else 1.0)
 
                     # Virtual Positive Damping for Constant Power Load (CPL) DC bus stabilization
-                    v_bus_meas = float(bus_meas.get("V_bus", 800.0))
-                    a_damp = math.exp(-self.h_fast / 0.02)
+                    v_bus_meas = float(bus_meas["V_bus"])
+                    a_damp = math.exp(-self.h_fast / P.ctl.ctl02.tau_virt_damp)
                     self.v_bus_hpf_state = a_damp * self.v_bus_hpf_state + (1.0 - a_damp) * v_bus_meas
                     dv_bus_dyn = v_bus_meas - self.v_bus_hpf_state
 
@@ -2189,8 +2188,8 @@ class SSTControllerSystem:
                 if self.aprc_en:
                     # Constant power needs v_d * i_d constant: for a small harmonic v~ in v_d the current must carry
                     # -I_d v~ / V. The 5th and 7th appear in v_d at six times, the 11th and 13th at twelve times the grid
-                    # frequency; both are measured by demodulating v_d (40 ms) and put back one delay ahead.
-                    a_h = self.h_fast / 0.04
+                    # frequency; both are measured by demodulating v_d and put back one delay ahead.
+                    a_h = self.h_fast / P.ctl.ctl01.tau_harm
                     w_lead = self.pll.w * (float(P.ctl.ctl01.n_delay_loop) * self.h_plant + 0.5 * self.h_fast)
                     v_t = 0.0
                     for n, h_n in enumerate((6, 12)):
@@ -2198,7 +2197,7 @@ class SSTControllerSystem:
                         self.z_harm[n] += a_h * (2.0 * vd_tilde * rot.conjugate() - self.z_harm[n])
                         lead = complex(math.cos(h_n * w_lead), math.sin(h_n * w_lead))
                         v_t += float((self.z_harm[n] * rot * lead).real)
-                    lim_c = 0.05 * P.sys.I_rated_pk
+                    lim_c = P.ctl.ctl01.I_harm_max * P.sys.I_rated_pk
                     id_tilde = float(np.clip(-Id_lim * v_t / max(self.vd_lp_state, 0.5 * P.grid.V_phase_pk), -lim_c, lim_c))
                     self.i_comp_d = float(id_tilde)
                     self.i_comp_ab = ipark(np.array([id_tilde, 0.0], dtype=np.float64), sin_th, cos_th)
@@ -2229,7 +2228,7 @@ class SSTControllerSystem:
                 u_pr = u_p + u_r1 + u_r5 + u_r7
                 self.v_ref_ab = -u_pr
                 rt_now = self.m2_flag or self.t_rt_fast > 0.0
-                self.k_ff_v += min(max((c1.k_ff_rt if rt_now else 0.0) - self.k_ff_v, -self.h_fast / 20e-3), 1.0)
+                self.k_ff_v += min(max((c1.k_ff_rt if rt_now else 0.0) - self.k_ff_v, -self.h_fast / c1.t_ff_out), 1.0)
                 if self.k_ff_v > 0.0:
                     # Fast part of the grid voltage. The resonator needs 1/(2 pi f_res_i) = 8 ms to follow a voltage step;
                     # meanwhile the current would be far off
@@ -2255,7 +2254,7 @@ class SSTControllerSystem:
                 P_dc_net = float(bus_meas["V_pos"] * bus_meas["I_total_pos"] + bus_meas["V_neg"] * bus_meas["I_total_neg"])
                 v_was = self.est_l.v_prev if self.est_l.v_prev is not None else complex(*v_ab_pcc)
                 P_conv = 1.5 * (v_was.real * i_ab[0] + v_was.imag * i_ab[1])
-                P_loss = 0.011 * abs(P_conv) + float(np.sum(self.est_tank.R[:, 0] * I_dc1 ** 2 + self.est_tank.R[:, 1] * I_dc2 ** 2))
+                P_loss = P.ctl.est.k_loss_afe * abs(P_conv) + float(np.sum(self.est_tank.R[:, 0] * I_dc1 ** 2 + self.est_tank.R[:, 1] * I_dc2 ** 2))
                 self.est_c.step(P_conv - P_loss - P_dc_net,
                                 0.5 * float(np.sum((V_PO ** 2 + V_ON ** 2) * mk_f)), float(bus_meas["V_bus"]), clean and not dc_open)
                 self.est_l.step(v_ab_pcc, i_ab, self.v_ref_ab, pll_out["th"], self.pll.w, clean)
@@ -2358,7 +2357,7 @@ class SSTControllerSystem:
             V_pk_i = np.maximum(np.sqrt(np.maximum(2.0 * V2_cyc, 0.0)), 1.0)
             Id_pebb = 2.0 * P_cyc / V_pk_i
             aId = np.abs(Id_pebb)
-            Ids = np.where(Id_pebb < 0.0, -np.maximum(aId, 0.1 * P.sys.I_rated_pk), np.maximum(aId, 0.1 * P.sys.I_rated_pk))
+            Ids = np.where(Id_pebb < 0.0, -np.maximum(aId, P.ctl.ctl04.I_min_04 * P.sys.I_rated_pk), np.maximum(aId, P.ctl.ctl04.I_min_04 * P.sys.I_rated_pk))
 
             R_pd = N_act_total * (0.5 * P.bus.R_d) - pb.R_out
             dV_star = -(pb.n_llc / 1.0) * R_pd * (I_dc1 - I_dc2)
@@ -2367,7 +2366,7 @@ class SSTControllerSystem:
 
             w_05 = np.clip((aId / P.sys.I_rated_pk - c5.Id_off_05) / c5.Id_off_05, 0.0, 1.0)
             full_w = (w_05 >= 1.0).astype(np.float64)
-            self.mh_pebb = np.maximum(0.995 * self.mh_pebb, np.abs(self.m_a))
+            self.mh_pebb = np.maximum(c5.k_mh * self.mh_pebb, np.abs(self.m_a))
             # An offset beyond half the modulation moves no more charge, it only disturbs the loop
             hi_05 = np.minimum(np.maximum(1.0 - self.mh_pebb, 0.0), 0.5 * self.mh_pebb)
             np_on = self.pll.Vp >= c5.Vp_min_05  # below this the bridge voltage is too small to steer the neutral point
@@ -2385,7 +2384,7 @@ class SSTControllerSystem:
             I_llc_pk = np.maximum(np.abs(I_dc1), np.abs(I_dc2))
             over_llc = np.maximum(0.0, I_llc_pk / max(I_llc_nom, 1.0) - P.ctl.prot.I_llc_limit_pu)
             trim = 1.0 if self.llc_rev else self.est_tank.f_rel    # switch at the measured resonance
-            self.f_s_rel = np.clip(trim * (1.0 + 0.5 * over_llc), 0.8, 1.3)
+            self.f_s_rel = np.clip(trim * (1.0 + P.ctl.prot.k_llc_f * over_llc), *pb.f_s_rel)
 
         # ---- 5. PEBB FPGA Partition (Every 10 us plant step: CTL-18 active damping + CTL-14 clamp)
         c18 = P.ctl.ctl18
@@ -2397,7 +2396,10 @@ class SSTControllerSystem:
         c_lp = 1.0 / (1.0 + b_lp)
 
         i_ref_abc_now = iclarke(np.array([self.i_ref_ab[0], self.i_ref_ab[1], 0.0]))
-        i_err_damp = i_s_pebb - np.repeat(i_ref_abc_now, self.Ng)
+        # The module's own sensor (8 kHz filter). Behind the 3 kHz filter of the string current, 75 us late, the damping
+        # drives the resonance of a short cable instead of damping it (docs/DESIGN_BASIS.md).
+        i_mod = np.array(pebb_meas.get("i_ac", i_s_pebb), dtype=np.float64)
+        i_err_damp = i_mod - np.repeat(i_ref_abc_now, self.Ng)
         self.ctl18_y1 = a_hp * (self.ctl18_y1 + i_err_damp - self.ctl18_x_prev)
         self.ctl18_x_prev = i_err_damp.copy()
         self.ctl18_y2 = c_lp * (self.ctl18_y2 + b_lp * self.ctl18_y1)
@@ -2413,9 +2415,8 @@ class SSTControllerSystem:
         self.ctl18_ptr = (self.ctl18_ptr + 1) % 2
 
         # CTL-14 FPGA 1.5 pu instantaneous current clamp (`ct_ctl14_clamp.m`: latched 1 PWM period = 10 steps)
-        # It reads the module's own current sensor and looks ahead by that sensor's filter delay (28 us). The string current
+        # It reads the same module sensor and looks ahead by that sensor's filter delay (28 us). The string current
         # behind the 3 kHz control filter is 75 us late, in which a returning stiff grid adds 0.4 pu.
-        i_mod = np.array(pebb_meas.get("i_ac", i_s_pebb), dtype=np.float64)
         di_mod = 0.0 if self.i_mod_prev is None else i_mod - self.i_mod_prev
         self.i_mod_prev = i_mod
         over_inst = np.abs(i_mod + self.k_clamp_lead * di_mod) > (P.sys.I_clamp_inst * P.sys.I_rated_pk)

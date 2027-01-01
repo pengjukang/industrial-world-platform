@@ -489,7 +489,7 @@ class SSTPlantModel:
         afe_en = np.asarray(cmd_rx.get("afe_gate_en", np.ones(self.Np, dtype=bool)), dtype=bool).copy()
         llc_en = np.asarray(cmd_rx.get("llc_gate_en", np.ones(self.Np, dtype=bool)), dtype=bool).copy()
         llc_rev = np.asarray(cmd_rx.get("llc_reverse", np.zeros(self.Np, dtype=bool)), dtype=bool)
-        llc_soft = bool(np.any(cmd_rx.get("llc_soft", False)))
+        llc_soft = np.broadcast_to(np.asarray(cmd_rx.get("llc_soft", False), dtype=bool), (self.Np,))
         duty = np.asarray(cmd_rx.get("llc_duty", np.ones(self.Np)), dtype=np.float64)
         byp_cmd = np.asarray(cmd_rx.get("contactor_bypass", np.zeros(self.Np, dtype=bool)), dtype=bool).copy()
         phi_c = np.asarray(cmd_rx.get("carrier_offset", self.carrier_offset_nom), dtype=np.float64)
@@ -530,15 +530,15 @@ class SSTPlantModel:
 
         # Safely discharge capacitors of bypassed modules down to zero (tau ~ 5 ms)
         if np.any(byp_active):
-            pebbs.half_link.V_PO[byp_active] *= 0.997
-            pebbs.half_link.V_ON[byp_active] *= 0.997
+            pebbs.half_link.V_PO[byp_active] *= self.P.hw.pebb.k_byp_discharge
+            pebbs.half_link.V_ON[byp_active] *= self.P.hw.pebb.k_byp_discharge
 
         # Restore nominal split-cap voltages upon maintenance reset if not bypassed
         if scenario.maint_reset and not np.any(byp_cmd):
             for i in range(self.Np):
                 if was_bypassed[i]:  # replaced by a pre-charged spare; links in service keep their charge
-                    pebbs.half_link.V_PO[i] = 745.0
-                    pebbs.half_link.V_ON[i] = 745.0
+                    pebbs.half_link.V_PO[i] = self.P.hw.pebb.V_half_nom
+                    pebbs.half_link.V_ON[i] = self.P.hw.pebb.V_half_nom
 
         active_mask = (~byp_active).astype(np.float64)
         gate_mask = (afe_en & (~byp_active)).astype(np.float64)
@@ -560,11 +560,21 @@ class SSTPlantModel:
             pebbs.dcx_avg.R_now = np.column_stack([pebbs.dcx_avg.R_out_1, pebbs.dcx_avg.R_out_2]) * pebbs.cllc_sw.r_scale
 
         def step_dcx() -> None:
-            if llc_soft:
-                pebbs.dcx_avg.step_soft(V_PO, V_ON, V_pos, V_neg, f_s_rel, duty, llc1_mask, llc2_mask,
-                                        self.Np * self.P.hw.pebb.C_dc + 2.0 * self.P.bus.C_bus_ext, llc_rev)
-            else:
-                pebbs.dcx_avg.step(V_PO, V_ON, V_pos, V_neg, f_s_rel, llc_rev, llc1_mask, llc2_mask)
+            # Module by module: one that misses the frame ending the soft operation stays in it for a step, the others do not
+            dcx, soft = pebbs.dcx_avg, None
+            if llc_soft.any():
+                dcx_I = dcx.I_pole1, dcx.I_pole2
+                dcx.step_soft(V_PO, V_ON, V_pos, V_neg, f_s_rel, duty, llc1_mask * llc_soft, llc2_mask * llc_soft,
+                              self.Np * self.P.hw.pebb.C_dc + 2.0 * self.P.bus.C_bus_ext, llc_rev)
+                if llc_soft.all():
+                    return
+                soft = dcx.I_pole1, dcx.I_pole2, dcx.i_LLC1, dcx.i_LLC2
+                dcx.I_pole1, dcx.I_pole2 = dcx_I
+            dcx.step(V_PO, V_ON, V_pos, V_neg, f_s_rel, llc_rev, llc1_mask * ~llc_soft, llc2_mask * ~llc_soft)
+            if soft:
+                dcx.I_pole1, dcx.I_pole2, dcx.i_LLC1, dcx.i_LLC2 = (
+                    a + b for a, b in zip(soft, (dcx.I_pole1, dcx.I_pole2, dcx.i_LLC1, dcx.i_LLC2)))
+                dcx.phi_tank[llc_soft] = 0.0
 
         # ---- 2. Step PEBB AFE (`PLAFEBlock`) & CLLC (`PLDCXAvg` / `PLCLLCTankSw`)
         if self.variant == "AVG":
@@ -656,7 +666,7 @@ class SSTPlantModel:
         self.grid.cable_present = bool(self.cable_present)
         island_connected = (not brk_closed) and (self.island_mode in (1, 2, 3, 4))
         if brk_closed:
-            if self.cable_present:
+            if self.grid.cable.is_node:
                 e_ac_node = self.grid.cable.v_cable
                 L_str, R_str, _, _ = self.grid.cable.get_Split_Impedance(True)
             else:
@@ -708,7 +718,7 @@ class SSTPlantModel:
         # ---- 5. Update Feeder Cable (`PLGridCable`), Island Networks (`PLIsland*`), and PCC (`PLPCC`)
         i_in_node = -i_s
         v_pcc_conn = self.grid.cable.step(
-            self.cable_present and brk_closed,
+            self.grid.cable.is_node and brk_closed,
             e_grid_faulted,
             i_in_node,
             i_s,

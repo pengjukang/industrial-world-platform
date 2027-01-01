@@ -8,13 +8,15 @@ import datacenter as dc
 import main
 from adapter import Tcm5PlantAdapter
 
-# From the switched C model of the SST (PINN_SST_ISOP_improved, commit 8992de7), 10 us steps, a grid
-# of short-circuit ratio 10 and a coolant of 35 C: 800 V power -> grid power (MW), junction (C)
+# From the switched C model of the SST (PINN_SST_ISOP_improved), 10 us steps, a grid of short-circuit ratio 10 and a
+# coolant of 35 C. The loss of the grid is of commit 1bcdafe. The steady values and the swing are of 8992de7; measured
+# the same way, 1bcdafe differs from it by at most 0.01 MW, 0.1 C and 1 V.
+# 800 V power -> grid power (MW), junction (C)
 C_MODEL_STEADY = {2.0: (2.022, 61.8), 4.0: (4.060, 69.9), 6.5: (6.632, 87.6), 8.8: (9.014, 115.6)}
 # Racks swinging between 8.8 and 3.82 MW once a second, by ramp time: lowest and highest bus voltage (V)
 C_MODEL_SWING = {0.005: (788.0, 812.5), 0.1: (796.8, 803.0)}
-# Loss of the grid at 8.8 MW: lowest bus voltage, then settled bus voltage, battery MW and load served
-C_MODEL_GRID_LOSS = (687.0, 793.6, 2.19, 0.25)
+# Loss of the grid at 8.8 MW: lowest bus voltage, the bus after 0.1 s and after 1.1 s, battery MW and load served
+C_MODEL_GRID_LOSS = (680.9, 794.4, 799.3, 2.20, 0.25)
 
 
 def run(model: dc.AiDatacenter, seconds: float) -> dict:
@@ -44,12 +46,14 @@ class AgainstCModelTest(unittest.TestCase):
                 self.assertEqual({f["served_pct"] for f in frames}, {100})
 
     def test_loss_of_the_grid(self) -> None:
-        low, settled, battery, served = C_MODEL_GRID_LOSS
+        low, soon, settled, battery, served = C_MODEL_GRID_LOSS
         model = dc.AiDatacenter()
         model.update_controls({"load_profile": "steady"})
         run(model, 3)
         model.inject_disturbance(equipment_id="grid_line")
-        self.assertAlmostEqual(run(model, 0.1)["bus_min_v"], low, delta=15.0)
+        now = run(model, 0.1)
+        self.assertAlmostEqual(now["bus_min_v"], low, delta=15.0)
+        self.assertAlmostEqual(now["bus_v"], soon, delta=0.5)
         now = run(model, 1)
         self.assertEqual((now["state"], now["served_pct"], now["grid_mw"]), ("battery", served * 100, 0.0))
         self.assertAlmostEqual(now["bus_v"], settled, delta=0.5)

@@ -47,7 +47,7 @@ def live(col: Mapping[str, np.ndarray], plant_mw: np.ndarray) -> dict[str, Any]:
     weak = _fit([np.ones_like(grid), grid, grid * grid], col["grid_kv"][on] ** 2)
     drop = None if weak is None else -weak[1] / 2
     z = datacenter.V_GRID_KV**2 / (datacenter.SHORT_CIRCUIT_RATIO * datacenter.BLOCKS * datacenter.SST_RATED_MW)
-    found.append(_entry("grid resistance, seen from the plant", drop, z / np.hypot(1, datacenter.GRID_XR), "ohm", 15.0))
+    found.append(_entry("grid resistance, seen from the plant (design: the grid assumed for the live model)", drop, z / np.hypot(1, datacenter.GRID_XR), "ohm", 15.0))
     battery, soc = col["battery_mw"], col["soc_pct"]
     moved = float(soc[0] - soc[-1])
     energy = float(battery.sum()) * 0.1 / 3.6
@@ -55,11 +55,34 @@ def live(col: Mapping[str, np.ndarray], plant_mw: np.ndarray) -> dict[str, Any]:
     if abs(moved) <= 1:
         found[-1]["note"] = "the charge moved by less than 1 %"
     return {"covers_sec": round(len(p) * 0.1, 1), "parameters": found, "how": "least squares on the live values. Only a "
-            "verdict of drifted points to wear, a wrong sensor or a changed grid."}
+            "verdict of drifted points to wear, a wrong sensor or a changed grid. This is a calculation of the twin. The SST's own "
+            "controller measures the grid strength and the ageing of its parts online; that is in the test cases, not in the live model."}
 
 
 def _end(values: Sequence[float], t: np.ndarray) -> float:
     return float(np.nanmean(np.asarray(values)[t > t[-1] - 0.03]))
+
+
+def _transformers(read: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """What the controller's estimators of ageing read for the transformers of the 72 modules at the end of a case."""
+    if not read:
+        return []
+    found = []
+    for key, alarm, name, limit in (
+        ("r", "al_r", "resistance of transformer and switches", "alarm when it means a winding 60 K hotter than the heat balance says"),
+        ("f", "al_f", "resonance of the transformer's tank", "alarm at 2.5 % drift"),
+    ):
+        part = np.asarray(read[key]) / read["design"][key]
+        where = [f"module {i + 1} (phase {'ABC'[i // 24]}, position {i % 24 + 1})" for i in range(len(part))]
+        found.append({
+            "parameter": f"{name}, part of design", "median": round(float(np.median(part)), 3),
+            "furthest_from_design": {where[i]: round(float(part[i]), 3) for i in np.argsort(-np.abs(part - 1))[:3]},
+            "alarm_in": [where[i] for i, on in enumerate(read[alarm]) if on], "limit": limit,
+            "by": "controller, mean of the module's two tanks",
+        })
+    if not read["r_valid"]:
+        found[0]["note"] = "Some transformers have no reading yet, as the load changed too little; they show the design value."
+    return found
 
 
 def of_test(run: Any) -> dict[str, Any]:
@@ -70,6 +93,7 @@ def of_test(run: Any) -> dict[str, Any]:
          "simulated": round(_end(c["scr_true"], t), 3), "by": "controller, from current probes"},
         {"parameter": "reactor inductance with the grid's share, part of design", "estimate": round(_end(c["L"], t), 3), "by": "controller"},
         {"parameter": "link capacitance, part of design", "estimate": round(_end(c["C"], t), 3), "by": "controller, disturbed by load steps"},
+        *_transformers(run.transformers),
         {"parameter": "insulation to earth", "estimate": round(_end(c["riso"], t), 2), "unit": "kOhm", "by": "controller"},
     ]
     quiet = np.asarray([not on for on in run.on]) & (t > 0.06) & (np.asarray(c["mode"]) == 1)
@@ -82,5 +106,7 @@ def of_test(run: Any) -> dict[str, Any]:
         curve = _fit([p[steady], p[steady] ** 2], loss[steady])
         if curve is not None:
             found.append({"parameter": "SST losses", "estimate": f"{curve[0]:.3g} kW/MW x P + {curve[1]:.3g} kW/MW2 x P^2", "by": "fit to the record"})
-    return {"parameters": found, "probes_sent": probes, "note": "1.0 means as designed. Without probes the grid strength is the "
+    gains = {name: round(_end(c[k], t), 3) for k, name in (("k_pll", "PLL bandwidth"), ("k_l", "current loop"), ("k_c", "energy loop"))
+             if k in c}
+    return {"parameters": found, "probes_sent": probes, "gain_factors_in_use": gains, "note": "1.0 means as designed. Without probes the grid strength is the "
             "start value of the estimator, not a measurement." if probes == 0 else "1.0 means as designed."}

@@ -94,6 +94,12 @@ def sst_build_params(grid_class):
         self.assertEqual(shelf.search("battery DC/DC converter droop R_d", "settings")[0]["id"], "setting bus.R_d")
         self.assertEqual(shelf.read("P.bus.R_d")["id"], "setting bus.R_d")
 
+    def test_a_search_on_grid_strength_or_ageing_brings_the_checked_answer(self) -> None:
+        for query in ("PLL gains SCR relationship", "grid impedance estimation", "ageing estimator", "CTL-27"):
+            self.assertIn("| 2 or less | 8 |", json.loads(server.search_sst_library(query))["checked_answer_first"], query)
+        for query in ("limit trip", "description of the package"):
+            self.assertNotIn("checked_answer_first", json.loads(server.search_sst_library(query)), query)
+
     def test_without_the_library_the_agent_is_told(self) -> None:
         with mock.patch.object(library, "library", lambda: None):
             for reply in (server.search_sst_library("x"), server.read_sst_library("x"), server.trace_in_code("x")):

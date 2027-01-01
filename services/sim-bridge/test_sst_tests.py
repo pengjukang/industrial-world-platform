@@ -11,6 +11,7 @@ from unittest import mock
 
 import datacenter
 import main
+import parameters
 import sst_tests
 from adapter import Tcm5PlantAdapter
 from blocks import global_id
@@ -45,14 +46,39 @@ class EngineTest(unittest.TestCase):
         self.assertEqual({area: sum(c["area"] == area for c in CASES.values()) for area in ("sst", "dcdc")}, {"sst": 42, "dcdc": 6})
 
     def test_it_gives_the_dashboards_own_values(self) -> None:
-        # Recorded by the dashboard at commit f2dd5cc (outputs/dashboard_runs.json.gz)
+        # Recorded by the dashboard at commit 1bcdafe (outputs/dashboard_runs.json.gz)
         reference = {
-            "va": 0.194, "ia": -0.017395, "P": 0.8027, "Pdc": 0.58652, "Pbat": 1.1986,
-            "vbus": 793.13, "vdc1": 1486.4, "lmax": 1490.0, "tj": 40.86, "f": 49.771,
+            "va": 0.19469, "ia": -0.014771, "P": 0.83294, "Pdc": 0.65005, "Pbat": 1.1172,
+            "vbus": 793.51, "vdc1": 1487.4, "lmax": 1491.0, "tj": 40.797, "f": 49.763,
         }
         row = next(m["row"] for m in first_moments if m.get("row", {}).get("t") == 0.0095)
         for key, value in reference.items():
             self.assertAlmostEqual(row[key], value, delta=1e-3 * max(1.0, abs(value)), msg=key)
+
+
+class EstimatorTest(unittest.TestCase):
+    def test_ageing_found_by_the_controller_is_kept_and_shown(self) -> None:
+        run = recorded()
+        aged = {"r": [5.0] * 72, "f": [20.0] * 72, "al_r": [0] * 72, "al_f": [0] * 72, "r_valid": 1, "design": {"r": 5.0, "f": 20.0}}
+        aged["r"][29], aged["al_r"][29] = 7.5, 1
+        run.add({"check": [[True, "ok"]], "transformers": aged})
+        run = Run.from_json(json.loads(json.dumps(run.to_json())))
+        found = {p["parameter"]: p for p in parameters.of_test(run)["parameters"]}
+        resistance = found["resistance of transformer and switches, part of design"]
+        self.assertEqual((resistance["median"], resistance["alarm_in"]), (1.0, ["module 30 (phase B, position 6)"]))
+        self.assertEqual(resistance["furthest_from_design"]["module 30 (phase B, position 6)"], 1.5)
+        self.assertEqual(found["resonance of the transformer's tank, part of design"]["alarm_in"], [])
+
+    def test_records_without_these_values_can_still_be_read(self) -> None:
+        data = recorded().to_json()
+        del data["transformers"]
+        self.assertEqual(len(parameters.of_test(Run.from_json(data))["parameters"]), 4)
+
+    def test_the_engine_gives_them(self) -> None:
+        last = worker("DC_SHORT_FULL", "0.01")[-1]["transformers"]
+        self.assertEqual([len(last[k]) for k in ("r", "f", "al_r", "al_f")], [72] * 4)
+        for key in ("r", "f"):  # they start at the design
+            self.assertAlmostEqual(last[key][0] / last["design"][key], 1, delta=0.01)
 
 
 class PlayerTest(unittest.TestCase):
