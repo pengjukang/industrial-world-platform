@@ -196,6 +196,11 @@ test('an operator can use everything the Studio needs', async () => {
     reached = []
   }
   assert.equal((await ask('/hmi', as(OPERATOR))).status, 200)
+  const approve = { method: 'POST', body: '{"action":"use"}' }
+  assert.equal((await ask('/api/detector', as(OPERATOR, fromPage), approve)).status, 200)
+  assert.equal(reached.at(-1).name, 'sim')
+  assert.equal((await ask('/api/detector', as(OPERATOR), approve)).status, 403) // not from our page
+  assert.equal((await ask('/api/detector', as(VIEWER, fromPage), approve)).status, 403)
   const upload = await ask('/api/models?name=a.glb&up=z', as(OPERATOR, fromPage), { method: 'POST', body: 'model' })
   assert.equal(upload.status, 200)
   assert.deepEqual([reached.at(-1).url, reached.at(-1).body], ['/api/models?name=a.glb&up=z', 'model'])
