@@ -75,7 +75,7 @@ FFT answers "which frequencies": use a part without a disturbance, at least 5 gr
 Typical findings: 50 Hz in va, ia: the grid. 5th and 7th (250, 350 Hz): grid harmonics, case H03. 2nd harmonic (100 Hz) in link voltages (vdc1, la, lb, lc): normal single-phase power pulsation; in P, vbus: unbalanced grid voltage. 300 Hz in P or vbus: 5th and 7th harmonics of the grid. 0.5 Hz live: training swings every 2 s and their multiples. 1 to 20 Hz in P: slow control, weak grid.
 THD of the grid current: 3 % is the design limit at rated load; at low current a high percentage can be harmless.
 Wavelet answers "when": it dates faults and short oscillations. sudden_changes gives the moment of steps within 0.5 ms. Compare the order in different signals to find what came first: the cause comes before the effect.
-detect_faults asks a neural network that sees the last 20 ms of measured signals of a test case, and six balances calculated from physics. It was trained on simulated runs of this SST only and knows 12 kinds of fault; anything else gets the nearest name. It is a second opinion: check it against the events. It does not watch the live data center, which has no 50 Hz waveforms.
+detect_faults asks a neural network that sees the last 20 ms of measured signals of a test case, and six balances calculated from physics. It was trained on simulated runs of this SST only and knows 11 kinds of fault; anything else gets the nearest name. It cannot see one bypassed module of 72 in the signals; that comes from the SST's own count. It is a second opinion: check it against the events. It does not watch the live data center, which has no 50 Hz waveforms.
 
 ## tuning
 Controller gains of the SST, as multiples of the design, found with search_sst_tuning:

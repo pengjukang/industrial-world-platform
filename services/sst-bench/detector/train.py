@@ -1,9 +1,11 @@
 """Trains the fault detector on the runs of make_data.py and writes weights.npz and report.json.
 
     python detector/train.py <folder> [rounds of 200 batches]      needs PyTorch, unlike everything else here
+    python detector/train.py --fresh <folder>                      scores the finished detector on plants made afterwards
 
 Plants are split into training (70 %), validation (15 %, for the alarm threshold and when to stop) and test (15 %). All
-numbers of the report are of the test plants, which were used for nothing else.
+numbers of the report are of the test plants. Their results did guide decisions about the design (which faults are classes,
+how an alarm clears), so the numbers that count are those under fresh_plants.
 """
 
 import json
@@ -50,10 +52,15 @@ def load(files: list[Path], physics: bool) -> list[dict]:
                              "size": size})
 
             for i, kind in enumerate(d["label"]):
+                if kind == "module":
+                    continue  # in the first runs; net.py says why it is no class
                 add(d["x"][i, :RECORDS], str(kind), float(d["start"][i]), float(d["end"][i]), float(d["size"][i]))
             # The first 0.1 s, in which the load comes up. Repeated to the length of the others.
             first = d["settling"][:200]
             add(np.concatenate([first, first[-1:].repeat(RECORDS - len(first), 0)]), "starting", 9.0, 9.0, 0.0)
+            # Steady running after it, where it was recorded
+            for a in range(200, len(d["settling"]) - RECORDS + 1, RECORDS - WINDOW):
+                add(d["settling"][a : a + RECORDS], "normal", 9.0, 9.0, 0.0)
     return runs
 
 
@@ -194,5 +201,19 @@ def main(folder: str, epochs: int = 40) -> None:
     Path(__file__).with_name("report.json").write_text(json.dumps(report, indent=1) + "\n")
 
 
+
+def fresh(folder: str) -> None:
+    files = sorted(Path(folder).glob("plant_????.npz"))
+    runs, detector = load(files, True), Detector()
+    found = evaluate(runs, [detector.probabilities(windows(r["x"])) for r in runs], detector.alarm_at)
+    place = Path(__file__).with_name("report.json")
+    report = json.loads(place.read_text()) | {"fresh_plants": {"plants": len(files), **found}}
+    place.write_text(json.dumps(report, indent=1) + "\n")
+    print(json.dumps(report["fresh_plants"]))
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], *map(int, sys.argv[2:3]))
+    if sys.argv[1] == "--fresh":
+        fresh(sys.argv[2])
+    else:
+        main(sys.argv[1], *map(int, sys.argv[2:3]))

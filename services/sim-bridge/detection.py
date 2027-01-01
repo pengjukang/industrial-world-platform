@@ -31,8 +31,31 @@ net, detector = _load()
 REPORT = json.loads((FOLDER / "report.json").read_text("utf-8")) if (FOLDER / "report.json").exists() else None
 
 
+MODULES = 72
+
+
+def _bypassed(run: Run, index: int) -> int:
+    """From the SST's own count, because the network cannot see one module of 72 in the signals."""
+    return MODULES - round(run.cols["act"][index])
+
+
 def _cols(run: Run, start: int, end: int) -> dict[str, Any]:
     return {k: run.cols[k][start:end] for k in ("t", *net.SIGNALS)}
+
+
+def _reliability(names: set[str]) -> dict[str, Any]:
+    """On plants made after the detector was finished: in all, for the faults it named here, and where it is weak."""
+    score = REPORT["fresh_plants"]
+    faults = {net.NAMES[k]: f"noticed {v['noticed']}, named correctly {v['named_right']}, of {v['runs']}"
+              for k, v in score["by_kind"].items() if "noticed" in v}
+    weak = {net.NAMES[k] for k, v in score["by_kind"].items() if "noticed" in v and v["named_right"] < 0.7 * v["runs"]}
+    return {
+        "tested_on": f"{score['plants']} simulated plants it had never seen; no real plant",
+        **{k: score[k] for k in ("faults", "noticed", "named_right", "runs", "runs_with_false_alarm")},
+        "faults_named_here": {k: v for k, v in faults.items() if k in names},
+        "weakest_faults": {k: v for k, v in faults.items() if k in weak},
+        "not_trained_on": "starting, stopping, island operation",
+    }
 
 
 def of_run(run: Run) -> dict[str, Any]:
@@ -46,18 +69,20 @@ def of_run(run: Run) -> dict[str, Any]:
         kind = int(verdict[a])
         found.append({"from_ms": round(1000 * float(t[a]), 1), "to_ms": round(1000 * float(t[b - 1]), 1),
                       "verdict": net.NAMES[net.CLASSES[kind]], "mean_probability_pct": round(100 * float(p[a:b, kind].mean()))})
+    bypassed = np.array([_bypassed(run, n) for n in range(run.records)])
+    modules = [{"ms": round(1000 * run.cols["t"][n], 1), "bypassed": int(bypassed[n])}
+               for n in np.flatnonzero(np.diff(bypassed, prepend=0)).tolist()]
     simulated, before = [], set()
     for at, on in zip(run.cols["t"], run.on, strict=True):
         now = {text for _, text in on}
         simulated += [{"ms": round(1000 * at, 1), "starts": x} for x in sorted(now - before)]
         before = now
     return {
-        "case": run.case, "verdicts": found[:30], "really_simulated": simulated[:10],
+        "case": run.case, "verdicts": found[:30], "modules_bypassed_by_sst_count": modules[:10], "really_simulated": simulated[:10],
         "about": "Neural network on the last 20 ms of measured signals, trained on simulated runs of this SST model only. It knows "
         f"{len(net.CLASSES) - 1} kinds of fault; anything else gets the nearest name. Probabilities are its own, not a proof. It names "
         "one thing at a time, and after a fault the plant's reaction can change the name.",
-        **({"test_result": {k: REPORT["with_physics"][k] for k in ("faults", "noticed", "named_right", "runs", "runs_with_false_alarm")}}
-           if REPORT else {}),
+        **({"reliability": _reliability({f["verdict"] for f in found})} if REPORT else {}),
     }
 
 
@@ -85,4 +110,6 @@ class Companion:
         if index < net.WINDOW - 1:
             return None
         kind = net.CLASSES[self._alarm.now]
+        if kind == "normal" and (count := _bypassed(run, index)) > 0:
+            return {"kind": "module", "name": f"{count} SST module{'s' if count > 1 else ''} bypassed (the SST's own count)", "probability": None}
         return {"kind": kind, "name": net.NAMES[kind], "probability": round(self._probability, 2)}

@@ -165,7 +165,7 @@ export interface SstTestPlay {
   mode_ok?: boolean
   fault_ka?: number
   /** What the neural fault detector makes of the measured signals; missing in the first 20 ms. */
-  detector?: { kind: string; name: string; probability: number } | null
+  detector?: { kind: string; name: string; probability: number | null } | null
 }
 
 export interface SstTestProgress {

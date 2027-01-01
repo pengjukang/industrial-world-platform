@@ -23,8 +23,11 @@ from worker import RECORD_STEPS, engine
 SETTLE_SEC = 0.1
 BEFORE_SEC, AFTER_SEC = 0.02, 0.07
 REC = RECORD_STEPS * engine.DT
-KINDS = ("normal", "load_step", "load_step", "sag", "unbalance", "harmonics", "weak_grid", "frequency", "grid_open", "module",
+KINDS = ("normal", "load_step", "load_step", "sag", "unbalance", "harmonics", "weak_grid", "frequency", "grid_open", "dispatch",
          "earth", "bus_short", "feeder_short", "battery_short", "battery_off")
+# Plants from number 1000 on get their grid power on request, also export, and the battery makes the difference. Those from
+# number 2000 on run for 0.5 s first, mostly at high load, and only every second one gets its power on request
+BATTERY_PU = 0.25
 ENDING = ("sag", "unbalance", "harmonics", "frequency", "bus_short", "feeder_short")  # some of these are over after a while
 HOT_C, HOT_PAUSES = 92.0, 6
 
@@ -39,8 +42,12 @@ def chip_c() -> float:
     return max(found)
 
 
-def plant(rng: np.random.Generator) -> dict:
-    return {
+def on_request(rng: np.random.Generator, load: float) -> float:
+    return float(np.clip(load + rng.uniform(-BATTERY_PU, BATTERY_PU), -BATTERY_PU, 1.0))
+
+
+def plant(rng: np.random.Generator, by_request: bool) -> dict:
+    p = {
         "load": rng.uniform(0.15, 1.0),
         "k_l": rng.uniform(0.85, 1.15),
         "k_c": rng.uniform(0.85, 1.15),
@@ -55,6 +62,10 @@ def plant(rng: np.random.Generator) -> dict:
             "T_cool_in_degC": rng.uniform(30.0, 45.0),
         },
     }
+    if by_request:
+        p["load"] = rng.choice([0.0, rng.uniform(0.0, 1.0)], p=[0.1, 0.9])
+        p["base"]["P_ref_pu"] = on_request(rng, p["load"])
+    return p
 
 
 def disturbance(kind: str, rng: np.random.Generator, p: dict):
@@ -62,7 +73,11 @@ def disturbance(kind: str, rng: np.random.Generator, p: dict):
     base, ohm = p["base"], float(np.exp(rng.uniform(np.log(1e-3), np.log(0.03))))
     if kind == "load_step":
         to = rng.uniform(0.15, 1.0)
-        return to, lambda s: {"load": to}
+        new = {"load": to} | ({"P_ref_pu": on_request(rng, to)} if "P_ref_pu" in base else {})
+        return to, lambda s: new
+    if kind == "dispatch":
+        power = on_request(rng, p["load"])
+        return power, lambda s: {"P_ref_pu": power}
     if kind == "sag":
         v, n = rng.uniform(0.3, 0.88), rng.choice([0.0, rng.uniform(0.02, 0.2)])
         return v, lambda s: {"V_pos_seq_pu": v, "V_neg_seq_pu": n}
@@ -80,9 +95,6 @@ def disturbance(kind: str, rng: np.random.Generator, p: dict):
         return rate, lambda s: {"f_grid_Hz": base["f_grid_Hz"] + float(np.clip(rate * s, -1.5, 1.5))}
     if kind == "grid_open":
         return 1, lambda s: {"breaker_open_ext": True}
-    if kind == "module":
-        module, fault = int(rng.integers(1, 73)), int(rng.choice([1, 4]))
-        return module + fault / 10, lambda s: {"fi_pebb_id": module, "fi_pebb_type": fault}
     if kind == "earth":
         r, pole = float(np.exp(rng.uniform(np.log(5), np.log(2000)))), int(rng.integers(1, 3))
         return r, lambda s: {"gnd_fault_pole": pole, "R_fault_gnd": r}
@@ -105,7 +117,10 @@ def one_plant(job: tuple[int, str]) -> str:
         return f"{number} exists"
     os.nice(10)
     started, rng = time.time(), np.random.default_rng([20261231, number])
-    p = plant(rng)
+    p = plant(rng, by_request=1000 <= number < 2000 or number % 2 == 1 and number > 2000)
+    settle = 0.5 if number >= 2000 else SETTLE_SEC
+    if number >= 2000:
+        p["load"] = max(p["load"], rng.uniform(0.3, 1.05))
     now = {"from": 1e9, "to": 1e9, "change": lambda s: {}}
 
     def inputs(t: float) -> dict:
@@ -114,7 +129,7 @@ def one_plant(job: tuple[int, str]) -> str:
 
     engine.SCENARIOS["VARIED"] = ("", "", inputs, {"g": "", "t": 9.0, "v": [], "k_l": p["k_l"], "k_c": p["k_c"], "check": None})
     bench = engine.LiveEngine("VARIED", "AVG")
-    bench.advance(round(SETTLE_SEC / engine.DT))
+    bench.advance(round(settle / engine.DT))
     runs, labels, starts, ends, sizes, keys = [], [], [], [], [], None
     settling = np.array([list(q.values()) for q in bench.rows], dtype=np.float32)
     for index, kind in enumerate(KINDS):
@@ -124,7 +139,7 @@ def one_plant(job: tuple[int, str]) -> str:
             time.sleep(2)
         r = np.random.default_rng([20261231, number, index])
         size, change = disturbance(kind, r, p)
-        begin = SETTLE_SEC + BEFORE_SEC + r.uniform(0, 0.02)  # any phase angle of the grid
+        begin = settle + BEFORE_SEC + r.uniform(0, 0.02)  # any phase angle of the grid
         end = begin + r.uniform(0.01, 0.035) if kind in ENDING and r.random() < 0.4 else 9.0
         read, write = os.pipe()
         if (child := os.fork()) == 0:
@@ -133,7 +148,7 @@ def one_plant(job: tuple[int, str]) -> str:
                 os.close(read)
                 now.update({"from": begin, "to": end, "change": change})
                 skip = len(bench.rows) - round(0.02 / REC)
-                bench.advance(round((begin + AFTER_SEC - SETTLE_SEC) / engine.DT))
+                bench.advance(round((begin + AFTER_SEC - settle) / engine.DT))
                 rows = bench.rows[skip:]
                 buffer = io.BytesIO()
                 np.savez(buffer, keys=list(rows[0]), x=np.array([list(q.values()) for q in rows], dtype=np.float32))
@@ -166,10 +181,11 @@ def one_plant(job: tuple[int, str]) -> str:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("folder")
-    ap.add_argument("--plants", type=int, default=90)
+    ap.add_argument("--plants", type=int, default=200)
+    ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--jobs", type=int, default=6)
     a = ap.parse_args()
     Path(a.folder).mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(a.jobs) as pool:
-        for text in pool.map(one_plant, [(n, a.folder) for n in range(a.plants)]):
+        for text in pool.map(one_plant, [(n, a.folder) for n in range(a.first, a.first + a.plants)]):
             print(time.strftime("%H:%M"), text, flush=True)

@@ -59,7 +59,7 @@ docker compose logs --follow   # see what the services report
 
 ## Backup
 
-GitHub holds the code. The coil history, mill state, plant settings, access list and uploaded models exist only on the machine that runs ForgeWorld. To copy them, and the plant layouts, every day:
+GitHub holds the code. The coil history, mill state, work orders, plant settings, access list and uploaded models exist only on the machine that runs ForgeWorld. To copy them, and the plant layouts, every day:
 
 ```bash
 scripts/backup.py schedule my-pc
@@ -230,11 +230,61 @@ The world `ai_datacenter` shows the power path of an AI data center: a 35 kV yar
 - **Things to try:** training swings on or off, rack load, battery charging or discharging, opening any of the 7 breakers, and *Lose the grid*. The battery then carries the 800 V bus and the racks are cut back to what it can supply, for about 4 minutes. Once the grid is back, the SST restarts in 5 s.
 - **The model** (`services/sim-bridge/datacenter.py`) is a simple one, made to run live. Its losses, junction temperature, bus voltage swings and load shedding were fitted to the switched C model of the SST in PINN_SST_ISOP_improved (commit `8992de7`); `test_datacenter.py` compares it with that model's results at a grid short-circuit ratio of 10.
 - **Assumed, not from a real site:** the layout and all sizes, 130 kW per rack, 0.5 MW for cooling and controls, the shape of the training swings, the grid strength, the coolant flow (1000 L/min per CDU) and temperatures, the 5 s restart, and the alarm limits.
-- **Not modelled yet:** differences between the modules of a phase, the temperature of the SST's transformers, CDU pump failures, and the battery smoothing the training swings.
+- **SST test cases:** *SST Tests* lists the 42 cases of the SST dashboard in PINN_SST_ISOP_improved (commit `8755d76`): load steps, sags, weak grid, islanding, earth faults, DC short circuits, module bypass, protection and more. *Run* computes a case and plays it in the 3D view at 1/50 of real speed (1/20 to 1/500 can be chosen), with sparks and a red pulse where the fault is, breakers opening, flows stopping and each of the 72 modules coloured by its link voltage. The panel shows the charts, the result of every check and a map of the modules; click a chart to go to that moment. Results and curves are kept in `services/sim-bridge/data/sst_tests`.
+- **A test case is not the live data center.** It is computed by the dashboard's own averaged model of a 50 Hz, 9.3 MW transformer, while the live model is 60 Hz and 9.72 MW. A banner says so, and the live values wait for everyone until *Back to live values*. One case takes half a minute to a few minutes, all of them about ten minutes with 4 at a time (`FORGEWORLD_SST_JOBS`).
+- **Left out of the test cases:** the dashboard's switched model, which needs a C compiler, and its buttons for disturbing a running case. All 42 cases give the same verdicts as the dashboard's own recordings; newer NumPy rounding changes a few measured values slightly (for example 868 V instead of 863 V). See [`services/sst-bench`](./services/sst-bench/README.md).
+- **Energy management:** the battery can be set by hand, smooth the training swings, hold the grid power below a limit, or keep a reserve for an outage. Smoothing lowers the swing of the grid power at full load from about 5 MW to 1.5 MW.
+- **Coolant pump failure:** the racks a CDU serves slow down after about 15 s and switch off within a minute, until the pump is repaired. The temperature limits are assumed.
+- **Work orders:** the agent, or anyone through the tools, can write maintenance work orders. They are listed in the side panel and kept in `services/sim-bridge/data/work_orders.json`.
+- **Not in the live model:** differences between the modules of a phase, the temperature of the SST's transformers, harmonics, reactive power and battery wear.
 
-Agents use the same tools as for the mill: `set_sim_controls` and `inject_disturbance` list what the data center accepts.
+### Agents for the microgrid
+
+In the AI data center, the Studio's agent coordinates six specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
+
+| Specialist | For example |
+|---|---|
+| Condition monitoring | "Is anything abnormal?" "Which harmonics are in the grid current in case H03?" |
+| Health and lifetime | "How do the training swings wear the SiC modules?" |
+| Energy management | "Lower the grid peak with the battery." "What happens if we lose the grid now?" |
+| Root cause analysis | "Run the DC short circuit at full load and explain it." |
+| Service and maintenance | "What should maintenance look at? Write a work order." |
+| Optimization | "Has anything drifted?" "Can the SST controller gains be tuned better?" |
+
+What they work with, and how far it goes:
+
+- **Signals** (`signals.py`): FFT with harmonics and THD, and wavelets that date sudden changes. Limits: 1000 Hz in the test cases, 5 Hz live. Switching at 5 and 20 kHz is not in the models.
+- **Lifing** (`lifing.py`): rainflow counting of the junction temperature with the power cycling equation of Semikron Danfoss AN 21-001, and film capacitor life after Wang and Blaabjerg (2014). These are typical published curves, not those of the parts. The result compares ways of operating; it is not a failure date.
+- **Parameter estimation** (`parameters.py`): loss curve, junction temperature, grid resistance and battery capacity by least squares, each with the error of the method.
+- **Control tuning** (`tuning.py`): searches five SST controller gains on the full SST model, on a strong and a weak grid, and checks the best on two plants with other tolerances. It only proposes; nothing is changed. The first search of 23 combinations found at most 1.5 % improvement, so the design gains stay.
+- **Battery settings** (`ems_optimizer.py`): tries ten settings on copies of the live plant in a few seconds and ranks them by the aim.
+- **Fault detector** (`services/sst-bench/detector`, `detection.py`): a neural network that names faults in the test cases from measured signals; see below.
+- The knowledge comes from `mcp-servers/sim-mcp/microgrid_handbook.md`, read one topic at a time so that it fits a small local model. There are no service records, parts lists or maker's manuals behind it.
+
+Other agents use the same tools as for the mill: `set_microgrid_controls` and `inject_disturbance` list what the data center accepts. `list_sst_tests`, `run_sst_tests`, `play_sst_test` and `stop_sst_tests` handle the test cases.
 
 The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true.
+
+### The fault detector
+
+`detect_faults` and the banner of a played test case show what a small neural network makes of the last 20 ms of 23 measured signals. Six more inputs are calculated from them with the circuit's equations, such as the power that neither load nor capacitors explain. That is the only physics in it: it is not a physics-informed network (PINN) that solves the equations. It knows 11 kinds of fault.
+
+It was trained on simulated runs of 182 variants of the transformer. The finished detector was then tried once on 20 new variants:
+
+| 20 new plants, 400 runs | Result |
+| --- | --- |
+| Faults noticed | 194 of 220 |
+| Faults named correctly until their end | 175 of 220 |
+| Runs with a false alarm | 7 of 400, mostly after load steps |
+| Always noticed | Sag, unbalance, weak grid, grid disconnected, earth fault, short circuit on the 800 V bus; typically within 3 to 6 ms |
+| Weak | Feeder short circuit (16 of 20 noticed, 6 named), moving frequency (11 of 20), battery short circuit (14 noticed, 11 named), battery lost (16 noticed, 11 named) |
+
+- On other test plants it named 360 of 429 faults; the same network without the six calculated inputs named 298. That is not all due to physics: the two got different alarm thresholds, and the one with physics gave more false alarms (9 of 635 runs against none, and 36 against 10 with three times the sensor noise).
+- It was not trained on starting, stopping or island operation. In those test cases (H01, H07, H10, PRT-12) and in DISPATCH it shows faults that are not there or the wrong name. It misses the weak grid of GRID_SCR3.
+- It cannot see one bypassed module of 72. That message comes from the SST's own count of modules.
+- It is a second opinion on simulated test cases. It has never seen data of a real plant, does not watch the live data center, and trips nothing.
+
+All numbers are in `services/sst-bench/detector/report.json`; `services/sst-bench/README.md` says how to train it again.
 
 ## Connecting AI Agents (MCP)
 

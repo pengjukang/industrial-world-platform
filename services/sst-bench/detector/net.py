@@ -2,6 +2,9 @@
 
 It looks at the last 20 ms (one period of the grid) of signals that a real plant measures too. It gets no breaker
 positions, no controller alarms, and none of the values that only a simulation knows.
+
+A bypassed SST module is not among its names: one of 72 moves these signals by less than their normal ripple (tried: 0 of
+14 found). The SST's own count of modules shows it.
 """
 
 from __future__ import annotations
@@ -15,12 +18,12 @@ import numpy as np
 WEIGHTS = Path(__file__).with_name("weights.npz")
 SAMPLE_SEC = 0.0005
 WINDOW = 40
-CLASSES = ("normal", "sag", "unbalance", "harmonics", "weak_grid", "frequency", "grid_open", "module", "earth", "bus_short",
+CLASSES = ("normal", "sag", "unbalance", "harmonics", "weak_grid", "frequency", "grid_open", "earth", "bus_short",
            "feeder_short", "battery_short", "battery_off")
 NAMES = {
     "normal": "Normal", "sag": "Grid voltage sag", "unbalance": "Unbalanced grid voltage", "harmonics": "Grid harmonics",
     "weak_grid": "Weak grid", "frequency": "Grid frequency moving", "grid_open": "Grid disconnected",
-    "module": "SST module fault", "earth": "Earth fault on the 800 V side", "bus_short": "Short circuit on the 800 V bus",
+    "earth": "Earth fault on the 800 V side", "bus_short": "Short circuit on the 800 V bus",
     "feeder_short": "Short circuit on a feeder", "battery_short": "Short circuit at the battery", "battery_off": "Battery lost",
 }
 # Measured signals, and by what each is divided
@@ -32,6 +35,7 @@ SIGNALS = {
 AROUND = {"f": (50.0, 1.0), "vbus": (800.0, 50.0), **{k: (1490.0, 100.0) for k in ("la", "lb", "lc", "lmax", "lmin")}}
 # Calculated from them with the circuit's equations
 PHYSICS = ("v_size", "i_size", "p_ac", "dc_power_balance", "ac_dc_balance", "link_drive")
+CLEAR_AT, CLEAR_HOLD = 0.5, 10  # back to normal: probability, and samples in a row
 BUS_STORAGE_F = 0.174  # bus capacitors and links together, as in the live twin
 
 
@@ -102,7 +106,8 @@ class Detector:
 
 
 class Alarm:
-    """A fault is shown once it has led with enough probability `hold` samples in a row, until another class has done so."""
+    """A fault is shown once it has led with enough probability `hold` samples in a row, until another fault has done so or
+    all has looked more normal than not for a while."""
 
     def __init__(self, alarm_at: float, hold: int) -> None:
         self.alarm_at, self.hold = alarm_at, hold
@@ -110,12 +115,12 @@ class Alarm:
 
     def add(self, p: np.ndarray) -> int:
         lead = int(p.argmax())
-        if p[lead] < self.alarm_at:
+        if p[lead] < (self.alarm_at if lead else CLEAR_AT):
             self._last, self._count = -1, 0
         else:
             self._count = self._count + 1 if lead == self._last else 1
             self._last = lead
-            if self._count >= self.hold:
+            if self._count >= (self.hold if lead else CLEAR_HOLD):
                 self.now = lead
         return self.now
 

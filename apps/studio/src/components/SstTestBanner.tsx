@@ -23,7 +23,8 @@ export function SstTestBanner() {
       </div>
       {test.detector && (
         <p className={`sst-detector ${test.detector.kind === 'normal' ? '' : 'found'}`} title="A neural network that sees only measured signals">
-          <ScanSearch size={13} aria-hidden /> Detector: {test.detector.name}, {Math.round(test.detector.probability * 100)} %
+          <ScanSearch size={13} aria-hidden /> Detector: {test.detector.name}
+          {test.detector.probability !== null && `, ${Math.round(test.detector.probability * 100)} %`}
         </p>
       )}
       {test.on.length > 0 && <p>Simulated: {test.on.map(([, text]) => text).join(' • ')}</p>}
