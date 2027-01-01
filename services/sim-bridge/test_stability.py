@@ -109,6 +109,8 @@ class StudiesTest(unittest.TestCase):
             self.assertEqual((found["state"], len(found["plots"]), sorted(ran)), ("done", 5, sorted(RUNS)))
             again = StabilityStudies(Path(name), run=run)
             self.assertEqual(again.start(setting)["id"], found["id"])
+            self.assertIn("grid is the source", again.status["poc_35kv"]["middlebrook_meaning"])
+            self.assertIn("Met", again.status["bus_800v"]["middlebrook_meaning"])
             self.assertEqual(len(ran), 4)
             _, study, plot = found["plots"][0].split("/")
             self.assertIn("<svg", again.plot(study, plot))

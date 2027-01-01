@@ -179,8 +179,6 @@ def assess(runs: dict[str, Any], setting: dict[str, Any]) -> dict[str, Any]:
             "gain_margin": _pair(poc["gain_margin"], "db"), "phase_margin": _pair(poc["phase_margin"], "deg"),
             "closest_to_minus_1": {"distance": round(poc["distance"][0], 2), "at_hz": float(f"{poc['distance'][1]:.3g}")},
             "middlebrook_met": bool((ratio < MIDDLEBROOK).all()),
-            "middlebrook_meaning": "met, so stable without looking further" if (ratio < MIDDLEBROOK).all() else
-            "not met, which does not mean unstable or close to it: the criterion is sufficient but not necessary, and the Nyquist margins decide",
             "middlebrook_ratio_over_half_at": _ranges(f, ratio >= MIDDLEBROOK),
             "largest_ratio": {"db": round(float(db(ratio[worst])), 1), "at_hz": round(float(f[worst]))},
         },
@@ -206,6 +204,18 @@ def assess(runs: dict[str, Any], setting: dict[str, Any]) -> dict[str, Any]:
         "nyquist": [[poc["curves"].T[:, keep].real, poc["curves"].T[:, keep].imag], [bus["curves"].T[:, keep].real, bus["curves"].T[:, keep].imag]],
     }
     return {**report, "curves": {k: _plain(v) for k, v in curves.items()}}
+
+
+def meaning(name: str, found: dict[str, Any]) -> str:
+    """What the Middlebrook result of a connection says, for readers who take "not met" for a danger."""
+    sides = ("The grid is the source and the SSTs are the load." if name == "poc_35kv" else
+             "SST and battery are the source and the racks are the load.")
+    if found["middlebrook_met"]:
+        return f"{sides} Met: the source impedance stays below half the load impedance at every frequency, so stability is certain without looking further."
+    verdict = ("The Nyquist margins decide, and they say: " + found["state"] + ".")
+    return (f"{sides} Not met: in the frequencies listed the source impedance is over half the load impedance. That alone means neither "
+            f"instability nor a risk, because the criterion is sufficient but not necessary. {verdict}"
+            + (" At a converter's grid connection this is usual at high frequency, where both sides are inductive." if name == "poc_35kv" else ""))
 
 
 def _plain(value: Any) -> Any:
@@ -236,7 +246,11 @@ class StabilityStudies:
 
     @staticmethod
     def _public(study: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in study.items() if k != "curves"}
+        shown = {k: v for k, v in study.items() if k != "curves"}
+        for name in ("poc_35kv", "bus_800v"):
+            if "middlebrook_met" in shown.get(name, {}):
+                shown[name] = {**shown[name], "middlebrook_meaning": meaning(name, shown[name])}
+        return shown
 
     def start(self, setting: dict[str, Any]) -> dict[str, Any]:
         """Starts a sweep, or gives the finished one of the same engine and setting."""
