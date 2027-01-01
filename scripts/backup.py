@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Backup of the data that is not on GitHub: coil history, mill state, work orders, plant settings, access list,
+Backup of the data that is not on GitHub: coil history, mill state, work orders, action log, plant settings, access list,
 uploaded models and plant layouts. Needs only Python.
 
     scripts/backup.py status            when the last copy was made and sent
@@ -46,6 +46,7 @@ FILES = {
     "services/sim-bridge/data/mill_state.json",
     "services/sim-bridge/data/live_source",
     "services/sim-bridge/data/work_orders.json",
+    "services/sim-bridge/data/action_log.jsonl",
     "services/sim-bridge/data/plant.json",
     "services/sim-bridge/data/plant_server.der",  # the plant's public certificate
     "services/gateway/data/access.json",
