@@ -312,22 +312,22 @@ class StabilityStudies:
             with self.lock:
                 self.status = {"state": "failed", "setting": setting, "error": str(exc)}
             return
+        if self.folder:  # saved before it is reported as done
+            try:
+                self.folder.mkdir(parents=True, exist_ok=True)
+                new = self.folder / f"{study['id']}.new"
+                new.write_text(json.dumps(study), "utf-8")
+                new.replace(self.folder / f"{study['id']}.json")
+            except OSError as exc:
+                logger.warning("The stability study could not be saved: %s", exc)
         with self.lock:
             self.studies[study["id"]] = study
             self.status = self._public(study)
             old = sorted(self.studies)[:-KEPT]
             for name in old:
                 del self.studies[name]
-        if self.folder:
-            try:
-                self.folder.mkdir(parents=True, exist_ok=True)
-                new = self.folder / f"{study['id']}.new"
-                new.write_text(json.dumps(study), "utf-8")
-                new.replace(self.folder / f"{study['id']}.json")
-                for name in old:
-                    (self.folder / f"{name}.json").unlink(missing_ok=True)
-            except OSError as exc:
-                logger.warning("The stability study could not be saved: %s", exc)
+        for name in old if self.folder else []:
+            (self.folder / f"{name}.json").unlink(missing_ok=True)
 
     def plot(self, study: str, name: str) -> str:
         with self.lock:
