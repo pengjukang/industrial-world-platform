@@ -12,13 +12,14 @@ import json
 import logging
 import os
 import re
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -28,10 +29,12 @@ import detection
 import plant_watch
 import ems_optimizer
 import lifing
+import limits
 import parameters
 import plots
 import reports
 import signals
+from action_log import ActionLog
 from adapter import SimulationAdapter, Tcm5PlantAdapter
 from blocks import BLOCKS
 from coils import CoilHistory
@@ -66,6 +69,8 @@ stability = StabilityStudies(DATA_DIR / "stability")
 plot_store = plots.PlotStore(DATA_DIR / "plots")
 report_store = reports.Reports(DATA_DIR / "reports")
 work_orders = WorkOrders(DATA_DIR / "work_orders.json")
+action_log = ActionLog()  # kept in its file as soon as the service runs, see lifespan
+agent_pace = limits.Pace()
 history = analysis.History()  # of the live data center
 watch = plant_watch.PlantWatch()
 training = Training(DATA_DIR / "training", {"sst_cases": detection.FOLDER, "plant": plant_watch.FOLDER}, {
@@ -111,6 +116,7 @@ async def _sim_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    action_log.open(DATA_DIR / "action_log.jsonl")
     if SOURCE_FILE.exists() and SOURCE_FILE.read_text().strip() == "plant":
         try:
             _show_plant()
@@ -693,39 +699,94 @@ def get_state() -> dict[str, Any]:
     return sim.last_frame
 
 
-@app.post("/api/controls")
-async def set_controls(patch: ControlsPatch) -> dict[str, Any]:
+AGENT_HEADER = "x-forgeworld-actor"  # set to "agent" by the tool server, which a model cannot change
+
+
+@contextmanager
+def _recorded_action(request: Request | None, action: str, asked: dict[str, Any] | None = None) -> Iterator[str]:
+    """Keeps a command and how it ended in the action log. Gives who it came from: an agent, or a person, whose Studio
+    sends its commands without a request of their own, over the telemetry connection."""
+    by = "agent" if request and request.headers.get(AGENT_HEADER) == "agent" else "person"
     try:
-        updated = sim.update_controls(patch.model_dump(exclude_none=True))
+        yield by
+    except limits.Refused as exc:
+        action_log.add("refused", by, action, asked=asked, detail=str(exc), world=sim.name)
+        raise HTTPException(403, str(exc)) from exc
+    except HTTPException as exc:
+        action_log.add("failed", by, action, asked=asked, detail=str(exc.detail), world=sim.name)
+        raise
     except ValueError as exc:
+        action_log.add("failed", by, action, asked=asked, detail=str(exc), world=sim.name)
         raise HTTPException(409, str(exc)) from exc
+    action_log.add("command", by, action, asked=asked, world=sim.name)
+
+
+@app.post("/api/controls")
+async def set_controls(patch: ControlsPatch, request: Request = None) -> dict[str, Any]:
+    asked = patch.model_dump(exclude_none=True)
+    with _recorded_action(request, "controls", asked) as by:
+        bound = by == "agent" and isinstance(sim, AiDatacenter)
+        if bound:
+            agent_pace.check()
+            limits.check(sim, asked)
+        updated = sim.update_controls(asked)
+        if bound:
+            agent_pace.count()
     return {"ok": True, "controls": updated}
 
 
+@app.get("/api/agent-limits")
+def get_agent_limits() -> dict[str, Any]:
+    """What an agent may never do, whoever approves it."""
+    return {"limits": limits.TEXT, "about": "Checked where the command arrives, for agents only. They cannot be changed from the chat or the Studio."}
+
+
+class ActionEntry(BaseModel):
+    """A line from the agent service: what a model proposed, what the person decided, how it ended."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["proposed", "approved", "declined", "stopped", "done", "failed"]
+    action: str = Field(min_length=1, max_length=80)
+    id: str | None = Field(default=None, pattern="^[0-9a-f]{12}$")
+    asked: dict[str, Any] | None = None
+    specialist: str | None = Field(default=None, max_length=60)
+    model: str | None = Field(default=None, max_length=120)
+    question: str | None = Field(default=None, max_length=8000)
+    detail: str | None = Field(default=None, max_length=8000)
+
+
+@app.post("/api/action-log")
+def add_to_action_log(entry: ActionEntry) -> dict[str, Any]:
+    return {"ok": True, "id": action_log.add(by="agent", **entry.model_dump())}
+
+
+@app.get("/api/action-log")
+def get_action_log(count: int = Query(default=50, ge=1, le=500), by: Literal["agent", "person"] | None = None) -> dict[str, Any]:
+    """The last actions of agents and people, newest first."""
+    return {"actions": action_log.latest(count, by), "intact": action_log.intact()}
+
+
 @app.post("/api/disturbance")
-async def trigger_disturbance(req: DisturbanceRequest) -> dict[str, Any]:
-    try:
-        res = sim.inject_disturbance(delta_mm=req.delta_mm, equipment_id=req.equipment_id, **({"kind": req.kind} if req.kind else {}))
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(404, str(exc)) from exc
+async def trigger_disturbance(req: DisturbanceRequest, request: Request = None) -> dict[str, Any]:
+    with _recorded_action(request, "disturbance", req.model_dump(exclude_none=True)):
+        try:
+            res = sim.inject_disturbance(delta_mm=req.delta_mm, equipment_id=req.equipment_id, **({"kind": req.kind} if req.kind else {}))
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(404, str(exc)) from exc
     return {"ok": True, **res}
 
 
 @app.post("/api/faults/clear")
-async def clear_faults() -> dict[str, Any]:
-    try:
+async def clear_faults(request: Request = None) -> dict[str, Any]:
+    with _recorded_action(request, "clear_faults"):
         sim.clear_faults()
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
 
 
 @app.post("/api/reset")
-async def reset_sim() -> dict[str, Any]:
-    try:
+async def reset_sim(request: Request = None) -> dict[str, Any]:
+    with _recorded_action(request, "reset"):
         return {"ok": True, "state": sim.reset()}
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
 
 
 def _use_adapter(cls: type[SimulationAdapter]) -> None:

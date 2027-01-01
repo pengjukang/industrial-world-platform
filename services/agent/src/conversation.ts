@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
 import type { Model } from './models.js'
+import type { ActionEntry } from './actionLog.js'
 import { ASK_SPECIALIST, HAND_OVER, directPromptOf, handOverTool, coordinatorTools, promptOf, RULES, SPECIALISTS, toolsOf } from './specialists.js'
 import { needsApproval, type Toolbox, type ToolResult } from './tools.js'
 
@@ -15,6 +16,7 @@ export const SYSTEM = `You are the assistant inside ForgeWorld Studio, a platfor
 - You cannot write to the person later by yourself. When a search, sweep or test is still running, say how far it is and that they can ask again; when they ask, have the same specialist read the present state.
 - A sweep, margins, Middlebrook, Nyquist, or stability at a short-circuit ratio go to ask_specialist with stability, also when the grid is called weak. They are not SST test cases.
 - Whether and how the SST measures the grid impedance or SCR, adapts to it, or estimates ageing goes to ask_specialist with engineering. Never answer that from get_sim_state, which comes from a simple model without these functions.
+- Who did, proposed, approved or declined something, and what was refused: get_action_log. The fixed limits for you: get_agent_limits.
 - Lengths are metres, rotations are radians, y is up, and the hot strip mill runs along +x. Look up a machine's id and position before moving it. After changing the layout, run validate_world and report new problems.
 - Roll eccentricity, tension and thickness control values of the mill are assumptions; say so when you explain thickness results.
 ${RULES}
@@ -30,11 +32,14 @@ export type AgentEvent =
   | { type: 'finished'; costUsd: number; stopped?: boolean; error?: string }
 
 export interface Deps {
+  /** Keeps a line in the permanent action log and gives the action's id. */
+  log(entry: ActionEntry): Promise<string>
   openModel(id: string): Promise<Model>
   openToolbox(): Promise<Toolbox>
 }
 
 const DECLINED = 'DECLINED: the person pressed Decline, so this did not run and nothing was changed. Acknowledge that and ask what they would like instead.'
+const NO_LOG = 'NOT RUN: the permanent action log could not be written, and nothing is changed without a record. Say so, and that the simulation service may be down.'
 const LOG = '\n\nLog of its actions, which is what really happened:\n'
 /** These wait for a computation of a few minutes, 45 seconds at a time. */
 const WAITING_TOOLS = new Set(['get_stability_result', 'wait_for_sst_tests'])
@@ -310,6 +315,11 @@ export class Conversation {
     }
   }
 
+  /** A line about something that is over: when it cannot be kept, the work still goes on. */
+  private async note(entry: ActionEntry): Promise<void> {
+    await this.deps.log(entry).catch((err) => console.error('[ForgeWorld Agent] action log:', explain(err)))
+  }
+
   private async runTool(job: Job, call: Anthropic.Beta.BetaToolUseBlock): Promise<ToolResult> {
     const { signal, by } = job
     // A model can name a tool it was not given; only its own ones run.
@@ -324,14 +334,39 @@ export class Conversation {
     const delegated = call.name === ASK_SPECIALIST
     const approval = !delegated && needsApproval(call.name)
     if (signal.aborted) return { content: STOPPED, isError: true }
+    // Nothing that changes something may be proposed or run without a record of it.
+    const entry = { action: call.name, asked: call.input }
+    let logId: string | undefined
+    if (approval) {
+      try {
+        logId = await this.deps.log({ ...entry, kind: 'proposed', specialist: by, model: this.modelId ?? undefined, question: job.question.slice(0, 2000) })
+      } catch (err) {
+        console.error('[ForgeWorld Agent] action log:', explain(err))
+        return { content: NO_LOG, isError: true }
+      }
+      if (signal.aborted) {
+        await this.note({ action: call.name, id: logId, kind: 'stopped' })
+        return { content: STOPPED, isError: true }
+      }
+    }
     const allowed = approval
       ? new Promise<boolean>((resolve) => this.pending.set(id, resolve))
       : Promise.resolve(true)
     this.emit({ type: 'tool', id, name: call.name, input: call.input, approval, ...(by ? { by } : {}), ...(delegated ? addressee(call.input) : {}) })
     if (!(await allowed)) {
       this.emit({ type: 'tool_done', id, outcome: 'declined' })
+      await this.note({ action: call.name, id: logId, kind: signal.aborted ? 'stopped' : 'declined' })
       job.log?.push(`declined: ${call.name} ${JSON.stringify(call.input)}`)
       return { content: signal.aborted ? STOPPED : DECLINED, isError: true }
+    }
+    if (approval) {
+      try {
+        await this.deps.log({ action: call.name, id: logId, kind: 'approved' })
+      } catch (err) {
+        console.error('[ForgeWorld Agent] action log:', explain(err))
+        this.emit({ type: 'tool_done', id, outcome: 'failed', detail: 'The action log could not be written, so this did not run.' })
+        return { content: NO_LOG, isError: true }
+      }
     }
     const args = { ...((call.input ?? {}) as Record<string, unknown>) }
     // The coordinator does not know the names of the plots that its specialists made.
@@ -342,6 +377,7 @@ export class Conversation {
       this.plots.add(name)
       if (!name.startsWith('report/')) this.recentPlots = [...new Set([...this.recentPlots, name])].slice(-MAX_REPORT_PLOTS)
     }
+    if (approval) await this.note({ action: call.name, id: logId, kind: isFailed ? 'failed' : 'done', ...(isFailed ? { detail: resultText(result).slice(0, 1000) } : {}) })
     if (approval) job.log?.push(`${isFailed ? 'failed' : 'done'}: ${call.name} ${JSON.stringify(call.input)}`)
     this.emit({
       type: 'tool_done',

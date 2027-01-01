@@ -64,6 +64,8 @@ class AnalysisTest(unittest.TestCase):
 
     def test_parameters_come_out_as_designed(self) -> None:
         found = parameters.live({k: self.history.values(k, 5, 1) for k in analysis.LIVE}, self.history.values("grid_mw", 5))["parameters"]
+        grid = found.pop()  # the live model assumes it, and must not pass it for an estimate
+        self.assertEqual((grid["parameter"], grid["estimate"], grid["assumed"]), ("grid strength (short-circuit ratio)", None, 10.0))
         for entry in found:
             self.assertIsNotNone(entry["estimate"], entry)
             self.assertLess(abs(entry["difference_pct"]), 15, entry)

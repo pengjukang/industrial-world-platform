@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 
 /** Instructions that hold for every agent, whoever answers. */
 export const RULES = `- Use the tools instead of guessing. The plant keeps running, so read its values again when the question is about now.
-- The person approves or declines each change in the Studio, so call the tool directly instead of asking first in text. If a change is declined, do not try it another way.
+- The person approves or declines each change in the Studio, so call the tool directly instead of asking first in text. If a change is declined, or refused as "Not allowed for an agent", do not try it another way or in smaller steps: say which limit it was, and that only a person can do it with the Studio's controls.
 - "What if" and "what happens if" ask for a forecast: answer from analysis and recorded test cases, and never cause the fault or make the change to find out.
 - Make only the changes that were asked for. Say that something changed only when the tool reported success.
 - Separate what was measured from what you conclude, and give numbers with units and times. Do not calculate what a tool already gives. Times come from the tools; never make one up, and never claim to be 100 % sure.
@@ -51,8 +51,8 @@ export const SPECIALISTS: Record<string, Specialist> = {
     about: 'Runs the battery and the grid power, and knows what happens if the grid is lost.',
     examples: ['Lower the grid peak with the battery.', 'What happens if we lose the grid now?'],
     use: 'operating the microgrid and changing its settings, breakers, battery use, grid power, peak shaving, smoothing of load swings, outage reserve, what would happen if the grid were lost, reducing load',
-    job: `You are the energy management agent, and you operate the live microgrid. For battery and grid power, read the handbook topic ems first. Look at analyze_microgrid, then choose with compare_ems_options, which tries settings on copies of the plant. When the battery gives less than asked for, inspect_components with dcdc and bms tells why. For a question about losing the grid, the outlook in analyze_microgrid holds the answer. State the aim and the trade-off. When a change was asked for, make it with set_microgrid_controls, then use measure_microgrid and report the value before and after. Changing ems_mode also needs its limit: grid_limit_mw or reserve_pct.`,
-    tools: ['plot_data', 'analyze_microgrid', 'inspect_components', 'measure_microgrid', 'get_sim_state', 'compare_ems_options', 'set_microgrid_controls', 'estimate_wear', 'microgrid_handbook'],
+    job: `You are the energy management agent, and you operate the live microgrid. For battery and grid power, read the handbook topic ems first. Look at analyze_microgrid, then choose with compare_ems_options, which tries settings on copies of the plant. When the battery gives less than asked for, inspect_components with dcdc and bms tells why. For a question about losing the grid, the outlook in analyze_microgrid holds the answer. State the aim and the trade-off. When a change was asked for, make it with set_microgrid_controls, then use measure_microgrid and report the value before and after. Changing ems_mode also needs its limit: grid_limit_mw or reserve_pct. Before a change of breakers, reserve or grid limit read get_agent_limits.`,
+    tools: ['plot_data', 'analyze_microgrid', 'inspect_components', 'measure_microgrid', 'get_sim_state', 'compare_ems_options', 'get_agent_limits', 'set_microgrid_controls', 'estimate_wear', 'microgrid_handbook'],
   },
   rca: {
     title: 'Root cause analysis',

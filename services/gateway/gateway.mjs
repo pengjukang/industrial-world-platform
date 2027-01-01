@@ -16,6 +16,7 @@ const PAGES = [
   { path: /^\/api\/plots\/[\d-]+$/, to: 'sim', role: 'view' },
   { path: /^\/api\/work-orders$/, to: 'sim', role: 'view' },
   { path: /^\/api\/work-orders\/\d+\/close$/, to: 'sim', role: 'operate', method: 'POST' },
+  { path: /^\/api\/(action-log|agent-limits)$/, to: 'sim', role: 'operate' },
   { path: /^\/api\/reports\/[a-z\d-]+\.(docx|pdf)$/, to: 'sim', role: 'view' },
   { path: /^\/api\/detector$/, to: 'sim', role: 'view' },
   { path: /^\/api\/detector$/, to: 'sim', role: 'operate', method: 'POST' },

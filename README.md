@@ -290,6 +290,13 @@ Other agents use the same tools as for the mill: `set_microgrid_controls` and `i
 
 The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true.
 
+#### Limits and the action log
+
+Two things do not depend on what a model says, or on what was approved in the chat:
+
+- **Limits.** The simulation service refuses an agent's command that is outside [`limits.py`](services/sim-bridge/limits.py): for example opening the grid breaker while the batteries cannot carry the load, switching off two rows at once, or a battery reserve below 40 %. People using the Studio's own controls are not bound by them. The limits cover the AI data center only, and they guard a simulation: they do not replace the protection of a real plant.
+- **The action log.** Every change an agent proposes is written to `services/sim-bridge/data/action_log.jsonl` with the question, the specialist, the decision and the result, and so is every change people make in the Studio and every refusal. When the record cannot be written, the change does not run. Each line has a checksum over the line before it, so a changed line shows. That does not protect it from someone who can rewrite the whole file. See it under **Agent → Log**, or ask the agent "what was changed today?".
+
 ### The fault detectors
 
 There are two small neural networks: one for the SST test cases, and one that watches the live data center.

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Keybo
 import { Ban, Check, Loader2, Plus, Send, Square, X, XCircle } from 'lucide-react'
 import { serviceUrl } from '../live/access'
 import { useSocket } from '../live/useSocket'
+import { ActionLog } from './ActionLog'
 import { AgentTeam } from './AgentTeam'
 import { type Member } from './teamLog'
 import { addEvent, allowed, inputLines, toolTitle, waitsAgain, type LogItem, type ToolState } from './agentLog'
@@ -127,7 +128,7 @@ export function AgentPanel({
   const [models, setModels] = useState<ModelInfo[]>([])
   const [picked, setPicked] = useState(() => localStorage.getItem(MODEL_KEY))
   const [team, setTeam] = useState<Member[]>([])
-  const [tab, setTab] = useState<'chat' | 'team'>('chat')
+  const [tab, setTab] = useState<'chat' | 'team' | 'log'>('chat')
   /** The specialist that gets the next question, instead of the main agent. */
   const [addressee, setAddressee] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
@@ -253,12 +254,15 @@ export function AgentPanel({
         </p>
       )}
       {team.length > 0 && (
-        <div className="segmented" role="group" aria-label="Show the chat or the team">
+        <div className="segmented" role="group" aria-label="Show the chat, the team or the log of actions">
           <button type="button" className={`seg-btn ${tab === 'chat' ? 'active' : ''}`} aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>
             Chat
           </button>
           <button type="button" className={`seg-btn ${tab === 'team' ? 'active' : ''}`} aria-pressed={tab === 'team'} onClick={() => setTab('team')}>
             Team
+          </button>
+          <button type="button" className={`seg-btn ${tab === 'log' ? 'active' : ''}`} aria-pressed={tab === 'log'} onClick={() => setTab('log')}>
+            Log
           </button>
         </div>
       )}
@@ -279,6 +283,15 @@ export function AgentPanel({
             onAsk={ask}
             renderText={(t) => <Answer text={t} finished />}
           />
+        </div>
+      )}
+      {tab === 'log' && (
+        <div className="agent-log scroller">
+          {log.map(
+            (item, i) =>
+              item.kind === 'tool' && item.state === 'waiting' && <ToolStep key={i} item={item} onDecide={(yes) => decide(item.id, yes)} />
+          )}
+          <ActionLog />
         </div>
       )}
       <div className="agent-log scroller" ref={logRef} role="log" hidden={tab !== 'chat'}>

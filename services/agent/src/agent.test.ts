@@ -25,7 +25,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 const TOOLS = ['get_sim_state', 'move_equipment', 'reset_simulation', 'viewer_capture_screenshot', 'analyze_microgrid', 'set_microgrid_controls', 'microgrid_handbook', 'plot_data', 'write_report']
 
 /** A chat with a scripted model and tools that only record what ran. */
-function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolResult['content'] } = {}) {
+function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolResult['content'], noLog = false } = {}) {
   const events: AgentEvent[] = []
   const seen: StepInput['messages'][] = []
   const given: StepInput[] = []
@@ -44,7 +44,13 @@ function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolRes
       return { message: next, costUsd: 0.01 }
     },
   }
+  const log: any[] = []
   const deps: Deps = {
+    log: async (entry) => {
+      if (noLog) throw new Error('no log')
+      log.push(entry)
+      return entry.id ?? 'a1'
+    },
     openModel: async () => model,
     openToolbox: async () => ({
       definitions: TOOLS.map((name) => ({ name, description: '', input_schema: { type: 'object' } })),
@@ -57,7 +63,7 @@ function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolRes
   }
   const conversation = new Conversation((e) => events.push(e), deps)
   const request = () => events.filter((e) => e.type === 'tool').at(-1) as any
-  return { conversation, events, seen, given, ran, request, closed: () => closed }
+  return { log, conversation, events, seen, given, ran, request, closed: () => closed }
 }
 
 test('every tool that can change something needs approval', async () => {
@@ -66,11 +72,11 @@ test('every tool that can change something needs approval', async () => {
     const free = toolbox.definitions.map((t) => t.name).filter((n) => !needsApproval(n))
     assert.deepEqual(free.sort(), [
       'analyze_microgrid', 'analyze_signal', 'analyze_sst_test', 'compare_ems_options', 'compare_sst_tests', 'detect_faults',
-      'estimate_parameters', 'estimate_wear', 'get_coil', 'get_fault_detector', 'get_sim_state', 'get_sst_tuning', 'get_stability_result', 'get_world_summary',
+      'estimate_parameters', 'estimate_wear', 'get_action_log', 'get_agent_limits', 'get_coil', 'get_fault_detector', 'get_sim_state', 'get_sst_tuning', 'get_stability_result', 'get_world_summary',
       'inspect_components', 'list_coils', 'list_sst_tests', 'list_system_tests', 'list_work_orders', 'list_worlds', 'measure_microgrid', 'microgrid_handbook',
       'plot_data', 'read_sst_library', 'search_sst_library', 'trace_in_code', 'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests', 'write_report',
     ])
-    assert.equal(toolbox.definitions.length, 57)
+    assert.equal(toolbox.definitions.length, 59)
     const names = new Set(toolbox.definitions.map((t) => t.name))
     for (const [id, { tools }] of Object.entries(SPECIALISTS)) {
       assert.deepEqual(tools.filter((t) => !names.has(t)), [], `${id} has tools that do not exist`)
@@ -115,6 +121,33 @@ test('a declined change does not run, and the model is told', async () => {
   const [result] = c.seen[1].at(-1)!.content as any[]
   assert.equal(result.is_error, true)
   assert.match(result.content, /^DECLINED/)
+})
+
+test('every change is recorded from the proposal to the end, and reading is not', async () => {
+  const c = chat([
+    message('tool_use', call('get_sim_state'), call('reset_simulation')),
+    message('tool_use', call('move_equipment', { id: 'a' })),
+    message('end_turn', text('Done.')),
+  ])
+  const done = c.conversation.ask('reset and move', 'claude')
+  await tick()
+  c.conversation.decide(c.request().id, false)
+  await tick()
+  c.conversation.decide(c.request().id, true)
+  await done
+  assert.deepEqual(c.log.map((e) => [e.kind, e.action]), [
+    ['proposed', 'reset_simulation'], ['declined', 'reset_simulation'],
+    ['proposed', 'move_equipment'], ['approved', 'move_equipment'], ['done', 'move_equipment'],
+  ])
+  assert.equal(c.log[0].question, 'reset and move')
+  assert.equal(c.log[3].id, 'a1')
+})
+
+test('without the record nothing is changed, but reading still works', async () => {
+  const c = chat([message('tool_use', call('get_sim_state'), call('reset_simulation')), message('end_turn', text('It was not recorded.'))], { noLog: true })
+  await c.conversation.ask('reset', 'claude')
+  assert.deepEqual(c.ran.map((r: any) => r[0]), ['get_sim_state'])
+  assert.match(JSON.stringify(c.seen[1].at(-1)), /NOT RUN/)
 })
 
 test('stopping declines what waits, runs nothing more, and the chat can go on', async () => {

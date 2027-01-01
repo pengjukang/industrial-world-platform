@@ -1,5 +1,6 @@
 import http from 'node:http'
 import { WebSocketServer } from 'ws'
+import { writeActionLog } from './actionLog.js'
 import { Conversation } from './conversation.js'
 import { listModels, openModel } from './models.js'
 import { TEAM } from './specialists.js'
@@ -39,7 +40,7 @@ wss.on('connection', (ws) => {
   const send = (msg: unknown) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg))
   }
-  const conversation = new Conversation(send, { openModel, openToolbox })
+  const conversation = new Conversation(send, { openModel, openToolbox, log: writeActionLog })
   const sendModels = async () => send({ type: 'models', models: await listModels() })
 
   const handle = async (msg: any) => {

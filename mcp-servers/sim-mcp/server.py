@@ -34,7 +34,8 @@ def _fetch(method: str, path: str, body: dict | None = None):
     """The parsed reply, or {"ok": False, ...} when the simulation refused or is not running."""
     try:
         with httpx.Client(timeout=30.0) as client:
-            r = client.request(method, f"{SIM_URL}{path}", json=body)
+            # The simulation holds commands of an agent to its fixed limits (services/sim-bridge/limits.py)
+            r = client.request(method, f"{SIM_URL}{path}", json=body, headers={"x-forgeworld-actor": "agent"})
             if r.is_error:
                 return {"ok": False, "status": r.status_code, "error": r.text}
             return r.json()
@@ -207,7 +208,8 @@ def set_microgrid_controls(
     charges to reserve_pct (25-95) for an outage. battery_mw works in "manual" only.
     load_profile: "training" swings the racks' power, "steady" holds it. rack_load_pct: 0-100.
     breakers: e.g. {"dc_feeder_1": false} opens one: hv_incoming, hv_sst_1 to _3, dc_feeder_1 to
-    dc_feeder_12 (four rows for each SST), dc_battery_1 to _3. running: false pauses the simulation."""
+    dc_feeder_12 (four rows for each SST), dc_battery_1 to _3. running: false pauses the simulation.
+    Fixed limits hold for agents, see get_agent_limits: a change outside them is refused, also when it was approved."""
     given = {"ems_mode": ems_mode, "grid_limit_mw": grid_limit_mw, "reserve_pct": reserve_pct, "battery_mw": battery_mw,
              "load_profile": load_profile, "rack_load_pct": rack_load_pct, "breakers": breakers, "running": running}
     return _req("POST", "/api/controls", {k: v for k, v in given.items() if v is not None})
@@ -232,6 +234,19 @@ def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None, 
         "/api/disturbance",
         {"delta_mm": delta_mm, "equipment_id": equipment_id, "kind": kind},
     )
+
+
+@mcp.tool()
+def get_agent_limits() -> str:
+    """The fixed limits for what you may change in the live data center. They hold whatever a person approves in the chat."""
+    return _req("GET", "/api/agent-limits")
+
+
+@mcp.tool()
+def get_action_log(count: int = 15, by: str | None = None) -> str:
+    """Permanent record of actions, newest first: what an agent proposed and why, who approved or declined it, how it ended, what
+    the limits refused, and what people changed in the Studio. by: "agent" or "person"; both when left out. Nobody can edit it."""
+    return json.dumps(_fetch("GET", f"/api/action-log?{urlencode({'count': max(1, min(40, count)), **({'by': by} if by else {})})}"), ensure_ascii=False)
 
 
 @mcp.tool()
