@@ -112,7 +112,7 @@ const TITLES: Record<string, string> = {
   estimate_wear: 'Estimate the wear',
   estimate_parameters: 'Estimate plant parameters',
   compare_ems_options: 'Compare battery settings',
-  search_sst_tuning: 'Search better SST controller gains',
+  search_sst_tuning: 'Search better controller gains',
   get_sst_tuning: 'Read the tuning result',
   run_stability_sweep: 'Sweep the frequencies at the 35 kV connection',
   get_stability_result: 'Read the stability margins',

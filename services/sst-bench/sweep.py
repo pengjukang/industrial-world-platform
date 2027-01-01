@@ -51,7 +51,7 @@ def main(kind: str, setting: dict[str, float], file: str) -> None:
     engine.SCENARIOS["SWEEP"] = ("", "", lambda t: fixed, {"g": "", "t": 99.0, "v": [], "check": None})
     bench = engine.LiveEngine("SWEEP", "AVG")
     plant, control, _, _ = bench.models[0]
-    set_gains(bench.P, setting.get("gains", {}))
+    set_gains(bench, setting.get("gains", {}))
     knows_the_grid(control.scr_block, scr)
     dt, grid = engine.DT, plant.P.grid
     f1 = float(grid.f_nom)

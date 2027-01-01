@@ -39,7 +39,7 @@ from plant import PlantAdapter, plant_coils
 from plant_client import PlantConfigError
 from sst_tests import CASES, MODEL, RECORD_SEC, Run, SstTests
 from stability import StabilityStudies, setting_of
-from tuning import Tuning
+from tuning import CONVERTERS, Tuning
 from twin import MODEL_VERSION, TWIN_DIR, HsmTwin, hmi_page
 from work_orders import WorkOrders
 
@@ -55,7 +55,7 @@ twin = HsmTwin(CoilHistory(DATA_DIR / "coils.jsonl"), MillState(DATA_DIR / "mill
 coils = {"simulation": twin.history, **plant_coils(DATA_DIR)}
 tests = AiDatacenter.tests = SstTests(DATA_DIR / "sst_tests")
 tests.companion = detection.Companion()
-tuning = Tuning(DATA_DIR / "sst_tuning.json")
+tunings = {"sst": Tuning(DATA_DIR / "sst_tuning.json"), "dcdc": Tuning(DATA_DIR / "dcdc_tuning.json", converter="dcdc")}
 stability = StabilityStudies(DATA_DIR / "stability")
 plot_store = plots.PlotStore(DATA_DIR / "plots")
 work_orders = WorkOrders(DATA_DIR / "work_orders.json")
@@ -270,21 +270,25 @@ def ems_options(aim: str) -> dict[str, Any]:
 
 class TuningCommand(BaseModel):
     gains: list[str] = []
+    converter: Literal["sst", "dcdc"] = "sst"
 
 
 @app.get("/api/sst-tuning")
-def get_tuning() -> dict[str, Any]:
-    return tuning.progress()
+def get_tuning(converter: Literal["sst", "dcdc"] = "sst") -> dict[str, Any]:
+    return tunings[converter].progress()
 
 
 @app.post("/api/sst-tuning")
 def start_tuning(command: TuningCommand) -> dict[str, Any]:
-    """Search better controller gains for the SST. Takes minutes and changes nothing in the twin."""
+    """Search better gains for the SST or the battery's DC/DC converter. Takes minutes and changes nothing in the twin."""
+    busy = next((t for t in tunings.values() if t.progress()["state"] == "searching"), None)
+    if busy:
+        raise HTTPException(409, f"A search for the {CONVERTERS[busy.converter].name} is running; about {busy.progress()['minutes_left_about'] or 20} minutes left. One at a time.")
     try:
-        tuning.start(command.gains)
+        tunings[command.converter].start(command.gains)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"ok": True, **tuning.status}
+    return {"ok": True, **tunings[command.converter].progress()}
 
 
 class SweepCommand(BaseModel):

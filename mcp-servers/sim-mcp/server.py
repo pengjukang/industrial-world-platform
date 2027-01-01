@@ -15,6 +15,7 @@ import os
 import re
 import time
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -406,37 +407,39 @@ def _tuning_report(found: dict) -> str:
     """The verdict first; a result that is no better is not laid out like a proposal."""
     if found.get("state") == "searching":
         found["next"] = ("The search goes on by itself, also when this chat is closed. Do not read it again now. Tell the person how far it is, about how "
-                         "many minutes are left, and to ask later for the tuning result.")
+                         "many minutes are left, and to ask later for the tuning result: nobody is told by itself when it is done.")
     if found.get("state") != "done" or "design" not in found:
         return json.dumps(found, ensure_ascii=False)
     better, best = found["better_than_design"], found["gains_as_multiples_of_design"]
-    units = "dip_v, overshoot_v, sag_dip_v, ripple_v: volts on the 800 V bus, smaller is better. link_max_v: highest link voltage in volts"
+    units = ("dip_v, overshoot_v, ripple_v: volts on the 800 V bus, smaller is better. sag_dip_v: in a grid voltage sag. link_max_v: highest link voltage in volts. "
+             "grid_loss_dip_v, grid_loss_error_v: dip and remaining error when the battery holds the bus alone. battery_overshoot_mw: peak above its final power")
     return json.dumps({
         "verdict": found.get("verdict") or ("Worth trying" if better else "Keep the design: nothing found that is clearly better"),
         "gains_to_use": best if better else "the design, all 1.0",
         "best_found_as_multiples_of_design": best, "score_design_is_1": found["score"], "score_on_other_plants": found["score_other_plants"],
         "design": found["design"], "best_found": found["proposed"], "units": units, "finished_at": found["finished_at"],
-        "about": found["about"],
+        **{k: found[k] for k in ("settings", "at_the_edge_of_the_range", "limits_of_the_model") if k in found}, "about": found["about"],
     }, ensure_ascii=False)
 
 
 @mcp.tool()
-def search_sst_tuning(gains: list[str] | None = None, again: bool = False) -> str:
-    """Start a search for better SST controller gains on the full SST model, on a strong and a weak grid.
-    gains: energy_p, energy_i, feedforward, bus_trim, current_p; all when left out. It computes for
-    ten minutes to half an hour in the background and changes nothing. Do not wait for it: say that it runs. When there is
+def search_sst_tuning(converter: Literal["sst", "dcdc"], gains: list[str] | None = None, again: bool = False) -> str:
+    """Start a search for better controller gains on the full SST model, on a strong and a weak grid.
+    converter: "dcdc" when the DC/DC converter of the battery (DAB, BESS converter) is asked about, "sst" for the SST controller.
+    gains: sst: energy_p, energy_i, feedforward, bus_trim, current_p; dcdc: droop, response_time, restoration; all when left
+    out. It computes for ten minutes to half an hour in the background and changes nothing. Do not wait for it: say that it runs. When there is
     a result already it is returned instead, unless again is true."""
-    latest = _fetch("GET", "/api/sst-tuning")
+    latest = _fetch("GET", f"/api/sst-tuning?converter={converter}")
     if latest.get("state") == "searching" or (latest.get("state") == "done" and not again):
         return _tuning_report(latest)
-    return _tuning_report(_fetch("POST", "/api/sst-tuning", {"gains": gains or []}))
+    return _tuning_report(_fetch("POST", "/api/sst-tuning", {"gains": gains or [], "converter": converter}))
 
 
 @mcp.tool()
-def get_sst_tuning() -> str:
-    """The latest search for SST controller gains: how far it is, or the proposed gains as multiples of the
+def get_sst_tuning(converter: Literal["sst", "dcdc"]) -> str:
+    """The latest search for controller gains of the SST ("sst") or of the battery's DC/DC converter ("dcdc"): how far it is, or the proposed gains as multiples of the
     design with bus dip, overshoot, ripple and current before and after. Read it once; it does not wait."""
-    return _tuning_report(_fetch("GET", "/api/sst-tuning"))
+    return _tuning_report(_fetch("GET", f"/api/sst-tuning?converter={converter}"))
 
 
 def _with_plots(found: dict) -> str:
@@ -470,7 +473,8 @@ def run_stability_sweep(scr: float = 10, load_pct: float | None = None, battery_
     full SST model, sweeps 2 Hz to 5 kHz with small injections, and works out impedances, Middlebrook ratio, Nyquist curves,
     gain and phase margins. scr: short-circuit ratio of the grid for the whole plant, 1.2 to 40. load_pct: load of each SST,
     as now in the live twin when left out. battery_mw: of the whole plant, discharging positive. ssts: how many are connected.
-    gains: multiples of the design gains to try (energy_p, energy_i, feedforward, bus_trim, current_p). Takes some minutes
+    gains: multiples of the design gains to try (energy_p, energy_i, feedforward, bus_trim, current_p;
+    of the battery's DC/DC converter: droop, response_time, restoration). Takes some minutes
     and changes nothing in the live twin; the same setting is not computed twice. Then get_stability_result."""
     body = {"scr": scr, "battery_mw": battery_mw, "ssts": ssts, "gains": gains or {}} | ({"load_pct": load_pct} if load_pct else {})
     return _with_plots(_fetch("POST", "/api/stability", body))
@@ -531,7 +535,8 @@ def search_sst_library(query: str, source: str = "") -> str:
     limits, protection, known open points. Use technical English words, or names such as CTL-04, PRT-03, v_link_ov_trip.
     source: "this_sst" (design basis and review of the 35 kV SST of this data center), "code" (its control code),
     "spec_pack" (full design, hardware, controls and test specifications, but of a 13.8 kV delta SST, another machine);
-    empty searches all three. Read a hit with read_sst_library before you answer from it."""
+    "settings" (src/pinn_sst/sst_params.py: every setting of the SST, its controllers and the battery's DC/DC converter, with the value
+    in use; ask here first for any gain, limit, delay or rating); empty searches all. Read a hit with read_sst_library before you answer from it."""
     found = library.library()
     if found is None:
         return library.MISSING

@@ -1,7 +1,9 @@
 """Search and tracing in the specifications and control code, on a small library made up for the test."""
 
 import json
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import library
@@ -61,6 +63,36 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(found["count"], {"set_at": 1, "used_at": 1})
         self.assertEqual(len(found["compiler"]), 1)
         self.assertFalse(json.loads(server.trace_in_code("trip"))["ok"])
+
+    def test_settings_have_the_value_in_use(self) -> None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+        import build_library
+
+        source = """class AttrDict(dict):
+    __getattr__, __setattr__ = dict.__getitem__, dict.__setitem__
+def _build_base_params():
+    P = AttrDict(
+        bus=AttrDict(
+            R_d=0.01,
+            tau_bess=1e-3,      # answer of the battery converter (s)
+        ),
+        ctl=AttrDict(ctl01=AttrDict(Kp_i=97.7)),
+    )
+    return P
+def sst_build_params(grid_class):
+    P = _build_base_params()
+    P.bus.R_d *= 0.5  # same droop voltage
+    return P
+"""
+        files = {build_library.PARAMS: source.encode(), "controllers/components.py": b"class CTL01PRCurrentBlock:\n"}
+        found = {e["id"]: e for e in build_library.settings(files, Path(sys.executable))}
+        self.assertEqual(set(found), {"setting bus.R_d", "setting bus.tau_bess", "setting ctl.ctl01.Kp_i"})
+        self.assertIn("data center: 0.005\nWritten in the file, for the 13.8 kV base: 0.01\nSet again at line 14", found["setting bus.R_d"]["text"])
+        self.assertIn("answer of the battery converter", found["setting bus.tau_bess"]["text"])
+        self.assertIn("PR Current loop, gain", found["setting ctl.ctl01.Kp_i"]["title"])
+        shelf = library.Library({**DATA, "entries": [*DATA["entries"], *found.values()]})
+        self.assertEqual(shelf.search("battery DC/DC converter droop R_d", "settings")[0]["id"], "setting bus.R_d")
+        self.assertEqual(shelf.read("P.bus.R_d")["id"], "setting bus.R_d")
 
     def test_without_the_library_the_agent_is_told(self) -> None:
         with mock.patch.object(library, "library", lambda: None):

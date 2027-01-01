@@ -266,7 +266,7 @@ What they work with, and how far it goes:
 - **Parameter estimation** (`parameters.py`): loss curve, junction temperature, grid resistance and battery capacity by least squares, each with the error of the method.
 - **Plots** (`plots.py`): ask for any recorded data as a plot: live signals of the plant, of each SST or of a single machine, signals of one or several SST test cases, finished coils of the mill, over time or as a spectrum. The simulation draws them from the recorded values, so the model cannot change a curve; each unit gets its own panel.
 - **Wideband stability** (`stability.py`, `services/sst-bench/sweep.py`): on request, recorders at the 35 kV connection and the 800 V bus of the full SST model and a frequency sweep from 2 Hz to 5 kHz. It gives the SST's admittance in the dq frame, the Middlebrook ratio, Nyquist curves, gain and phase margins, and the grid strength below which instability is expected; the chat shows the plots. A sweep takes two to three minutes and changes nothing. Checked against time simulation: sweeps at short-circuit ratios of 10 and 2.5 both put the limit at 1.7; over time the swing dies out at 1.8 and stays at 1.5. It is a small-signal result of the averaged 50 Hz model, with equal SSTs and a grid without cable capacitance or other plants.
-- **Control tuning** (`tuning.py`): searches five SST controller gains on the full SST model, on a strong and a weak grid, and checks the best on two plants with other tolerances. It only proposes; nothing is changed. The search runs in the background for ten minutes to half an hour; the agent says how far it is, and you ask again later. With engine `f2dd5cc` it found gains that score about 8 % better than the design; they have not been tried on all 42 test cases.
+- **Control tuning** (`tuning.py`): searches five gains of the SST controller, or three of the battery's DC/DC converter (droop, response time, and how fast the SST takes the load back), on the full SST model, on a strong and a weak grid, and checks the best on two plants with other tolerances. It only proposes; nothing is changed. The search runs in the background for ten minutes to half an hour; the agent says how far it is, and you ask again later. With engine `f2dd5cc` it found gains that score about 8 % better than the design; they have not been tried on all 42 test cases.
 - **Battery settings** (`ems_optimizer.py`): tries ten settings on copies of the live plant in a few seconds and ranks them by the aim.
 - **Fault detector** (`services/sst-bench/detector`, `detection.py`): a neural network that names faults in the test cases from measured signals; see below.
 - The knowledge comes from `mcp-servers/sim-mcp/microgrid_handbook.md`, read one topic at a time so that it fits a small local model. There are no service records, parts lists or maker's manuals behind it.
@@ -274,10 +274,10 @@ What they work with, and how far it goes:
 The specifications and the C code are not public, so they are not in this repository. Collect them on your machine into `library/`, which git and the Docker images leave out, and again after a change in those projects:
 
 ```bash
-python scripts/build_library.py --model ../PINN_SST_ISOP_improved --specs ../SST
+python scripts/build_library.py --model ../PINN_SST_ISOP_improved --model-commit f2dd5cc --specs ../SST
 ```
 
-Only committed files are read. Without the library the agent answers from its handbook and says so. With a Claude model, the passages it reads are sent to Anthropic like the rest of the chat; the local model keeps them here.
+The settings of the SST and of the battery's DC/DC converter come from `src/pinn_sst/sst_params.py`, each with the value in the file and the value in use after its scaling to 35 kV. Only committed files are read. Without the library the agent answers from its handbook and says so. With a Claude model, the passages it reads are sent to Anthropic like the rest of the chat; the local model keeps them here.
 
 Other agents use the same tools as for the mill: `set_microgrid_controls` and `inject_disturbance` list what the data center accepts. `list_sst_tests`, `run_sst_tests`, `play_sst_test` and `stop_sst_tests` handle the test cases.
 

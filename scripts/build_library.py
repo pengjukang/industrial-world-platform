@@ -35,6 +35,24 @@ SPEC_DOCS = {
     "09_Modeling_Specification": ("modeling_spec", ANY),
 }
 CODE = ("src/c/", "include/", "src/pinn_sst/controllers/", "src/pinn_sst/plant/", "src/pinn_sst/physics/", "src/pinn_sst/sst_params.py")
+PARAMS = "src/pinn_sst/sst_params.py"  # every setting of plant and controller
+GRID_CLASS = "cfg_35kV"
+# Prints the settings of one grid class after all scaling and loop design, by path
+RUN = """
+import json, sys
+from sst_params import sst_build_params
+def flat(node, path=""):
+    for key, value in node.items():
+        name = f"{path}{key}"
+        if isinstance(value, dict):
+            yield from flat(value, name + ".")
+        elif getattr(value, "size", 1) > 12:
+            yield name, f"array of shape {value.shape}, {value.min():.6g} to {value.max():.6g}"
+        else:
+            value = value.tolist() if hasattr(value, "tolist") else value
+            yield name, f"{value:.6g}" if isinstance(value, float) else str(value)[:300]
+print(json.dumps(dict(flat(sst_build_params(sys.argv[1])))))
+"""
 NOT_CODE = ("pinn_weights.h",)  # only numbers of a neural network
 
 
@@ -95,6 +113,56 @@ def python_functions(text: str) -> list[tuple[str, int, int]]:
     return found
 
 
+def settings(files: dict[str, bytes], python: Path) -> list[dict]:
+    """One entry for every setting in sst_params.py: the value in the file, and the one this SST runs with after the
+    file's own scaling from its 13.8 kV base to the grid class."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name, data in files.items():
+            path = Path(folder, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        run = subprocess.run([python, "-B", "-W", "ignore", "-c", RUN, GRID_CLASS], cwd=folder, check=True, capture_output=True, text=True,
+                             env={"PYTHONPATH": str(Path(folder, PARAMS).parent)}, timeout=120)
+    used = json.loads(run.stdout.splitlines()[-1])
+    lines = files[PARAMS].decode().splitlines()
+    blocks = "".join(d.decode() for n, d in files.items() if n.endswith("controllers/components.py"))
+    groups = {f"ctl{n}": re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name) + " loop" for n, name in re.findall(r"class CTL(\d+)_?\d*([A-Z]\w+?)Block", blocks)}
+    written: dict[str, tuple[int, str]] = {}
+
+    def visit(call: ast.Call, path: str) -> None:
+        for item in call.keywords:
+            if isinstance(item.value, ast.Call) and getattr(item.value.func, "id", "") == "AttrDict":
+                visit(item.value, f"{path}{item.arg}.")
+            else:
+                written[f"{path}{item.arg}"] = (item.value.lineno, ast.unparse(item.value)[:300])
+
+    base = next(n for n in ast.parse("\n".join(lines)).body if isinstance(n, ast.FunctionDef) and n.name == "_build_base_params")
+    for node in base.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            visit(node.value, "")
+    changed: dict[str, list[int]] = {}
+    for n, line in enumerate(lines, 1):
+        for name in re.findall(r"^\s*P\.([\w.]+)\s*[-+*/]?=(?!=)", line):
+            changed.setdefault(name, []).append(n)
+    entries = []
+    for name in dict.fromkeys([*written, *used]):
+        leaf = re.compile(rf"\b{re.escape(name.rsplit('.', 1)[-1])}\s*=(?!=)")
+        line, value = written.get(name, (changed[name][0] if name in changed else next((n for n, x in enumerate(lines, 1) if leaf.search(x)), 1), ""))
+        comment = lines[line - 1].partition("#")[2].strip() if name in written or name in changed else ""
+        text = [name]
+        if name in used:
+            text.append(f"Value in the SST of this data center: {used[name]}")
+        if value:
+            text.append(f"Written in the file, for the 13.8 kV base: {value}")
+        text += [f"Meaning: {comment}"] if comment else []
+        text += [f"Set again at line {n}: {lines[n - 1].strip()[:160]}" for n in changed.get(name, [])[:4]]
+        group = groups.get(name.split(".")[-2], "") if "." in name else ""
+        about = ", ".join(x for x in (group, "gain" if re.search(r"\.K[pir]_|\.k_", name) else "", "battery DC/DC converter" if re.search(r"(?i)bess|dab|bat_", name) or name == "bus.R_d" else "") if x)
+        entries.append({"id": f"setting {name}", "title": f"{name}{f' ({about})' if about else ''}", "machine": STAR, "file": PARAMS, "line": line,
+                        "kind": "setting", "text": "\n".join(text)})
+    return entries
+
+
 def compiler_findings(files: dict[str, bytes]) -> list[str]:
     """What the C compiler's own analysis has to say; nothing is run."""
     gcc = shutil.which("gcc")
@@ -117,20 +185,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, required=True, help="project with docs/DESIGN_BASIS.md and the controller code")
     parser.add_argument("--specs", type=Path, required=True, help="project with docs/01_Design_Spec.md and the other specifications")
+    parser.add_argument("--model-commit", default="HEAD", help="commit of the SST model, the one services/sst-bench/engine was copied from")
+    parser.add_argument("--python", type=Path, default=OUT.parent.parent / "services/sim-bridge/.venv/bin/python", help="a Python with NumPy and SciPy")
     args = parser.parse_args()
     entries: list[dict] = []
     files: dict[str, list[str]] = {}
     commits = {}
-    for role, folder in (("model", args.model), ("specs", args.specs)):
-        commits[role] = git(folder, "rev-parse", "--short", "HEAD").decode().strip()
+    for role, folder, commit in (("model", args.model, args.model_commit), ("specs", args.specs, "HEAD")):
+        commits[role] = git(folder, "rev-parse", "--short", commit).decode().strip()
     for stem, name in MODEL_DOCS.items():
         source = f"docs/{stem}.md"
-        entries += sections(name, STAR, git(args.model, "show", f"HEAD:{source}").decode(), source)
+        entries += sections(name, STAR, git(args.model, "show", f"{commits['model']}:{source}").decode(), source)
     for stem, (name, machine) in SPEC_DOCS.items():
         source = f"docs/{stem}.md"
         entries += sections(name, machine, git(args.specs, "show", f"HEAD:{source}").decode(), source)
-    with tarfile.open(fileobj=io.BytesIO(git(args.model, "archive", "HEAD", "src", "include"))) as tar:
+    with tarfile.open(fileobj=io.BytesIO(git(args.model, "archive", commits["model"], "src", "include"))) as tar:
         archive = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}  # type: ignore[union-attr]
+    entries += settings(archive, args.python)
     for source, data in archive.items():
         if not source.startswith(CODE) or source.endswith(NOT_CODE) or not source.endswith((".c", ".h", ".py")) or not data.strip():
             continue
@@ -148,8 +219,8 @@ def main() -> None:
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(library, ensure_ascii=False))
     OUT.chmod(0o600)
-    documents = sum(e["kind"] == "document" for e in entries)
-    print(f"{OUT}: {documents} sections, {len(entries) - documents} functions in {len(files)} files, "
+    count = {k: sum(e["kind"] == k for e in entries) for k in ("document", "setting", "code")}
+    print(f"{OUT}: {count['document']} sections, {count['setting']} settings, {count['code']} functions in {len(files)} files, "
           f"{len(library['compiler'])} compiler findings, model {commits['model']}, specifications {commits['specs']}")
 
 

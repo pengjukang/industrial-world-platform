@@ -18,6 +18,7 @@ PAGE = 6000  # characters, so that a small model keeps the overview
 SOURCES = {
     "this_sst": "design basis, review and module specification of the 35 kV SST of this data center",
     "spec_pack": "design, hardware, plant, controls and test specifications of the 13.8 kV delta SST, another machine",
+    "settings": "every setting of plant and controllers of the 35 kV SST of this data center, from src/pinn_sst/sst_params.py",
     "code": "control code of the 35 kV SST, in C and Python",
 }
 
@@ -32,7 +33,7 @@ def _words(text: str) -> list[str]:
 
 
 def source_of(entry: dict[str, Any]) -> str:
-    return "code" if entry["kind"] == "code" else "this_sst" if entry["machine"].startswith("35 kV") else "spec_pack"
+    return {"code": "code", "setting": "settings"}[entry["kind"]] if entry["kind"] != "document" else "this_sst" if entry["machine"].startswith("35 kV") else "spec_pack"
 
 
 class Library:
@@ -61,7 +62,7 @@ class Library:
         return found
 
     def text(self, entry: dict[str, Any]) -> str:
-        return entry["text"] if entry["kind"] == "document" else "\n".join(self.files[entry["file"]][entry["line"] - 1 : entry["end"]])
+        return entry["text"] if entry["kind"] != "code" else "\n".join(self.files[entry["file"]][entry["line"] - 1 : entry["end"]])
 
     def search(self, query: str, source: str = "", count: int = 6) -> list[dict[str, Any]]:
         """Ranked with BM25: rare words of the question count most."""
@@ -83,12 +84,12 @@ class Library:
         lines = [x for _, x in numbered]
         best = max(range(len(lines)), key=lambda i: len(wanted & set(_words(lines[i]))), default=0)
         line = numbered[best][0] if numbered else entry["line"]
-        return {"id": entry["id"], "title": entry["title"], "about": entry["machine"], "where": f"{entry['file']}:{line}",
-                "says": " ".join(lines[best : best + 2])[:350]}
+        return {"id": entry["id"], "title": entry["title"], "about": entry["machine"], "where": f"{entry['file']}:{entry['line'] if entry['kind'] == 'setting' else line}",
+                "says": (" | ".join(lines) if entry["kind"] == "setting" else " ".join(lines[best : best + 2]))[:350]}
 
     def read(self, name: str, part: int = 1) -> dict[str, Any]:
         name = name.strip()
-        entry = self.by_id.get(name.lower())
+        entry = self.by_id.get(name.lower()) or self.by_id.get(f"setting {name.lower().removeprefix('p.')}")
         lines = re.fullmatch(r"(.+?):(\d+)(?:-(\d+))?", name)
         if entry is None and lines:
             path = next((f for f in self.files if f.endswith(lines[1])), None)

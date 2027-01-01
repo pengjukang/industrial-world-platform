@@ -12,7 +12,7 @@ import ems_optimizer
 import parameters
 from datacenter import AiDatacenter
 from sst_tests import CATALOGUE
-from tuning import GAINS, Tuning
+from tuning import DCDC_GAINS, GAINS, Tuning
 from work_orders import WorkOrders
 
 
@@ -134,12 +134,13 @@ class CoolingTest(unittest.TestCase):
 
 
 class TuningTest(unittest.TestCase):
-    def search(self, best: dict[str, float], file: Path | None = None) -> dict:
-        def run(gains: dict[str, float], plant: str) -> dict[str, float]:
+    def search(self, best: dict[str, float], file: Path | None = None, converter: str = "sst") -> dict:
+        def run(gains: dict[str, float], plant: str, converter: str) -> dict[str, float]:
             off = 1 + sum(abs(gains.get(k, 1.0) - v) for k, v in best.items())
-            return {"dip_v": 60 * off, "overshoot_v": 30 * off, "sag_dip_v": 20, "ripple_v": 3, "link_over_v": 80, "grid_current_pu": 1, "tripped": 0.0}
+            return {"dip_v": 60 * off, "overshoot_v": 30 * off, "sag_dip_v": 20, "ripple_v": 3, "link_over_v": 80, "grid_current_pu": 1, "tripped": 0.0,
+                    "grid_loss_dip_v": 14 * off, "grid_loss_error_v": 8 * off, "battery_overshoot_mw": 0.3 * off}
 
-        tuning = Tuning(file, run=run)
+        tuning = Tuning(file, run=run, converter=converter)
         tuning.start([])
         with self.assertRaises(ValueError):
             tuning.start(["no_such_gain"])
@@ -159,6 +160,14 @@ class TuningTest(unittest.TestCase):
             self.assertEqual(Tuning(file).status, found)
             with mock.patch.dict(CATALOGUE, engine="other"):  # its controllers may differ
                 self.assertEqual(Tuning(file).status["state"], "not run")
+
+    def test_the_dcdc_converter_has_its_own_gains(self) -> None:
+        found = self.search({"response_time": 0.42}, converter="dcdc")
+        self.assertEqual(found["state"], "done", found)
+        self.assertEqual(set(found["gains_as_multiples_of_design"]), set(DCDC_GAINS))
+        self.assertEqual(found["at_the_edge_of_the_range"], ["response_time"])
+        self.assertIn("1 now", found["settings"]["response_time"])
+        self.assertIn("cannot be tuned here", found["limits_of_the_model"])
 
     def test_progress_tells_the_time_left(self) -> None:
         tuning = Tuning()

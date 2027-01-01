@@ -126,7 +126,7 @@ def run(case: str, seconds: float | None = None, gains: dict[str, float] | None 
     if gains:
         from tune import set_gains
 
-        set_gains(bench.P, gains)
+        set_gains(bench, gains)
     f_nominal = bench.P.grid.f_nom
     for n in range(round((seconds or opt["t"]) / engine.DT / RECORD_STEPS)):
         bench.advance(RECORD_STEPS)
