@@ -391,6 +391,25 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 await other.get_node(plc.nodes["f1.force"].nodeid).write_value(1.0)
             self.assertGreater(self.changes, before)
 
+    async def test_stopping_works_when_a_cancellation_is_swallowed(self) -> None:
+        plant, swallowed = self.plant(), 0
+
+        async def stubborn() -> None:
+            nonlocal swallowed
+            while True:
+                try:
+                    await asyncio.sleep(60)
+                except asyncio.CancelledError:
+                    swallowed += 1
+                    if swallowed == 2:
+                        raise
+
+        await plant.stop()
+        plant._task = asyncio.create_task(stubborn())
+        await asyncio.sleep(0)
+        await asyncio.wait_for(plant.stop(), 5)
+        self.assertEqual(swallowed, 2)
+
     async def test_coils_of_a_simulated_plc_are_kept_apart(self) -> None:
         async with Plc(self.endpoint) as plc:
             coils = plant_coils(self.folder)

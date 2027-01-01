@@ -325,8 +325,10 @@ class PlantAdapter(SimulationAdapter):
 
     async def stop(self) -> None:
         if self._task:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
+            # The OPC UA library can swallow a cancellation while it connects, and the reader would go on.
+            while not self._task.done():
+                self._task.cancel()
+                await asyncio.wait({self._task}, timeout=0.5)
             self._task = None
 
     def _received(self, values: dict[str, Any], missing: dict[str, str]) -> None:
