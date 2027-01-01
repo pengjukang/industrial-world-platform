@@ -80,7 +80,7 @@ def _compact_datacenter(state: dict) -> dict:
                                       for k in ("power_kw", "voltage_v", "temp_c") if k in found[0]}}
         for row, found in racks.items()
     }
-    hidden = ("tags", "equipment", "world_ids", "summary", "adapter", "sst_tests")
+    hidden = ("tags", "equipment", "world_ids", "summary", "adapter", "sst_tests", "system_tests")
     small = {k: v for k, v in state.items() if k not in hidden}
     if test := small.get("sst_test"):
         links = test.get("link") or []
@@ -91,7 +91,7 @@ def _compact_datacenter(state: dict) -> dict:
     unused = {"manual": ("grid_limit_mw", "reserve_pct"), "smooth": ("battery_mw", "grid_limit_mw"), "limit_grid": ("battery_mw",),
               "reserve": ("battery_mw", "grid_limit_mw")}.get(small["controls"].get("ems_mode"), ())
     small["controls"] = {k: v for k, v in small["controls"].items() if k not in unused}
-    if small.get("alarms") and "sst_test" not in small:
+    if small.get("alarms") and "sst_test" not in small and "system_test" not in small:
         small["about_alarms"] = ("These are symptoms. Cause and next step of an alarm at a battery converter, BMS or coolant unit come from "
                                  "inspect_components, which the monitoring specialist has; do not answer what is wrong without it")
     return {**small, "equipment": equipment, "racks_min_max": ranges}
@@ -247,13 +247,14 @@ def _nearest(wanted: str, cases: list[dict]) -> list[str]:
 
 @mcp.tool()
 def list_sst_tests(case: str | None = None) -> str:
-    """List the 42 test cases of the SST dashboard (35 kV solid-state transformer) with their latest
+    """List the 42 test cases of the SST dashboard (35 kV solid-state transformer) and 6 electrical cases of the
+    battery's DC/DC converter (area dcdc, ids DCDC_...) with their latest
     results: normal operation, load changes, grid faults, protection, DC short circuits and so on.
     With case, the measured result of every check of that one. passed is null for a case that has
     not been run. They are computed by the dashboard's own model of a 50 Hz, 9.3 MW transformer,
     not by the 60 Hz model of the live data center; say so when presenting results.
     Not for a frequency sweep, stability margins or a grid of a given short-circuit ratio: that is run_stability_sweep,
-    which the specialist stability has."""
+    which the specialist stability has. Tests of the whole data center, and of battery cells, BMS and cooling: list_system_tests."""
     found = _fetch("GET", "/api/sst-tests")
     if "cases" not in found:
         return json.dumps(found, indent=2)
@@ -263,13 +264,13 @@ def list_sst_tests(case: str | None = None) -> str:
             return json.dumps(match, indent=1)
         near = _nearest(case, found["cases"])
         return json.dumps({"ok": False, "error": f"Unknown SST test '{case}'. " + (f"Did you mean: {', '.join(near)}" if near else "Leave case out for the list")})
-    keys = ("id", "title", "group", "status", "passed", "finished_at")
+    keys = ("id", "title", "group", "area", "status", "passed", "finished_at")
     return json.dumps({"model": found["model"], "cases": [{k: c[k] for k in keys} for c in found["cases"]]}, indent=1)
 
 
 @mcp.tool()
 def run_sst_tests(cases: list[str] | None = None) -> str:
-    """Not for a sweep or for stability margins. Compute SST test cases again (ids from list_sst_tests, or all 42 when left out) and play them in
+    """Not for a sweep or for stability margins. Compute SST test cases again (ids from list_sst_tests, or all 48 when left out) and play them in
     slow motion through the AI data center in the 3D view, which must be the selected world. The live
     values wait meanwhile, for everyone. This waits up to 45 seconds for the result; one case takes half a
     minute to a few minutes. When finished is false, call wait_for_sst_tests, never this again. Then
@@ -303,6 +304,57 @@ def wait_for_sst_tests(max_seconds: int = 45) -> str:
             return json.dumps({"finished": not open_cases, "still_open": len(open_cases), "next": open_cases[:4],
                                "not_passed": failed})
         time.sleep(1)
+
+
+@mcp.tool()
+def list_system_tests(case: str | None = None) -> str:
+    """List the system tests: 13 cases of the whole data center (ids PLANT_...: grid loss, an SST lost, a battery or row lost, cooling
+    faults, long outage, energy management) and 4 of a battery with its converter, BMS and cells over minutes (ids BATTERY_...), with
+    their latest results. With case: its checks with measured values and limits, and its alarms in order with their times in seconds.
+    They use the model of the live data center, on a copy. passed is null for a case that has not been run."""
+    found = _fetch("GET", "/api/system-tests")
+    if "cases" not in found:
+        return json.dumps(found, indent=2)
+    if case:
+        match = next((c for c in found["cases"] if c["id"] == case), None)
+        if not match:
+            near = _nearest(case, found["cases"])
+            return json.dumps({"ok": False, "error": f"Unknown system test '{case}'. " + (f"Did you mean: {', '.join(near)}" if near else "Leave case out for the list")})
+        match.pop("panels")
+        if match["passed"] is not None:
+            match["alarms"] = [f"{t} s, {where}: {text}" for t, where, _, text in _fetch("GET", f"/api/system-tests/{quote(case, safe='')}").get("alarms", [])][:30]
+        return json.dumps(match, indent=1, ensure_ascii=False)
+    return json.dumps([{k: c[k] for k in ("id", "title", "group", "status", "passed")} for c in found["cases"]], indent=1)
+
+
+@mcp.tool()
+def run_system_tests(cases: list[str] | None = None) -> str:
+    """Compute system tests again (ids from list_system_tests, or all 17 when left out) and give the results. The live data
+    center goes on meanwhile. Waits up to 45 seconds; all take about two minutes. When finished is false, read list_system_tests later,
+    never start them again."""
+    started = _fetch("POST", "/api/system-tests", {"action": "run", "cases": cases or None})
+    if not started.get("ok"):
+        return json.dumps(started)
+    deadline = time.monotonic() + 45
+    while True:
+        found = _fetch("GET", "/api/system-tests")
+        if "cases" not in found:
+            return json.dumps(found)
+        asked = [c for c in found["cases"] if not cases or c["id"] in cases]
+        waiting = [c["id"] for c in asked if c["status"] in ("queued", "computing")]
+        if not waiting or time.monotonic() > deadline:
+            ready = [c for c in asked if c["id"] not in waiting]
+            return json.dumps({"finished": not waiting, "still_open": waiting, "passed": [c["id"] for c in ready if c["passed"]],
+                               "not_passed": {c["id"]: [text for ok, text in c["check"] or [] if not ok] or "could not be computed" for c in ready if not c["passed"]}},
+                              ensure_ascii=False)
+        time.sleep(1)
+
+
+@mcp.tool()
+def play_system_test(case: str) -> str:
+    """Show a system test in the 3D view in place of the live data center, which waits meanwhile. It plays on by itself and the
+    live values return after its end."""
+    return _req("POST", "/api/system-tests", {"action": "play", "case": case})
 
 
 @mcp.tool()
@@ -580,9 +632,11 @@ def play_sst_test(case: str) -> str:
 
 @mcp.tool()
 def stop_sst_tests() -> str:
-    """Break off the SST tests and go back to the live data center. Only when the person asks for it: they can
+    """Break off the SST and system tests and go back to the live data center. Only when the person asks for it: they can
     watch a case to its end and go back themselves."""
     _req("POST", "/api/sst-tests", {"action": "stop"})
+    for action in ("stop", "leave"):
+        _req("POST", "/api/system-tests", {"action": action})
     return _req("POST", "/api/sst-tests", {"action": "leave"})
 
 

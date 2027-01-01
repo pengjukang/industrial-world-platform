@@ -65,7 +65,7 @@ class CoilToolsTest(unittest.TestCase):
         fetch.assert_called_once_with("GET", "/api/sst-tuning?converter=dcdc")
 
     def test_sst_tests_are_listed_without_details(self):
-        case = {"id": "SAG_60", "title": "Sag", "group": "G", "status": "done", "passed": True, "finished_at": "x",
+        case = {"id": "SAG_60", "title": "Sag", "group": "G", "area": "sst", "status": "done", "passed": True, "finished_at": "x",
                 "note": "long", "check": [[True, "bus 714 to 868 V"]], "views": []}
         replies = {"/api/sst-tests": {"model": {"f": 50}, "cases": [case]}}
         listed, _ = self.ask(server.list_sst_tests, replies)
@@ -73,6 +73,12 @@ class CoilToolsTest(unittest.TestCase):
         self.assertNotIn("check", listed["cases"][0])
         self.assertEqual(self.ask(server.list_sst_tests, replies, case="SAG_60")[0]["check"], case["check"])
         self.assertFalse(self.ask(server.list_sst_tests, replies, case="NOPE")[0]["ok"])
+
+    def test_a_system_test_tells_what_failed(self):
+        cases = [{"id": "PLANT_A", "title": "A", "group": "G", "status": "done", "passed": False, "check": [[True, "fine"], [False, "bus 676 V"]], "panels": []}]
+        replies = {"/api/system-tests": {"ok": True, "cases": cases}, "/api/system-tests/PLANT_A": {"alarms": [[10.1, "grid_line", "alarm", "lost"]]}}
+        self.assertEqual(self.ask(server.run_system_tests, replies, cases=["PLANT_A"])[0]["not_passed"], {"PLANT_A": ["bus 676 V"]})
+        self.assertEqual(self.ask(server.list_system_tests, replies, case="PLANT_A")[0]["alarms"], ["10.1 s, grid_line: lost"])
 
 
 if __name__ == "__main__":

@@ -31,6 +31,8 @@ export interface SstCase {
   title: string
   note: string
   group: string
+  /** Of the transformer, or of the battery's DC/DC converter. */
+  area: 'sst' | 'dcdc'
   t_end: number
   views: string[]
   status: 'not run' | 'queued' | 'computing' | 'done' | 'failed'
@@ -55,7 +57,7 @@ export type Part = SstColumns & { from: number; end: number }
 
 const POLL_MS = 700
 
-async function get<T>(path: string, signal: AbortSignal): Promise<T | null> {
+export async function get<T>(path: string, signal: AbortSignal): Promise<T | null> {
   const response = await fetch(new URL(path, HMI_URL), { signal })
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`The simulation answered ${response.status}`)

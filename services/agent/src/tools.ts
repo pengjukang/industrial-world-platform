@@ -34,6 +34,7 @@ const FREE_TOOLS = new Set([
   'list_coils',
   'get_coil',
   'list_sst_tests',
+  'list_system_tests',
   'wait_for_sst_tests',
   'analyze_sst_test',
   'compare_sst_tests',

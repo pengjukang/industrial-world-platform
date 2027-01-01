@@ -5,6 +5,30 @@ import { useTelemetry } from '../live/telemetryStore'
 /** Says over the 3D view that it shows a test case and not the live data center. */
 export function SstTestBanner({ send }: { send?: (msg: unknown) => void }) {
   const test = useTelemetry((f) => f?.sst_test)
+  const plant = useTelemetry((f) => f?.system_test)
+  if (plant)
+    return (
+      <div className="sst-banner" role="status">
+        <div>
+          <FlaskConical size={14} />
+          <strong>{plant.title}</strong>
+          <span className="sst-time">
+            {plant.t.toFixed(0)} of {plant.t_end} s
+          </span>
+          <small>
+            {plant.state === 'finished' ? 'end of the case' : plant.speed === 1 ? 'real speed' : `${plant.speed} times real speed`}
+            {plant.live_in !== undefined && `, live values in ${plant.live_in} s`}
+          </small>
+        </div>
+        {plant.on.length > 0 && <p>Simulated: {[...new Set(plant.on.map(([, text]) => text))].join(' • ')}</p>}
+        <small>A data center of its own that is played here. The live one waits.</small>
+        {canOperate && send && (
+          <button type="button" className="btn" onClick={() => send({ type: 'system_test', action: 'leave' })}>
+            <Radio size={13} /> Back to live values
+          </button>
+        )}
+      </div>
+    )
   if (!test) return null
   const doing = {
     waiting: 'computing the first values',

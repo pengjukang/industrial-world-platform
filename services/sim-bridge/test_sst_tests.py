@@ -42,7 +42,7 @@ def recorded(case: str = "SAG_60", records: int = 100, ok: bool = True) -> Run:
 class EngineTest(unittest.TestCase):
     def test_the_catalogue_is_the_engines(self) -> None:
         self.assertEqual(worker("--list"), [CATALOGUE])
-        self.assertEqual(len(CASES), 42)
+        self.assertEqual({area: sum(c["area"] == area for c in CASES.values()) for area in ("sst", "dcdc")}, {"sst": 42, "dcdc": 6})
 
     def test_it_gives_the_dashboards_own_values(self) -> None:
         # Recorded by the dashboard at commit f2dd5cc (outputs/dashboard_runs.json.gz)
@@ -250,7 +250,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await main.select_world("ai_datacenter")
         for bad in ('"action":"run","cases":["NOPE"]', '"action":"fly"', '"action":"play","case":"SAG_60"', '"action":"speed","speed":3'):
             self.assertEqual((await main.handle_client_message('{"type":"sst_test",%s}' % bad))["type"], "error", bad)
-        self.assertEqual(len(main.get_sst_tests()["cases"]), 42)
+        self.assertEqual(len(main.get_sst_tests()["cases"]), 48)
         for case in ("NOPE", "SAG_60"):
             with self.assertRaises(main.HTTPException):
                 main.get_sst_test(case)

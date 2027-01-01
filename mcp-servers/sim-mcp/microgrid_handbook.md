@@ -167,6 +167,9 @@ It compares ways of operating with published typical curves. Real curves of the 
 No neural network forecasts life here; the trained one only names faults in the test cases (detect_faults, topic signal_processing).
 
 ## test_cases
+The System Tests tab of the Studio has three parts. SST: the 42 cases of the SST dashboard. Battery converter: 6 electrical cases (DCDC_..., same SST model, milliseconds: support in load steps, reversal, grid loss, power limit, converter lost) and 4 over minutes (BATTERY_...: module fault, cooling fault, weak cell, charging). Whole data center: 13 cases (PLANT_...: training load, load steps, grid loss, long outage, one SST lost, battery lost, row lost, coolant pump, strainer, grid limit, even grid power, two faults).
+PLANT_ and BATTERY_ cases: list_system_tests, run_system_tests, play_system_test. They run on a copy of the live data center's model, so the live one is not disturbed until one is played. All others: the sst_tests tools.
+What converter tests leave out: the switching and the fast inner current loop, which are not in the model.
 42 recorded cases of the SST dashboard: normal operation, load changes, system tests H01 to H12, grid strength, protection tests PRT, and added cases for the 35 kV model. They last 0.3 to 2.5 s and are played at 1/50 of real speed.
 They use the dashboard's averaged model: 35 kV, 50 Hz, 9.315 MW (23 of 24 modules per phase needed). The live twin has three SSTs of 9.72 MW at 60 Hz.
 A test case is played on SST 1 in the 3D view; the other two SSTs stand still meanwhile and the live values wait.

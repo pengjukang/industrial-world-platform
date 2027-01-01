@@ -36,7 +36,7 @@ const batteryText = (mw: number) =>
   Math.abs(mw) < 0.02 ? 'Standing by' : `${mw > 0 ? 'Gives' : 'Takes'} ${Math.abs(mw).toFixed(2)} MW`
 
 export function DatacenterCard({ telemetry, state: plant, setControls, send }: DatacenterCardProps) {
-  const { controls, faults, alarms, sst_test: test } = telemetry
+  const { controls, faults, alarms, sst_test: test, system_test: played } = telemetry
   const [chosen, setChosen] = useState(0)
   const shown = test ? 0 : chosen
   const state = { ...plant, ...plant.ssts.find((s) => s.sst === shown) }
@@ -62,7 +62,7 @@ export function DatacenterCard({ telemetry, state: plant, setControls, send }: D
     <section className="card">
       <div className="card-title">
         <Activity size={14} className="ok" />
-        <span>{test ? 'SST Test Case (played, not live)' : 'Live Power Flow (simulation)'}</span>
+        <span>{test ? 'SST Test Case (played, not live)' : played ? 'System Test (played, not live)' : 'Live Power Flow (simulation)'}</span>
       </div>
       {!test && (
         <div className="chip-grid" role="group" aria-label="Show the whole plant or one SST" style={{ marginBottom: 8 }}>

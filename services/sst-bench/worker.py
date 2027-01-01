@@ -62,6 +62,7 @@ _stand_in_for_torch()
 sys.path.insert(0, str(Path(__file__).parent / "engine" / "scripts"))
 import dashboard_engine as engine  # noqa: E402
 import numpy as np  # noqa: E402
+from converter_cases import CONVERTER_CASES, scenarios  # noqa: E402
 from pinn_sst.models.dab_pinn import DAB3LevelSurrogatePINN  # noqa: E402
 
 
@@ -71,6 +72,9 @@ def _load_weights(converter: DAB3LevelSurrogatePINN) -> None:
 
 
 DAB3LevelSurrogatePINN._sync_numpy_weights = _load_weights
+
+
+engine.SCENARIOS.update(scenarios())
 
 
 def disturbances(x: object, f_nominal: float) -> list[list[str]]:
@@ -114,7 +118,8 @@ def cases() -> dict[str, object]:
         "engine": ENGINE,
         "model": {k: meta[k] for k in ("kv", "mw", "f", "i_a_rms", "modes", "bus_block", "bus_trip", "est_min", "est_max")},
         "cases": [
-            {"id": k, "title": title, "note": note, "group": opt["g"], "t_end": opt["t"], "views": opt["v"]}
+            {"id": k, "title": title, "note": note, "group": opt["g"], "t_end": opt["t"], "views": opt["v"],
+             "area": "dcdc" if k in CONVERTER_CASES else "sst"}
             for k, (title, note, _, opt) in engine.SCENARIOS.items()
         ],
     }

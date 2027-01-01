@@ -75,7 +75,7 @@ export function FaultEffects3D({ equipById }: { equipById: Map<string, Equipment
   // A string, because the frame brings new lists ten times a second.
   const places = useTelemetry((f) => {
     if (!f?.datacenter) return ''
-    const on = f.sst_test ? f.sst_test.on : f.faults.map((id): [string, string] => [id, ''])
+    const on = (f.sst_test ?? f.system_test) ? (f.sst_test ?? f.system_test)!.on : f.faults.map((id): [string, string] => [id, ''])
     const sparking = new Map<string, boolean>()
     for (const [id, text] of on) sparking.set(id, sparking.get(id) || SPARKS.test(text))
     return [...sparking].map(([id, sparks]) => `${id}:${sparks ? 1 : 0}`).join()

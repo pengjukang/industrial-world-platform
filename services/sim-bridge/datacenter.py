@@ -23,6 +23,7 @@ import sst_tests
 from adapter import SimulationAdapter
 from blocks import BLOCKS, CONTAINERS, RACKS_PER_ROW, ROWS, global_id
 from components import Container, Converter, CoolantLoop
+from plant_tests import PlantTests
 from sst_tests import SstTests
 
 # Ratings of the C model, and so of one block
@@ -498,6 +499,7 @@ class AiDatacenter(SimulationAdapter):
     name = "ai_datacenter"
     world_ids = ("ai_datacenter",)
     tests: SstTests | None = None  # shared by every instance; the service sets it
+    plant_tests: PlantTests | None = None  # likewise
 
     def __init__(self) -> None:
         self.reset()
@@ -577,6 +579,8 @@ class AiDatacenter(SimulationAdapter):
 
     def step(self, dt: float) -> dict[str, Any]:
         tests = self.tests
+        if self.plant_tests and self.plant_tests.bench:
+            return self._plant_test_step(self.plant_tests, dt)
         if tests and tests.current:
             return self._test_step(tests, dt)
         for block in self.blocks:
@@ -597,8 +601,21 @@ class AiDatacenter(SimulationAdapter):
                 done[before] = block
             self.time_sec = start + steps * STEP_SEC
         self.last_frame = self._frame()
-        if tests:
-            self.last_frame["sst_tests"] = tests.progress()
+        self._add_progress()
+        return self.last_frame
+
+    def _add_progress(self) -> None:
+        if self.tests:
+            self.last_frame["sst_tests"] = self.tests.progress()
+        if self.plant_tests:
+            self.last_frame["system_tests"] = self.plant_tests.progress()
+
+    def _plant_test_step(self, tests: PlantTests, dt: float) -> dict[str, Any]:
+        """Show the data center of the system test that is being played. The live plant waits meanwhile."""
+        running = self.controls["running"]
+        frame = tests.step(min(dt, 0.2) if running else 0.0)
+        self.last_frame = {**frame, "controls": {**frame["controls"], "running": running}}
+        self._add_progress()
         return self.last_frame
 
     def _test_step(self, tests: SstTests, dt: float) -> dict[str, Any]:
@@ -611,12 +628,13 @@ class AiDatacenter(SimulationAdapter):
         frame = self._frame()
         if now := tests.moment():
             frame = sst_tests.apply(frame, now)
-        self.last_frame = {**frame, "sst_tests": tests.progress()}
+        self.last_frame = frame
+        self._add_progress()
         return self.last_frame
 
     def _refuse_during_test(self) -> None:
-        if self.tests and self.tests.current:
-            raise ValueError("An SST test is being played. Go back to the live values first")
+        if (self.tests and self.tests.current) or (self.plant_tests and self.plant_tests.bench):
+            raise ValueError("A test is being played. Go back to the live values first")
 
     # ── Telemetry ───────────────────────────────────────────────────────────
 

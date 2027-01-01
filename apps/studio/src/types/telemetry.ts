@@ -192,6 +192,19 @@ export interface SstTestPlay {
   detector?: { kind: string; name: string; probability: number | null } | null
 }
 
+/** A test of the whole data center that is played in place of the live one. */
+export interface SystemTestPlay {
+  case: string
+  title: string
+  state: 'playing' | 'finished'
+  t: number
+  t_end: number
+  /** Times real speed. */
+  speed: number
+  on: [equipmentId: string, text: string][]
+  live_in?: number
+}
+
 export interface SstTestProgress {
   /** Changes whenever a result or a state does. */
   revision: number
@@ -246,6 +259,8 @@ export interface TelemetryFrame {
   datacenter?: DatacenterState
   sst_test?: SstTestPlay
   sst_tests?: SstTestProgress
+  system_test?: SystemTestPlay
+  system_tests?: Omit<SstTestProgress, 'computing'>
   /** Only for the hot strip mill, which can show either. */
   live_source?: LiveSource
   /** The plant's signals come from the simulated PLC for trying out, not from a real mill. */

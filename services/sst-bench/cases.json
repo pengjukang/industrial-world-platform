@@ -37,7 +37,8 @@
     "grid_pq",
     "dc_bus",
     "pebb_link"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "NORMAL_HALF",
@@ -50,7 +51,8 @@
     "grid_pq",
     "dc_bus",
     "pebb_link"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "NORMAL_LIGHT",
@@ -63,7 +65,8 @@
     "grid_pq",
     "dc_bus",
     "pebb_link"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "LOAD_STEP",
@@ -76,7 +79,8 @@
     "dc_bus",
     "grid_pq",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "LOAD_STEP_18",
@@ -89,7 +93,8 @@
     "dc_bus",
     "grid_pq",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "LOAD_STEP_DOWN",
@@ -102,7 +107,8 @@
     "dc_bus",
     "grid_pq",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H01_PRECHARGE",
@@ -115,7 +121,8 @@
     "dc_bus",
     "grid_vi",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H02_ENERGY_STEP",
@@ -128,7 +135,8 @@
     "dc_bus",
     "grid_pq",
     "dc_current"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H03_CURRENT_HARMONICS",
@@ -141,7 +149,8 @@
     "pll_angle",
     "pll_freq",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H04_DC_DROOP",
@@ -154,7 +163,8 @@
     "dc_current",
     "bess_power",
     "dc_loads"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H05_INTER_PHASE_BAL",
@@ -167,7 +177,8 @@
     "link_phase",
     "dc_bus",
     "grid_vi"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H06_INTRA_PHASE_BAL",
@@ -180,7 +191,8 @@
     "pebb_link",
     "pebb_np",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H07_STARTUP_SHUTDOWN",
@@ -193,7 +205,8 @@
     "dc_bus",
     "grid_pq",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H08_LVRT_HVRT",
@@ -206,7 +219,8 @@
     "pll_seq",
     "dc_bus",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H09_ISLANDING_RLC",
@@ -219,7 +233,8 @@
     "grid_vi",
     "dc_bus",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H10_GFM_VSM",
@@ -232,7 +247,8 @@
     "sync",
     "grid_pq",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H11_HOT_SWAP_BYPASS",
@@ -245,7 +261,8 @@
     "link_phase",
     "dc_bus",
     "grid_vi"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "H12_HRG_GROUND_FAULT",
@@ -258,7 +275,8 @@
     "dc_bus",
     "dc_current",
     "grid_pq"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "WEAK_GRID_SCR",
@@ -271,7 +289,8 @@
     "z_est_impedance",
     "pll_angle",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "Z_EST_DOUBLET",
@@ -284,7 +303,8 @@
     "z_est_probe",
     "z_est_inductance",
     "scr_tracking"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PROT_PRT01_OVERVOLTAGE",
@@ -297,7 +317,8 @@
     "pebb_link",
     "dc_bus",
     "grid_vi"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PROT_PRT02_NP_IMBALANCE",
@@ -310,7 +331,8 @@
     "pebb_np",
     "dc_bus",
     "grid_vi"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PROT_PRT05_GROUND_FAULT",
@@ -323,7 +345,8 @@
     "dc_bus",
     "dc_current",
     "grid_pq"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PROT_PRT11_ROCOF",
@@ -336,7 +359,8 @@
     "pll_freq",
     "pll_angle",
     "grid_pq"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PROT_PRT11_NEGSEQ",
@@ -349,7 +373,8 @@
     "pll_seq",
     "dc_bus",
     "grid_vi"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PROT_PRT12_SFS_ISLAND",
@@ -362,7 +387,8 @@
     "pll_freq",
     "grid_vi",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PROT_SSDCB_FAULT",
@@ -375,7 +401,8 @@
     "dc_bus",
     "power",
     "served"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "SAG_DEEP",
@@ -388,7 +415,8 @@
     "dc_bus",
     "power",
     "served"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "SAG_60",
@@ -401,7 +429,8 @@
     "dc_bus",
     "power",
     "served"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "BREAKER_OPEN",
@@ -414,7 +443,8 @@
     "dc_bus",
     "served",
     "bess_power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "GRID_SCR3",
@@ -427,7 +457,8 @@
     "z_est_impedance",
     "z_est_probe",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "PLANT_DRIFT",
@@ -440,7 +471,8 @@
     "gains",
     "power",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "DISPATCH",
@@ -453,7 +485,8 @@
     "bess_power",
     "bess_dab",
     "dc_bus"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "OVERLOAD",
@@ -466,7 +499,8 @@
     "dc_bus",
     "no_bess_aprc",
     "grid_vi"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "MODULE_FAULT",
@@ -479,7 +513,8 @@
     "link_phase",
     "dc_bus",
     "grid_vi"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "EARTH_FAULT",
@@ -492,7 +527,8 @@
     "dc_bus",
     "dc_current",
     "power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "DC_SHORT_FULL",
@@ -505,7 +541,8 @@
     "dc_bus",
     "power",
     "served"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "DC_SHORT_STAYS",
@@ -518,7 +555,8 @@
     "dc_bus",
     "power",
     "served"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "DC_SHORT_NO_BATTERY",
@@ -531,7 +569,8 @@
     "bus_charge",
     "power",
     "served"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "FEEDER_SHORT",
@@ -544,7 +583,8 @@
     "dc_bus",
     "power",
     "link_phase"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "BATTERY_SHORT",
@@ -557,7 +597,8 @@
     "dc_bus",
     "bess_power",
     "power"
-   ]
+   ],
+   "area": "sst"
   },
   {
    "id": "START_EMPTY_BUS",
@@ -570,7 +611,92 @@
     "dc_bus",
     "power",
     "link_phase"
-   ]
+   ],
+   "area": "sst"
+  },
+  {
+   "id": "DCDC_LOAD_STEPS",
+   "title": "Support in load steps",
+   "note": "Load from 30 to 90 % and back to 20 %. The battery takes the first part of each step and then hands it to the SST.",
+   "group": "Battery converter, electrical",
+   "t_end": 0.38,
+   "views": [
+    "dc_bus",
+    "bess_power",
+    "bess_dab",
+    "served"
+   ],
+   "area": "dcdc"
+  },
+  {
+   "id": "DCDC_REVERSAL",
+   "title": "From discharging to charging",
+   "note": "Load 50 %. The grid is asked for 35 % and, from 0.4 s, for 65 %: the battery turns round from delivering to charging.",
+   "group": "Battery converter, electrical",
+   "t_end": 0.9,
+   "views": [
+    "dc_bus",
+    "bess_power",
+    "bess_dab",
+    "served"
+   ],
+   "area": "dcdc"
+  },
+  {
+   "id": "DCDC_GRID_LOSS",
+   "title": "Takes over after a grid loss",
+   "note": "The grid breaker opens at 20 % load, which is within the converter's rating. It must hold the bus alone without shedding.",
+   "group": "Battery converter, electrical",
+   "t_end": 0.4,
+   "views": [
+    "dc_bus",
+    "bess_power",
+    "bess_dab",
+    "served"
+   ],
+   "area": "dcdc"
+  },
+  {
+   "id": "DCDC_GRID_LOSS_CHARGING",
+   "title": "Grid loss while charging",
+   "note": "As before, but the battery is charging when the breaker opens and has to turn round at once.",
+   "group": "Battery converter, electrical",
+   "t_end": 0.4,
+   "views": [
+    "dc_bus",
+    "bess_power",
+    "bess_dab",
+    "served"
+   ],
+   "area": "dcdc"
+  },
+  {
+   "id": "DCDC_POWER_LIMIT",
+   "title": "Power limit in an island",
+   "note": "The grid breaker opens at 60 % load, more than twice the converter's rating. It must stay at its limit, and load is shed.",
+   "group": "Battery converter, electrical",
+   "t_end": 0.4,
+   "views": [
+    "dc_bus",
+    "bess_power",
+    "bess_dab",
+    "served"
+   ],
+   "area": "dcdc"
+  },
+  {
+   "id": "DCDC_LOST",
+   "title": "Converter switches off while delivering",
+   "note": "Load 90 %, the battery delivers part of it and is switched off. The SST must take over the whole load.",
+   "group": "Battery converter, electrical",
+   "t_end": 0.4,
+   "views": [
+    "dc_bus",
+    "bess_power",
+    "bess_dab",
+    "served"
+   ],
+   "area": "dcdc"
   }
  ]
 }

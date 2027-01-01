@@ -26,6 +26,18 @@ export function niceTicks(lo: number, hi: number, count: number): number[] {
   return ticks
 }
 
+/** Where a rising list of times comes closest to `at`. */
+export function nearest(times: number[], at: number): number {
+  let lo = 0
+  let hi = times.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (times[mid] < at) lo = mid
+    else hi = mid
+  }
+  return Math.abs(times[lo] - at) <= Math.abs(times[hi] - at) ? lo : hi
+}
+
 /** Adds what was computed since to the columns. */
 export function joinColumns(have: SstColumns | null, part: Part): SstColumns {
   if (!have || part.from === 0) return part

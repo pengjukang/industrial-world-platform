@@ -37,6 +37,7 @@ from datacenter import BATTERY_MW, SST_RATED_MW, AiDatacenter, junction_c
 from mill_state import MillState
 from plant import PlantAdapter, plant_coils
 from plant_client import PlantConfigError
+from plant_tests import CASES as SYSTEM_CASES, PlantTests
 from sst_tests import CASES, MODEL, RECORD_SEC, Run, SstTests
 from stability import StabilityStudies, setting_of
 from tuning import CONVERTERS, Tuning
@@ -54,6 +55,7 @@ DATA_DIR = Path(__file__).parent / "data"
 twin = HsmTwin(CoilHistory(DATA_DIR / "coils.jsonl"), MillState(DATA_DIR / "mill_state.json", MODEL_VERSION))
 coils = {"simulation": twin.history, **plant_coils(DATA_DIR)}
 tests = AiDatacenter.tests = SstTests(DATA_DIR / "sst_tests")
+plant_tests = AiDatacenter.plant_tests = PlantTests(DATA_DIR / "system_tests")
 tests.companion = detection.Companion()
 tunings = {"sst": Tuning(DATA_DIR / "sst_tuning.json"), "dcdc": Tuning(DATA_DIR / "dcdc_tuning.json", converter="dcdc")}
 stability = StabilityStudies(DATA_DIR / "stability")
@@ -73,7 +75,7 @@ async def _sim_loop() -> None:
     while True:
         try:
             frame = sim.step(0.1)
-            if isinstance(sim, AiDatacenter) and "sst_test" not in frame:
+            if isinstance(sim, AiDatacenter) and "sst_test" not in frame and "system_test" not in frame:
                 history.add(frame)
             payload = json.dumps({"type": "telemetry", "data": frame}, allow_nan=False)
             failing = False
@@ -119,6 +121,7 @@ async def lifespan(_: FastAPI):
         if plant:
             await plant.stop()
         tests.stop()
+        plant_tests.stop()
         twin.saved.save()
 
 
@@ -542,8 +545,10 @@ async def command_sst_tests(command: SstTestCommand) -> dict[str, Any]:
     try:
         if command.action == "run":
             tests.start(command.cases if command.cases is not None else list(CASES))
+            plant_tests.leave()
         elif command.action == "play":
             tests.play(command.case or "")
+            plant_tests.leave()
         elif command.action == "speed":
             tests.set_speed(command.speed or 0)
         elif command.action == "seek":
@@ -555,6 +560,50 @@ async def command_sst_tests(command: SstTestCommand) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True, "playing": tests.current, **tests.progress()}
+
+
+class SystemTestCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["run", "play", "speed", "leave", "stop"]
+    cases: list[str] | None = None  # for run; all when left out
+    case: str | None = None  # for play
+    speed: float | None = None  # times real speed
+
+
+@app.get("/api/system-tests")
+def get_system_tests() -> dict[str, Any]:
+    """The test cases of the whole data center with their latest results."""
+    return plant_tests.overview()
+
+
+@app.get("/api/system-tests/{case}")
+def get_system_test(case: str) -> dict[str, Any]:
+    """The recorded curves, alarms and checks of one case."""
+    if not (found := plant_tests.result(case)):
+        raise HTTPException(404, f"There is no result of '{case}'")
+    return found
+
+
+@app.post("/api/system-tests")
+async def command_system_tests(command: SystemTestCommand) -> dict[str, Any]:
+    """Compute cases in the background, or play one in place of the live data center."""
+    if command.action == "play" and not isinstance(sim, AiDatacenter):
+        raise HTTPException(409, "Open the AI data center first: the system tests are shown there")
+    try:
+        if command.action == "run":
+            plant_tests.start(command.cases if command.cases is not None else list(SYSTEM_CASES))
+        elif command.action == "play":
+            plant_tests.play(command.case or "")
+            tests.leave()
+        elif command.action == "speed":
+            plant_tests.set_speed(command.speed or 0)
+        elif command.action == "leave":
+            plant_tests.leave()
+        else:
+            plant_tests.stop()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, "playing": plant_tests.played, **plant_tests.progress()}
 
 
 @app.get("/api/state")
@@ -676,6 +725,8 @@ async def handle_client_message(raw: str) -> dict[str, Any] | None:
             await select_world(str(msg.get("world_id")))
         elif msg.get("type") == "sst_test":
             await command_sst_tests(SstTestCommand.model_validate({k: v for k, v in msg.items() if k != "type"}))
+        elif msg.get("type") == "system_test":
+            await command_system_tests(SystemTestCommand.model_validate({k: v for k, v in msg.items() if k != "type"}))
         elif msg.get("type") == "select_source":
             if msg.get("source") not in ("simulation", "plant"):
                 raise ValueError("source must be simulation or plant")

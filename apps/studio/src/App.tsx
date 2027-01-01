@@ -46,7 +46,7 @@ import { FloorDrawingCard, type PickFloor } from './components/FloorDrawingCard'
 import { AgentPanel } from './components/AgentPanel'
 import { CoilQuality } from './components/CoilQuality'
 import { SstTestBanner } from './components/SstTestBanner'
-import { SstTests } from './components/SstTests'
+import { SystemTests } from './components/SystemTests'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
 import { PhoneScreen, type PhoneTab } from './components/PhoneScreen'
@@ -599,9 +599,9 @@ export default function App() {
                 type="button"
                 className={`btn ${openPanel === 'sst' ? 'active' : ''}`}
                 onClick={() => setSidePanel((p) => (p === 'sst' ? null : 'sst'))}
-                title="Run the test cases of the SST dashboard and watch them in the 3D view"
+                title="Test the SST, the battery converter and the whole data center, and watch the cases in the 3D view"
               >
-                <FlaskConical size={14} /> SST Tests
+                <FlaskConical size={14} /> System Tests
               </button>
             )}
             {canOperate && <button
@@ -855,7 +855,7 @@ export default function App() {
 
       {!phone && openPanel === 'hmi' && <iframe className="side-panel" src={HMI_URL} title="Hot strip mill HMI" />}
       {!phone && openPanel === 'coils' && <CoilQuality onClose={() => setSidePanel(null)} />}
-      {!phone && openPanel === 'sst' && <SstTests send={sendToSim} onClose={() => setSidePanel(null)} />}
+      {!phone && openPanel === 'sst' && <SystemTests send={sendToSim} onClose={() => setSidePanel(null)} />}
       {agentUsed && <AgentPanel hidden={phone || openPanel !== 'agent'} datacenter={isDatacenter} onClose={() => setSidePanel(null)} />}
     </div>
   )
