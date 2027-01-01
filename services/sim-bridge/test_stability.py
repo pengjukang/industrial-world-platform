@@ -7,6 +7,7 @@ from unittest import mock
 import numpy as np
 
 import stability
+import stability_plots
 from sst_tests import CATALOGUE
 from stability import RUNS, StabilityStudies, margins, setting_of
 
@@ -57,6 +58,10 @@ class MarginsTest(unittest.TestCase):
 
 
 class AssessmentTest(unittest.TestCase):
+    def test_the_drawn_angle_has_no_jump(self) -> None:
+        drawn = stability_plots.unwound([-10, 90, 170, -170, -90, 0, 90])
+        self.assertEqual([round(x) for x in drawn], [-370, -270, -190, -170, -90, 0, 90])
+
     def test_known_impedances_are_found_again(self) -> None:
         m = stability.measure(records(137.0, 0.0175))
         np.testing.assert_allclose(np.linalg.inv(m["y"]), stability.grid_dq(F, F1, 137.0, 0.0175), atol=1e-6)

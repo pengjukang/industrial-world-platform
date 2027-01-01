@@ -7,6 +7,8 @@ from collections.abc import Callable, Sequence
 from html import escape
 from typing import Any
 
+import numpy as np
+
 COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#4a3aa7")
 INK, SOFT, GRID = "#22272e", "#5b6470", "#e3e6ea"
 WIDTH, LEFT, RIGHT = 640, 62, 16
@@ -43,7 +45,7 @@ def page(title: str, height: float, parts: list[str]) -> str:
 
 
 def _panel(top: float, height: float, f: Sequence[float], lines: Sequence[Line], unit: str, limits: Sequence[tuple[float, str]] = (),
-           span: tuple[float, float] | None = None, jumps: bool = False, bottom: bool = True) -> str:
+           span: tuple[float, float] | None = None, bottom: bool = True) -> str:
     """Curves over a logarithmic frequency axis."""
     values = [v for _, y, _ in lines for v in y] + [v for v, _ in limits]
     low, high = span or (min(values), max(values))
@@ -59,7 +61,7 @@ def _panel(top: float, height: float, f: Sequence[float], lines: Sequence[Line],
         return top + (high - v) / (high - low) * height
 
     out = []
-    for v in (span and [-180, -90, 0, 90, 180]) or ticks(low, high):
+    for v in (span and range(int(low), int(high) + 1, 90)) or ticks(low, high):
         out.append(f'<line x1="{LEFT}" x2="{WIDTH - RIGHT}" y1="{sy(v):.1f}" y2="{sy(v):.1f}" stroke="{GRID}"/>{text(LEFT - 8, sy(v) + 4, f"{v:g}", anchor="end")}')
     for decade in range(math.floor(a), math.ceil(b)):
         for k in (1, 2, 5):
@@ -75,11 +77,8 @@ def _panel(top: float, height: float, f: Sequence[float], lines: Sequence[Line],
         out.append(f'<line x1="{LEFT}" x2="{WIDTH - RIGHT}" y1="{sy(v):.1f}" y2="{sy(v):.1f}" stroke="{INK}" stroke-dasharray="6 4"/>'
                    f'{text(LEFT + 6, sy(v) - 5, name, 12, "start", INK)}')
     for (_, y, dash), color in zip(lines, COLORS, strict=False):
-        path, last = [], None
-        for x, v in zip(f, y, strict=True):
-            path.append(f"{'M' if last is None or (jumps and abs(v - last) > 180) else 'L'}{sx(x):.1f} {sy(v):.1f}")
-            last = v
-        out.append(f'<path d="{"".join(path)}" fill="none" stroke="{color}" stroke-width="2" stroke-dasharray="{dash}"/>')
+        path = "L".join(f"{sx(x):.1f} {sy(v):.1f}" for x, v in zip(f, y, strict=True))
+        out.append(f'<path d="M{path}" fill="none" stroke="{color}" stroke-width="2" stroke-dasharray="{dash}"/>')
     return "".join(out)
 
 
@@ -91,13 +90,22 @@ def _named(names: Sequence[str]) -> list[tuple[str, str, str]]:
     return [(n, c, "") for n, c in zip(names, COLORS, strict=False)]
 
 
+def unwound(degrees: Sequence[float]) -> list[float]:
+    """The angle without the jumps from 180 to -180, which are the same direction. The high-frequency end, where all
+    impedances are inductive, keeps its usual value near 90 degrees."""
+    smooth = np.unwrap(np.asarray(degrees, float), period=360)
+    return (smooth - 360 * np.round(smooth[-1] / 360)).tolist()
+
+
 def impedance(c: dict[str, Any], setting: dict[str, Any]) -> str:
     names = ("Grid", "SST, d axis", "SST, q axis")
     size = [(names[0], c["z_grid_db"], ""), (names[1], c["sst_db"][0], ""), (names[2], c["sst_db"][1], "")]
-    angle = [(names[0], c["z_grid_deg"], ""), (names[1], c["sst_deg"][0], ""), (names[2], c["sst_deg"][1], "")]
+    angle = [(names[0], unwound(c["z_grid_deg"]), ""), (names[1], unwound(c["sst_deg"][0]), ""), (names[2], unwound(c["sst_deg"][1]), "")]
+    every = [x for _, line, _ in angle for x in line]
+    span = (min(-180, 90 * math.floor(min(every) / 90)), max(180, 90 * math.ceil(max(every) / 90)))
     return page(f"Impedances at the 35 kV connection, {_at(setting)}", 520, [
         legend(_named(names), 48), _panel(62, 210, c["f"], size, "Size (dB ohm)", bottom=False),
-        _panel(292, 170, c["f"], angle, "Angle (deg)", span=(-180, 180), jumps=True)])
+        _panel(292, 170, c["f"], angle, "Angle (deg)", span=span)])
 
 
 def middlebrook(c: dict[str, Any], setting: dict[str, Any]) -> str:
