@@ -357,7 +357,7 @@ class Reports:
             body = body[1:]  # the agent wrote the title once more
         if not body:
             raise ValueError("The report has no text")
-        made = f"Written by the ForgeWorld agent on {now:%d %B %Y, %H:%M}. {LIMITS}"
+        made = f"Written by the ForgeWorld agent on {now:%d %B %Y, %H:%M %Z}. {LIMITS}"
         name = f"{now:%Y%m%d-%H%M%S}-{re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:50] or 'report'}"
         files = {f"{name}.{kind}": WRITERS[kind](title, made, [*body, *live]) for kind in formats}
         with self._lock:
