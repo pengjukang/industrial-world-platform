@@ -13,6 +13,9 @@
 
 - `es_hsm_v31` is the main world. `tcm5_plant` runs on demo formulas.
 - `ai_datacenter` runs on `services/sim-bridge/datacenter.py`, a simple model fitted to the C model in the user's PINN_SST_ISOP_improved project. Never edit that project from here. Keep the reference values in `test_datacenter.py` as they came from the C model, and say which numbers are assumed (the README lists them) when presenting results. Its machines are found by id too (`rack_1_01`, `cdu_1_a`, `dc_feeder_1`, ...).
+- `services/sst-bench/engine` is an unchanged copy of the SST dashboard's engine from that project: never edit it here. After copying a newer commit, run `python worker.py --list > cases.json` and regenerate `apps/studio/src/live/sstViews.json` with `services/sst-bench/views.mjs`. Its cases are a 50 Hz, 9.3 MW model, not the live data center: say so when presenting results.
+- `services/sst-bench/detector` is the neural fault detector. `net.py` runs it with NumPy only; `train.py` needs PyTorch and is not part of the services. Retrain after the engine, the signals or `channels()` in `net.py` change, and keep `report.json` with the weights it describes.
+- Microgrid knowledge for the agent goes into `mcp-servers/sim-mcp/microgrid_handbook.md`, in short sections: a local model with 32k tokens reads it. Every new sim tool needs an owner in `services/agent/src/specialists.ts`, otherwise the coordinator gets it. Lifing and tuning results are comparisons and proposals, never failure dates or releases.
 - Someone may be editing the open world in the Studio. Change worlds with the `forgeworld-world` tools, which merge with their edits; do not edit the open world's file by hand.
 - The twin finds machines by id (`hsm_f1`–`hsm_f7`, `hsm_rougher_rm`, `hsm_coiler_1`, ... in `services/sim-bridge/twin.py`). Renaming or removing one breaks its live data.
 - Lengths are metres, rotations are radians, y is up. The mill runs along +x, and its strip is 1.82 m above the floor.

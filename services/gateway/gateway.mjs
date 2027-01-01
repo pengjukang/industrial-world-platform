@@ -11,6 +11,8 @@ const PAGES = [
   { path: /^\/api\/worlds?$/, to: 'hub', role: 'view' },
   { path: /^\/api\/models$/, to: 'hub', role: 'operate', method: 'POST' },
   { path: /^\/api\/coils(\/[^/]+)?$/, to: 'sim', role: 'view' },
+  { path: /^\/api\/sst-tests(\/[^/]+)?$/, to: 'sim', role: 'view' },
+  { path: /^\/api\/work-orders$/, to: 'sim', role: 'view' },
   { path: /^\/hmi$/, to: 'sim', role: 'operate' },
   { path: /^\/hmi\/publisher\.js$/, to: 'sim', role: 'operate', script: true },
 ]

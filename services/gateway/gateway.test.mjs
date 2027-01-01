@@ -153,6 +153,7 @@ test('a viewer sees the plant and the coils', async () => {
     ['/', 'studio'], ['/assets/index-1.js', 'studio'], ['/models/coiler.glb', 'studio'], ['/uploads/a%20b.glb', 'studio'],
     ['/api/worlds', 'hub'], ['/api/world', 'hub'],
     ['/api/coils', 'sim'], ['/api/coils/2026-12-31T21%3A38%3A19.239Z-43', 'sim'],
+    ['/api/work-orders', 'sim'], ['/api/sst-tests', 'sim'], ['/api/sst-tests/SAG_60?keys=vbus&since=0', 'sim'],
   ]) {
     assert.equal((await ask(url, as(VIEWER))).status, 200, url)
     assert.equal(reached.at(-1).name, name, url)
@@ -163,6 +164,8 @@ test('a viewer cannot operate anything', async () => {
   assert.equal((await ask('/hmi', as(VIEWER))).status, 403)
   assert.equal((await ask('/hmi/publisher.js', as(VIEWER))).status, 403)
   assert.equal((await ask('/api/models?name=a.glb', as(VIEWER, fromPage), { method: 'POST', body: 'x' })).status, 403)
+  assert.notEqual((await ask('/api/work-orders', as(VIEWER, fromPage), { method: 'POST', body: '{}' })).status, 200)
+  assert.notEqual((await ask('/api/sst-tests', as(VIEWER, fromPage), { method: 'POST', body: '{"action":"run"}' })).status, 200)
   assert.equal((await connect('/ws/source', as(VIEWER, fromPage))).status, 403)
   assert.equal((await connect('/ws/agent', as(VIEWER, fromPage))).status, 403)
   assert.deepEqual(reached, [])

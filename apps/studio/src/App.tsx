@@ -11,6 +11,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FlaskConical,
   Layers,
   MonitorCog,
   Move,
@@ -44,6 +45,8 @@ import { MODEL_FILES, ModelImport, type ImportedModel } from './components/Model
 import { FloorDrawingCard, type PickFloor } from './components/FloorDrawingCard'
 import { AgentPanel } from './components/AgentPanel'
 import { CoilQuality } from './components/CoilQuality'
+import { SstTestBanner } from './components/SstTestBanner'
+import { SstTests } from './components/SstTests'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
 import { PhoneScreen, type PhoneTab } from './components/PhoneScreen'
@@ -107,18 +110,20 @@ export default function App() {
   )
   const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | 'agent' | null>(null)
+  const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | 'sst' | 'agent' | null>(null)
   // Once opened it stays mounted while hidden, so the chat is not lost.
   const [agentUsed, setAgentUsed] = useState(false)
   const isTwin = useIsTwin()
   // A data center has no strip and so no tension to show.
-  const viewModes = usePlantKind() === 'datacenter' ? VIEW_MODES.filter((m) => m !== 'tension') : VIEW_MODES
+  const isDatacenter = usePlantKind() === 'datacenter'
+  const viewModes = isDatacenter ? VIEW_MODES.filter((m) => m !== 'tension') : VIEW_MODES
   const viewMode = viewModes.includes(chosenView) ? chosenView : 'metallic'
   const liveSource = useLiveSource()
   const isPlant = liveSource === 'plant'
   const plantSilent = useWaitingMessage() !== null && isPlant
   // The HMI belongs to the simulation.
-  const openPanel = sidePanel === 'agent' || (isTwin && !(isPlant && sidePanel === 'hmi')) ? sidePanel : null
+  const openPanel =
+    sidePanel === 'agent' || (sidePanel === 'sst' ? isDatacenter : isTwin && !(isPlant && sidePanel === 'hmi')) ? sidePanel : null
   const modelInputRef = useRef<HTMLInputElement | null>(null)
   const [modelImport, setModelImport] = useState<{ file: File; worldId: string } | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
@@ -158,6 +163,7 @@ export default function App() {
   }
 
   const {
+    fromHub,
     world,
     worldIds,
     connected: hubConnected,
@@ -173,7 +179,7 @@ export default function App() {
     toggleRunning,
     setControls,
     send: sendToSim,
-  } = useSimulation(world, setNotice, phone)
+  } = useSimulation(world, fromHub, setNotice, phone)
 
   // Frame each world with its own first camera when switching.
   const shownWorldId = useRef(world.id)
@@ -588,6 +594,16 @@ export default function App() {
                 </button>
               </>
             )}
+            {isDatacenter && (
+              <button
+                type="button"
+                className={`btn ${openPanel === 'sst' ? 'active' : ''}`}
+                onClick={() => setSidePanel((p) => (p === 'sst' ? null : 'sst'))}
+                title="Run the test cases of the SST dashboard and watch them in the 3D view"
+              >
+                <FlaskConical size={14} /> SST Tests
+              </button>
+            )}
             {canOperate && <button
               type="button"
               className={`btn ${openPanel === 'agent' ? 'active' : ''}`}
@@ -828,6 +844,8 @@ export default function App() {
           )}
         </aside>
 
+        <SstTestBanner />
+
         {/* BOTTOM LIVE SCADA TELEMETRY STRIP */}
         <ScadaTelemetryBar
           selectedId={selectedId}
@@ -837,7 +855,8 @@ export default function App() {
 
       {!phone && openPanel === 'hmi' && <iframe className="side-panel" src={HMI_URL} title="Hot strip mill HMI" />}
       {!phone && openPanel === 'coils' && <CoilQuality onClose={() => setSidePanel(null)} />}
-      {agentUsed && <AgentPanel hidden={phone || openPanel !== 'agent'} onClose={() => setSidePanel(null)} />}
+      {!phone && openPanel === 'sst' && <SstTests send={sendToSim} onClose={() => setSidePanel(null)} />}
+      {agentUsed && <AgentPanel hidden={phone || openPanel !== 'agent'} datacenter={isDatacenter} onClose={() => setSidePanel(null)} />}
     </div>
   )
 }

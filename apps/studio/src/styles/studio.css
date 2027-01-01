@@ -1126,6 +1126,37 @@ body,
   margin-left: auto;
 }
 
+.agent-step.of-specialist {
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border, rgba(148, 163, 184, 0.3));
+}
+
+.sst-banner .sst-detector {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--muted);
+}
+
+.sst-banner .sst-detector.found {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.work-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.work-orders p {
+  margin: 2px 0 4px;
+}
+
 .agent-approval {
   padding: 10px;
   border-radius: 8px;
@@ -1488,4 +1519,305 @@ body,
     border-top: 0;
     border-right: 1px solid var(--border);
   }
+}
+
+/* SST test cases, beside the 3D data center. */
+.sst-panel {
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+}
+
+.sst-panel .coil-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 10px 0;
+}
+
+.sst-panel select {
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #1e293b;
+  color: var(--text);
+}
+
+.sst-score {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.sst-shown {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sst-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sst-panel .sst-head h3 {
+  margin: 0 0 4px;
+  font-size: 0.88rem;
+}
+
+.sst-result {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.sst-result.ok,
+.sst-checks .ok {
+  color: #4ade80;
+}
+
+.sst-result.err,
+.sst-checks .err {
+  color: #f87171;
+}
+
+.sst-result.busy {
+  color: #7dd3fc;
+}
+
+.sst-result.busy svg {
+  animation: sst-turn 1.6s linear infinite;
+}
+
+@keyframes sst-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sst-result.busy svg {
+    animation: none;
+  }
+}
+
+.sst-checks,
+.sst-list {
+  list-style: none;
+}
+
+.sst-checks li {
+  padding: 2px 0;
+}
+
+.sst-checks svg {
+  vertical-align: -2px;
+}
+
+.sst-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sst-list button:hover {
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.sst-list button[aria-current='true'] {
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.sst-pick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 10px;
+}
+
+.sst-chart {
+  margin-top: 6px;
+}
+
+.sst-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.sst-chart figcaption span {
+  color: var(--muted);
+}
+
+.sst-chart b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.sst-chart .at {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.sst-chart i {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 3px;
+  vertical-align: middle;
+}
+
+.sst-chart svg {
+  display: block;
+}
+
+.sst-chart svg.seekable {
+  cursor: pointer;
+}
+
+.sst-chart text {
+  fill: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sst-chart .grid {
+  stroke: rgba(148, 163, 184, 0.22);
+}
+
+.sst-chart .limit {
+  stroke: var(--muted);
+  stroke-dasharray: 4 4;
+}
+
+.sst-chart .cursor {
+  stroke: var(--muted);
+}
+
+.sst-chart .played {
+  stroke: #fde047;
+  stroke-width: 1.5;
+}
+
+.sst-chart small {
+  color: var(--muted);
+}
+
+.sst-modules {
+  display: grid;
+  gap: 3px;
+  margin: 8px 0;
+}
+
+.sst-modules > div {
+  display: grid;
+  grid-template-columns: 14px repeat(24, 1fr);
+  align-items: center;
+  gap: 2px;
+}
+
+.sst-modules i {
+  height: 14px;
+  border-radius: 2px;
+}
+
+.sst-modules p {
+  color: var(--muted);
+}
+
+.sst-modules p i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  vertical-align: -1px;
+}
+
+/* Over the 3D view while a test case is played */
+.studio-hud > .topbar {
+  grid-area: 1 / 1;
+}
+
+.studio-hud > .sidebar,
+.studio-hud > .sst-banner {
+  grid-area: 2 / 1;
+}
+
+.studio-hud > .scada-bar {
+  grid-area: 3 / 1;
+}
+
+.sst-banner {
+  align-self: start;
+  justify-self: center;
+  max-width: min(560px, 100%);
+  padding: 8px 14px;
+  border: 1px solid #fde047;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.92);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.sst-banner div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.sst-banner p {
+  margin: 4px 0;
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+.sst-banner small {
+  color: var(--muted);
+}
+
+.sst-time {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sst-mode {
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+.sst-mode.ok {
+  background: #14532d;
+  color: #bbf7d0;
+}
+
+.sst-mode.changed {
+  background: #78350f;
+  color: #fde68a;
+}
+
+/* Beside a panel the cards on the left take most of the view's width. */
+.with-side-panel .sst-banner {
+  justify-self: end;
+  max-width: calc(100% - 310px);
+}
+
+.phone-view .sst-banner {
+  justify-self: stretch;
+  margin: 0 8px;
 }

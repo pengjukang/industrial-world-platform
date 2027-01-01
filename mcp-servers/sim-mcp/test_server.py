@@ -52,6 +52,16 @@ class CoilToolsTest(unittest.TestCase):
         missing = {"ok": False, "status": 404, "error": "No coil"}
         self.assertEqual(self.ask(server.get_coil, {"/api/coils/x%2Fy": missing}, key="x/y")[0], missing)
 
+    def test_sst_tests_are_listed_without_details(self):
+        case = {"id": "SAG_60", "title": "Sag", "group": "G", "status": "done", "passed": True, "finished_at": "x",
+                "note": "long", "check": [[True, "bus 714 to 868 V"]], "views": []}
+        replies = {"/api/sst-tests": {"model": {"f": 50}, "cases": [case]}}
+        listed, _ = self.ask(server.list_sst_tests, replies)
+        self.assertEqual(listed["model"], {"f": 50})
+        self.assertNotIn("check", listed["cases"][0])
+        self.assertEqual(self.ask(server.list_sst_tests, replies, case="SAG_60")[0]["check"], case["check"])
+        self.assertFalse(self.ask(server.list_sst_tests, replies, case="NOPE")[0]["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

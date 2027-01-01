@@ -1,0 +1,576 @@
+{
+ "engine": "8755d76",
+ "model": {
+  "kv": 35.0,
+  "mw": 9.315,
+  "f": 50.0,
+  "i_a_rms": 153.6576502143247,
+  "modes": {
+   "0": "Off",
+   "1": "Grid connected",
+   "2": "Ride-through",
+   "3": "DC island",
+   "4": "Self start",
+   "5": "Resynchronising",
+   "6": "Grid forming",
+   "7": "Black start",
+   "10": "Precharge",
+   "11": "Boost",
+   "12": "Ramping down",
+   "13": "Shutting down",
+   "14": "Blocked"
+  },
+  "bus_block": 880.0,
+  "bus_trip": 950.0,
+  "est_min": 0.7,
+  "est_max": 1.3
+ },
+ "cases": [
+  {
+   "id": "NORMAL_RATED",
+   "title": "Rated load, 9.3 MW",
+   "note": "Steady running at 100 %, heatsinks already at their final temperature.",
+   "group": "Normal operation",
+   "t_end": 1.4,
+   "views": [
+    "grid_vi",
+    "grid_pq",
+    "dc_bus",
+    "pebb_link"
+   ]
+  },
+  {
+   "id": "NORMAL_HALF",
+   "title": "Half load, 4.7 MW",
+   "note": "Steady running at 50 %.",
+   "group": "Normal operation",
+   "t_end": 0.3,
+   "views": [
+    "grid_vi",
+    "grid_pq",
+    "dc_bus",
+    "pebb_link"
+   ]
+  },
+  {
+   "id": "NORMAL_LIGHT",
+   "title": "Light load, 1.9 MW",
+   "note": "Steady running at 20 %.",
+   "group": "Normal operation",
+   "t_end": 0.3,
+   "views": [
+    "grid_vi",
+    "grid_pq",
+    "dc_bus",
+    "pebb_link"
+   ]
+  },
+  {
+   "id": "LOAD_STEP",
+   "title": "Load cycling",
+   "note": "Load steps through 27, 100, 50 and 69 %, 0.1 s each.",
+   "group": "Load changes",
+   "t_end": 0.5,
+   "views": [
+    "dc_loads",
+    "dc_bus",
+    "grid_pq",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "LOAD_STEP_18",
+   "title": "Load step up, 50 to 100 %",
+   "note": "Load steps up at 0.15 s.",
+   "group": "Load changes",
+   "t_end": 0.35,
+   "views": [
+    "dc_loads",
+    "dc_bus",
+    "grid_pq",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "LOAD_STEP_DOWN",
+   "title": "Load step down, 100 to 27 %",
+   "note": "Load steps down at 0.15 s.",
+   "group": "Load changes",
+   "t_end": 0.35,
+   "views": [
+    "dc_loads",
+    "dc_bus",
+    "grid_pq",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "H01_PRECHARGE",
+   "title": "H01: Cold precharge",
+   "note": "Links and bus start at 0 V. Precharge through resistors, then boost, then normal running.",
+   "group": "System tests",
+   "t_end": 0.6,
+   "views": [
+    "pebb_link",
+    "dc_bus",
+    "grid_vi",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "H02_ENERGY_STEP",
+   "title": "H02: Energy step and voltage trim",
+   "note": "Bus reference +35 V and load 50 to 69 % between 0.15 and 0.35 s.",
+   "group": "System tests",
+   "t_end": 0.5,
+   "views": [
+    "pebb_link",
+    "dc_bus",
+    "grid_pq",
+    "dc_current"
+   ]
+  },
+  {
+   "id": "H03_CURRENT_HARMONICS",
+   "title": "H03: Grid harmonics",
+   "note": "5 % fifth, 3 % seventh, 1.5 % eleventh and 1 % thirteenth harmonic voltage.",
+   "group": "System tests",
+   "t_end": 0.3,
+   "views": [
+    "grid_vi",
+    "pll_angle",
+    "pll_freq",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "H04_DC_DROOP",
+   "title": "H04: Droop and voltage restoration",
+   "note": "69 % load. From 0.15 s a fixed 20 V is added to the droop line in place of the automatic restoration.",
+   "group": "System tests",
+   "t_end": 0.4,
+   "views": [
+    "dc_bus",
+    "dc_current",
+    "bess_power",
+    "dc_loads"
+   ]
+  },
+  {
+   "id": "H05_INTER_PHASE_BAL",
+   "title": "H05: Unequal phases and poles",
+   "note": "Grid at 0.92 pu positive and 0.15 pu negative sequence, DC poles loaded 25 % unequally.",
+   "group": "System tests",
+   "t_end": 0.35,
+   "views": [
+    "pll_seq",
+    "link_phase",
+    "dc_bus",
+    "grid_vi"
+   ]
+  },
+  {
+   "id": "H06_INTRA_PHASE_BAL",
+   "title": "H06: Balancing links in one phase",
+   "note": "Modules 1 and 2 start 120 V above and below the others.",
+   "group": "System tests",
+   "t_end": 0.35,
+   "views": [
+    "link_spread",
+    "pebb_link",
+    "pebb_np",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "H07_STARTUP_SHUTDOWN",
+   "title": "H07: Start-up and shutdown",
+   "note": "Start with half-links at 550 V, 50 % load from 0.35 s, stop command at 0.7 s.",
+   "group": "System tests",
+   "t_end": 0.9,
+   "views": [
+    "pebb_link",
+    "dc_bus",
+    "grid_pq",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "H08_LVRT_HVRT",
+   "title": "H08: Unbalanced sag, ride-through",
+   "note": "Grid falls to 0.55 pu with 0.12 pu negative sequence for 50 ms.",
+   "group": "System tests",
+   "t_end": 0.4,
+   "views": [
+    "grid_vi",
+    "pll_seq",
+    "dc_bus",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "H09_ISLANDING_RLC",
+   "title": "H09: Islanding with a resonant load",
+   "note": "The breaker opens at 0.12 s and leaves the converter on a tuned RLC load.",
+   "group": "System tests",
+   "t_end": 0.35,
+   "views": [
+    "prot_grid",
+    "grid_vi",
+    "dc_bus",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "H10_GFM_VSM",
+   "title": "H10: Grid-forming, then reconnection",
+   "note": "Feeds an island of 1.1 MW with a generator beside it; DC load 10 %, because the battery gives 2.5 MW at most. It synchronises and closes the breaker from 0.1 s on.",
+   "group": "System tests",
+   "t_end": 1.0,
+   "views": [
+    "grid_vi",
+    "sync",
+    "grid_pq",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "H11_HOT_SWAP_BYPASS",
+   "title": "H11: Module bypass",
+   "note": "Module 1 fails at 0.1 s and is bypassed; the other 71 carry on.",
+   "group": "System tests",
+   "t_end": 0.3,
+   "views": [
+    "prot_pebb",
+    "link_phase",
+    "dc_bus",
+    "grid_vi"
+   ]
+  },
+  {
+   "id": "H12_HRG_GROUND_FAULT",
+   "title": "H12: Earth fault, high-resistance earthing",
+   "note": "10 Ω from the positive pole to earth at 0.1 s.",
+   "group": "System tests",
+   "t_end": 0.3,
+   "views": [
+    "prot_dc",
+    "dc_bus",
+    "dc_current",
+    "grid_pq"
+   ]
+  },
+  {
+   "id": "WEAK_GRID_SCR",
+   "title": "Weak grid: short-circuit ratio 5 to 1.5",
+   "note": "Grid strength falls at 0.95 s, below the 2.0 meant for grid-following control: slow swings are expected. Measured every 0.05 s instead of 10 s.",
+   "group": "Grid strength",
+   "t_end": 2.25,
+   "views": [
+    "scr_tracking",
+    "z_est_impedance",
+    "pll_angle",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "Z_EST_DOUBLET",
+   "title": "Grid impedance measurement",
+   "note": "Short-circuit ratio 5, 2.5 from 0.85 s, 2.0 (the lowest specified) from 1.65 s, measured with current probes every 0.05 s instead of 10 s.",
+   "group": "Grid strength",
+   "t_end": 2.45,
+   "views": [
+    "z_est_impedance",
+    "z_est_probe",
+    "z_est_inductance",
+    "scr_tracking"
+   ]
+  },
+  {
+   "id": "PROT_PRT01_OVERVOLTAGE",
+   "title": "PRT-01: Link over-voltage",
+   "note": "Module 1 is forced to 1,900 V at 0.1 s. A spare replaces it at 0.3 s.",
+   "group": "Protection tests",
+   "t_end": 0.45,
+   "views": [
+    "prot_pebb",
+    "pebb_link",
+    "dc_bus",
+    "grid_vi"
+   ]
+  },
+  {
+   "id": "PROT_PRT02_NP_IMBALANCE",
+   "title": "PRT-02: Unequal half-links",
+   "note": "Module 1 is forced to 950 / 550 V at 0.1 s. A spare replaces it at 0.3 s.",
+   "group": "Protection tests",
+   "t_end": 0.45,
+   "views": [
+    "prot_pebb",
+    "pebb_np",
+    "dc_bus",
+    "grid_vi"
+   ]
+  },
+  {
+   "id": "PROT_PRT05_GROUND_FAULT",
+   "title": "PRT-05: Earth fault, negative pole",
+   "note": "10 Ω from the negative pole to earth at 0.1 s.",
+   "group": "Protection tests",
+   "t_end": 0.3,
+   "views": [
+    "prot_dc",
+    "dc_bus",
+    "dc_current",
+    "grid_pq"
+   ]
+  },
+  {
+   "id": "PROT_PRT11_ROCOF",
+   "title": "PRT-11: Fast frequency change (81R)",
+   "note": "Grid frequency rises from 50 to 51.4 Hz at 10 Hz/s, from 0.1 s.",
+   "group": "Protection tests",
+   "t_end": 0.35,
+   "views": [
+    "prot_grid",
+    "pll_freq",
+    "pll_angle",
+    "grid_pq"
+   ]
+  },
+  {
+   "id": "PROT_PRT11_NEGSEQ",
+   "title": "PRT-11: Negative-sequence voltage (47)",
+   "note": "0.15 pu negative sequence from 0.1 s. The trip delay is shortened from 2 s to 0.15 s.",
+   "group": "Protection tests",
+   "t_end": 0.45,
+   "views": [
+    "prot_grid",
+    "pll_seq",
+    "dc_bus",
+    "grid_vi"
+   ]
+  },
+  {
+   "id": "PROT_PRT12_SFS_ISLAND",
+   "title": "PRT-12: Active island detection",
+   "note": "2 MW export into a resonant load of about that size. The breaker opens at 0.4 s but its contact does not report it, so only the frequency shift can find the island.",
+   "group": "Protection tests",
+   "t_end": 1.0,
+   "views": [
+    "prot_grid",
+    "pll_freq",
+    "grid_vi",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "PROT_SSDCB_FAULT",
+   "title": "DC breaker: short circuit on the 800 V bus",
+   "note": "1 mΩ from 0.1 to 0.15 s, half load. The breaker separates the fault and the converter from the bus. The battery carries a reduced load until the converter reconnects.",
+   "group": "Protection tests",
+   "t_end": 0.4,
+   "views": [
+    "prot_ssdc",
+    "dc_bus",
+    "power",
+    "served"
+   ]
+  },
+  {
+   "id": "SAG_DEEP",
+   "title": "Sag to 20 %",
+   "note": "Grid voltage falls to 0.2 pu for 150 ms at 95 % load. The bus stays below 680 V for more than 10 ms, so the load supplies switch off for about 0.2 s.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.75,
+   "views": [
+    "grid_vi",
+    "dc_bus",
+    "power",
+    "served"
+   ]
+  },
+  {
+   "id": "SAG_60",
+   "title": "Sag to 60 %",
+   "note": "Grid voltage falls to 0.6 pu for 150 ms at 95 % load.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.6,
+   "views": [
+    "grid_vi",
+    "dc_bus",
+    "power",
+    "served"
+   ]
+  },
+  {
+   "id": "BREAKER_OPEN",
+   "title": "Grid breaker opens",
+   "note": "The breaker opens at 95 % load. Battery and load shedding hold the bus.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.35,
+   "views": [
+    "power",
+    "dc_bus",
+    "served",
+    "bess_power"
+   ]
+  },
+  {
+   "id": "GRID_SCR3",
+   "title": "Measuring a weak grid",
+   "note": "Short-circuit ratio 3. Until the first accepted probe the controller uses the declared value, 5.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.85,
+   "views": [
+    "scr_tracking",
+    "z_est_impedance",
+    "z_est_probe",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "PLANT_DRIFT",
+   "title": "Aged plant",
+   "note": "Reactor and link capacitance 20 % low, transformer 6 resonates 4 % low, transformer 30 has 1.5 times the winding resistance. The controller is told none of this.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.85,
+   "views": [
+    "params",
+    "gains",
+    "power",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "DISPATCH",
+   "title": "Grid power on request",
+   "note": "Grid power is set to 60 % and later to 10 % export; the battery makes the difference.",
+   "group": "Added for the 35 kV model",
+   "t_end": 1.0,
+   "views": [
+    "power",
+    "bess_power",
+    "bess_dab",
+    "dc_bus"
+   ]
+  },
+  {
+   "id": "OVERLOAD",
+   "title": "Overload without battery",
+   "note": "108 % load, battery off. The time allowance is shortened from 60 s to 0.2 s.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.7,
+   "views": [
+    "served",
+    "dc_bus",
+    "no_bess_aprc",
+    "grid_vi"
+   ]
+  },
+  {
+   "id": "MODULE_FAULT",
+   "title": "Module gate-drive fault",
+   "note": "Gate driver of module 3 trips at 0.1 s and the module is bypassed.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.35,
+   "views": [
+    "prot_pebb",
+    "link_phase",
+    "dc_bus",
+    "grid_vi"
+   ]
+  },
+  {
+   "id": "EARTH_FAULT",
+   "title": "Earth fault, 100 ohm",
+   "note": "100 ohm from the positive pole to earth at 0.1 s.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.35,
+   "views": [
+    "prot_dc",
+    "dc_bus",
+    "dc_current",
+    "power"
+   ]
+  },
+  {
+   "id": "DC_SHORT_FULL",
+   "title": "DC short circuit at full load",
+   "note": "1 mΩ from 0.1 to 0.15 s, full load. The battery cannot carry the load for the 2 ms it takes to shed it: the bus collapses, the load switches off, the battery recharges the bus and the converter reconnects.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.6,
+   "views": [
+    "prot_ssdc",
+    "dc_bus",
+    "power",
+    "served"
+   ]
+  },
+  {
+   "id": "DC_SHORT_STAYS",
+   "title": "DC short circuit that stays",
+   "note": "1 mΩ from 0.1 s on, half load. Three closing attempts, then the converter leaves the grid and the battery keeps part of the load.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.9,
+   "views": [
+    "prot_ssdc",
+    "dc_bus",
+    "power",
+    "served"
+   ]
+  },
+  {
+   "id": "DC_SHORT_NO_BATTERY",
+   "title": "DC short circuit without battery",
+   "note": "1 mΩ from 0.1 to 0.15 s, half load, battery off. The bus is empty after the fault; the DC-DC stages charge it with controlled current, then the load returns.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.6,
+   "views": [
+    "prot_ssdc",
+    "bus_charge",
+    "power",
+    "served"
+   ]
+  },
+  {
+   "id": "FEEDER_SHORT",
+   "title": "Short circuit on a load feeder",
+   "note": "1 mΩ on feeder 1 from 0.1 to 0.12 s, full load. Its own breaker opens, the other three feeders run on. Reset at 0.2 s; its load returns 0.1 s later.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.55,
+   "views": [
+    "prot_branch",
+    "dc_bus",
+    "power",
+    "link_phase"
+   ]
+  },
+  {
+   "id": "BATTERY_SHORT",
+   "title": "Short circuit at the battery",
+   "note": "1 mΩ between the battery converter and its breaker from 0.1 to 0.12 s, 80 % load. The battery is delivering 2.3 MW at that moment, so the bus dips; the load runs on. Reset at 0.2 s.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.45,
+   "views": [
+    "prot_branch",
+    "dc_bus",
+    "bess_power",
+    "power"
+   ]
+  },
+  {
+   "id": "START_EMPTY_BUS",
+   "title": "Start with an empty bus",
+   "note": "The converter connects to an empty 800 V bus, battery off. Load from 0.15 s.",
+   "group": "Added for the 35 kV model",
+   "t_end": 0.5,
+   "views": [
+    "bus_charge",
+    "dc_bus",
+    "power",
+    "link_phase"
+   ]
+  }
+ ]
+}

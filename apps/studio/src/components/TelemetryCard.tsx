@@ -3,6 +3,7 @@ import { canOperate } from '../live/access'
 import { useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
 import type { TelemetryFrame } from '../types/telemetry'
 import { DatacenterCard } from './DatacenterCard'
+import { WorkOrders } from './WorkOrders'
 
 type TelemetryCardProps =
   | {
@@ -36,7 +37,12 @@ export function TelemetryCard(props: TelemetryCardProps) {
   }
   if (telemetry.datacenter) {
     const operate = props.readOnly ? {} : { setControls: props.setControls, send: props.send }
-    return <DatacenterCard telemetry={telemetry} state={telemetry.datacenter} {...operate} />
+    return (
+      <>
+        <DatacenterCard telemetry={telemetry} state={telemetry.datacenter} {...operate} />
+        <WorkOrders />
+      </>
+    )
   }
   const { summary, controls, alarms, faults, process, signals } = telemetry
   const missing = Object.entries(signals?.missing ?? {})

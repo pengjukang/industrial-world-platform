@@ -1,0 +1,127 @@
+"""Search for better controller gains of the SST, on its full model (services/sst-bench/tune.py).
+
+Every candidate runs on a strong and on a weak grid and is judged by the worse of the two, compared with the design. The
+best one is then checked on two plants whose reactor and capacitor differ from the design. The result is a proposal:
+nothing in the twin or in the SST project is changed.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from sst_tests import BENCH
+
+logger = logging.getLogger("uvicorn.error")
+GAINS = {"energy_p": (0.4, 2.5), "energy_i": (0.25, 3.0), "feedforward": (0.4, 3.0), "bus_trim": (0.3, 2.5), "current_p": (0.75, 1.25)}
+SEARCH_ON, CHECK_ON = ("strong", "weak"), ("strong_low_lc", "weak_high_lc")
+ROUNDS = ((9, 1.0), (8, 0.45), (6, 0.2))  # candidates, and how far around the best so far
+# What the score adds up, with the share each has; 1.0 is the design
+WEIGHTS = {"dip_v": 0.35, "overshoot_v": 0.2, "sag_dip_v": 0.1, "ripple_v": 0.15, "link_over_v": 0.1, "grid_current_pu": 0.1}
+LINK_V = 1490.0
+WORSE_ALLOWED = 1.1  # no single value may get more than 10 % worse than the design
+
+
+def _run(gains: dict[str, float], plant: str) -> dict[str, float]:
+    env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+    done = subprocess.run([sys.executable, "-B", str(BENCH / "tune.py"), json.dumps(gains), plant], capture_output=True, text=True,
+                          timeout=900, env=env, check=False, preexec_fn=lambda: os.nice(12))
+    if done.returncode:
+        raise RuntimeError(done.stderr.strip()[-300:])
+    found = json.loads(done.stdout)
+    return {**found, "link_over_v": round(found["link_max_v"] - LINK_V, 1)}
+
+
+def cost(found: dict[str, float], design: dict[str, float]) -> float:
+    if found["tripped"]:
+        return 99.0
+    # Small values must not decide: below the floor a change does not matter.
+    floor = {"dip_v": 10, "overshoot_v": 10, "sag_dip_v": 15, "ripple_v": 2, "link_over_v": 40, "grid_current_pu": 0.5}
+    parts = {k: max(found[k], floor[k]) / max(design[k], floor[k]) for k in WEIGHTS}
+    return sum(WEIGHTS[k] * parts[k] for k in WEIGHTS) + 5 * sum(max(0.0, q - WORSE_ALLOWED) for q in parts.values())
+
+
+class Tuning:
+    def __init__(self, file: Path | None = None, jobs: int | None = None, run: Any = _run) -> None:
+        self.file, self.jobs, self._run = file, jobs or int(os.environ.get("FORGEWORLD_SST_JOBS", 4)), run
+        self.lock = threading.Lock()
+        self.status: dict[str, Any] = {"state": "not run"}
+        if file and file.exists():
+            try:
+                self.status = json.loads(file.read_text("utf-8"))
+            except (OSError, ValueError) as exc:
+                logger.warning("The saved tuning result could not be read: %s", exc)
+
+    @property
+    def total(self) -> int:
+        return 2 * (1 + sum(n for n, _ in ROUNDS)) + 2 * len(CHECK_ON)
+
+    def start(self, gains: list[str]) -> None:
+        unknown = [g for g in gains if g not in GAINS]
+        if unknown:
+            raise ValueError(f"Unknown gain '{unknown[0]}'. Gains: {', '.join(GAINS)}")
+        with self.lock:
+            if self.status["state"] == "searching":
+                raise ValueError("A search is already running")
+            self.status = {"state": "searching", "runs_done": 0, "runs_total": self.total}
+        threading.Thread(target=self._search, args=(gains or list(GAINS),), daemon=True).start()
+
+    def _evaluate(self, pool: ThreadPoolExecutor, settings: list[dict[str, float]], plants: tuple[str, ...]) -> list[dict[str, Any]]:
+        def one(job: tuple[dict[str, float], str]) -> dict[str, float]:
+            found = self._run(*job)
+            with self.lock:
+                self.status = {**self.status, "runs_done": self.status["runs_done"] + 1}
+            return found
+
+        found = list(pool.map(one, [(s, p) for s in settings for p in plants]))
+        return [dict(zip(plants, found[i * len(plants) :], strict=False)) for i in range(len(settings))]
+
+    def _search(self, names: list[str]) -> None:
+        try:
+            rng = np.random.default_rng(1)
+            with ThreadPoolExecutor(self.jobs) as pool:
+                design = self._evaluate(pool, [{}], SEARCH_ON)[0]
+                best, best_cost, best_found = dict.fromkeys(names, 1.0), 1.0, design
+                for count, reach in ROUNDS:
+                    low, high = (np.log([GAINS[n][i] for n in names]) for i in (0, 1))
+                    # Spread evenly along every gain, in random combinations
+                    even = (np.array([rng.permutation(count) for _ in names]).T + rng.random((count, len(names)))) / count
+                    middle = (low + high) / 2 if reach == 1.0 else np.log([best[n] for n in names])
+                    picks = np.clip(middle + reach * (even - 0.5) * (high - low), low, high)
+                    settings = [dict(zip(names, np.exp(x).round(3).tolist(), strict=True)) for x in picks]
+                    for setting, found in zip(settings, self._evaluate(pool, settings, SEARCH_ON), strict=True):
+                        worst = max(cost(found[p], design[p]) for p in SEARCH_ON)
+                        if worst < best_cost:
+                            best, best_cost, best_found = setting, worst, found
+                before, after = self._evaluate(pool, [{}, best], CHECK_ON)
+            check = {p: round(cost(after[p], before[p]), 3) for p in CHECK_ON}
+            better = best_cost < 0.97 and all(c < 1.0 for c in check.values())
+            result = {
+                "state": "done", "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "better_than_design": better,
+                "verdict": f"Worth trying: {100 * (1 - best_cost):.0f} % better than the design" if better else "Keep the design: the "
+                f"best of {sum(n for n, _ in ROUNDS)} combinations is only {100 * (1 - best_cost):.1f} % better, too little to matter",
+                "gains_as_multiples_of_design": best, "score": round(best_cost, 3), "score_other_plants": check,
+                "design": {**design, **before}, "proposed": {**best_found, **after}, "runs_done": self.total, "runs_total": self.total,
+                "about": "Score 1.0 is the design, lower is better. A proposal only: try it on all SST test cases before using it.",
+            }
+        except Exception as exc:  # noqa: BLE001 - a failed search is a result to report
+            logger.exception("The tuning search failed")
+            result = {"state": "failed", "error": str(exc)}
+        with self.lock:
+            self.status = result
+        if self.file:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            new = self.file.with_name(self.file.name + ".new")
+            new.write_text(json.dumps(result), "utf-8")
+            new.replace(self.file)

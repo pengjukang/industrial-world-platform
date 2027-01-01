@@ -8,4 +8,6 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.9.0",
     "asyncua>=3.0,<4",
+    "numpy>=2.4.6",
+    "scipy>=1.17.1",
 ]

@@ -1,0 +1,1440 @@
+{
+ "signals": {
+  "va": [
+   "Phase A",
+   "pu",
+   2
+  ],
+  "vb": [
+   "Phase B",
+   "pu",
+   2
+  ],
+  "vc": [
+   "Phase C",
+   "pu",
+   2
+  ],
+  "ia": [
+   "Phase A",
+   "pu",
+   2
+  ],
+  "ib": [
+   "Phase B",
+   "pu",
+   2
+  ],
+  "ic": [
+   "Phase C",
+   "pu",
+   2
+  ],
+  "P": [
+   "Grid",
+   "MW",
+   2
+  ],
+  "Pload": [
+   "Load",
+   "MW",
+   2
+  ],
+  "Pbat": [
+   "Battery",
+   "MW",
+   2
+  ],
+  "Q": [
+   "Reactive power",
+   "Mvar",
+   2
+  ],
+  "pf": [
+   "Power factor",
+   "",
+   3
+  ],
+  "th": [
+   "PLL angle",
+   "°",
+   0
+  ],
+  "thg": [
+   "Grid angle",
+   "°",
+   0
+  ],
+  "dth": [
+   "Angle difference",
+   "°",
+   1
+  ],
+  "vqp": [
+   "PLL q-axis voltage",
+   "pu",
+   3
+  ],
+  "f": [
+   "PLL frequency",
+   "Hz",
+   2
+  ],
+  "vp": [
+   "Positive sequence",
+   "pu",
+   2
+  ],
+  "vn": [
+   "Negative sequence",
+   "pu",
+   2
+  ],
+  "vuf": [
+   "Unbalance",
+   "%",
+   1
+  ],
+  "dth_sync": [
+   "Angle to the grid",
+   "°",
+   1
+  ],
+  "sync_ok": [
+   "Synchro-check met",
+   "",
+   0
+  ],
+  "brk": [
+   "Grid breaker closed",
+   "",
+   0
+  ],
+  "vpo1": [
+   "Upper half-link",
+   "V",
+   0
+  ],
+  "von1": [
+   "Lower half-link",
+   "V",
+   0
+  ],
+  "vdc1": [
+   "Module 1",
+   "V",
+   0
+  ],
+  "dnp1": [
+   "Module 1, upper minus lower",
+   "V",
+   1
+  ],
+  "dnpmax": [
+   "Largest of all modules",
+   "V",
+   1
+  ],
+  "la": [
+   "Phase A",
+   "V",
+   0
+  ],
+  "lb": [
+   "Phase B",
+   "V",
+   0
+  ],
+  "lc": [
+   "Phase C",
+   "V",
+   0
+  ],
+  "lmax": [
+   "Highest module",
+   "V",
+   0
+  ],
+  "lmin": [
+   "Lowest module",
+   "V",
+   0
+  ],
+  "spread": [
+   "Spread within phase A",
+   "V",
+   0
+  ],
+  "tank1": [
+   "Upper tank",
+   "A",
+   0
+  ],
+  "tank2": [
+   "Lower tank",
+   "A",
+   0
+  ],
+  "tj": [
+   "Hottest junction",
+   "°C",
+   1
+  ],
+  "tcap": [
+   "Hottest capacitor",
+   "°C",
+   1
+  ],
+  "tmft": [
+   "Hottest transformer",
+   "°C",
+   1
+  ],
+  "vbus": [
+   "Bus",
+   "V",
+   0
+  ],
+  "vpos": [
+   "Positive pole",
+   "V",
+   0
+  ],
+  "vneg": [
+   "Negative pole",
+   "V",
+   0
+  ],
+  "dpole": [
+   "Positive minus negative",
+   "V",
+   1
+  ],
+  "ibus": [
+   "DC-DC stages to bus",
+   "kA",
+   2
+  ],
+  "ilp": [
+   "Load, positive pole",
+   "kA",
+   2
+  ],
+  "iln": [
+   "Load, negative pole",
+   "kA",
+   2
+  ],
+  "phi": [
+   "Phase shift",
+   "°",
+   2
+  ],
+  "d1": [
+   "Battery-side duty",
+   "",
+   3
+  ],
+  "d2": [
+   "Bus-side duty",
+   "",
+   3
+  ],
+  "irms": [
+   "Tank current",
+   "A rms",
+   0
+  ],
+  "vbat": [
+   "Rack voltage",
+   "V",
+   0
+  ],
+  "ibat": [
+   "Battery current",
+   "kA",
+   2
+  ],
+  "soc": [
+   "Charge",
+   "%",
+   3
+  ],
+  "ah": [
+   "Delivered",
+   "Ah",
+   3
+  ],
+  "kwh": [
+   "Delivered",
+   "kWh",
+   3
+  ],
+  "rocof": [
+   "Rate of change",
+   "Hz/s",
+   1
+  ],
+  "t81r": [
+   "81R",
+   "",
+   0
+  ],
+  "t47": [
+   "47",
+   "",
+   0
+  ],
+  "sfs": [
+   "Island, by frequency",
+   "",
+   0
+  ],
+  "island": [
+   "Island, any method",
+   "",
+   0
+  ],
+  "t_ov": [
+   "PRT-01 over-voltage",
+   "",
+   0
+  ],
+  "t_np": [
+   "PRT-02 unequal halves",
+   "",
+   0
+  ],
+  "act": [
+   "Modules in service",
+   "",
+   0
+  ],
+  "vme": [
+   "Midpoint to earth",
+   "V",
+   0
+  ],
+  "al_iso": [
+   "PRT-05 insulation",
+   "",
+   0
+  ],
+  "i_flt": [
+   "Fault current",
+   "kA",
+   2
+  ],
+  "mov": [
+   "Energy in the arrester",
+   "kJ",
+   3
+  ],
+  "dcbrk": [
+   "DC breaker closed",
+   "",
+   0
+  ],
+  "lcut": [
+   "Load switched off or returning",
+   "",
+   0
+  ],
+  "dcr_n": [
+   "Closing attempts",
+   "",
+   0
+  ],
+  "i_soft": [
+   "Reference",
+   "kA",
+   2
+  ],
+  "f_sw": [
+   "Switching frequency",
+   "× resonance",
+   2
+  ],
+  "width": [
+   "Pulse width",
+   "%",
+   0
+  ],
+  "charging": [
+   "Charging the bus",
+   "",
+   0
+  ],
+  "cf1": [
+   "Feeder 1 closed",
+   "",
+   0
+  ],
+  "cf2": [
+   "Feeder 2 closed",
+   "",
+   0
+  ],
+  "cf3": [
+   "Feeder 3 closed",
+   "",
+   0
+  ],
+  "cf4": [
+   "Feeder 4 closed",
+   "",
+   0
+  ],
+  "cb": [
+   "Battery breaker closed",
+   "",
+   0
+  ],
+  "kfeed": [
+   "Feeders in service",
+   "%",
+   0
+  ],
+  "mf1": [
+   "Feeder 1",
+   "kJ",
+   3
+  ],
+  "mb": [
+   "Battery",
+   "kJ",
+   3
+  ],
+  "zt": [
+   "Simulated |Z|",
+   "Ω",
+   2
+  ],
+  "ze": [
+   "Estimated |Z|",
+   "Ω",
+   2
+  ],
+  "xt": [
+   "Simulated X",
+   "Ω",
+   2
+  ],
+  "xe": [
+   "Estimated X",
+   "Ω",
+   2
+  ],
+  "rt": [
+   "Simulated R",
+   "Ω",
+   2
+  ],
+  "re": [
+   "Estimated R",
+   "Ω",
+   2
+  ],
+  "lgt": [
+   "Simulated L",
+   "mH",
+   1
+  ],
+  "lge": [
+   "Estimated L",
+   "mH",
+   1
+  ],
+  "zerr": [
+   "Error of |Z|",
+   "%",
+   1
+  ],
+  "iqp": [
+   "Probe current reference",
+   "A",
+   1
+  ],
+  "diq": [
+   "Measured step",
+   "A",
+   2
+  ],
+  "dvp": [
+   "Measured voltage step",
+   "V",
+   0
+  ],
+  "scr": [
+   "Used by controller",
+   "",
+   2
+  ],
+  "scr_true": [
+   "Simulated grid",
+   "",
+   2
+  ],
+  "xrt": [
+   "Simulated X/R",
+   "",
+   1
+  ],
+  "xre": [
+   "Estimated X/R",
+   "",
+   1
+  ],
+  "k_pll": [
+   "PLL gain factor",
+   "×",
+   2
+  ],
+  "gfm_rec": [
+   "Grid-forming advised",
+   "",
+   0
+  ],
+  "nobess": [
+   "No-battery mode",
+   "",
+   0
+  ],
+  "icomp": [
+   "Ripple compensation",
+   "A",
+   1
+  ],
+  "idamp": [
+   "Virtual damping",
+   "A",
+   1
+  ],
+  "L": [
+   "Reactor inductance",
+   "× rated",
+   2
+  ],
+  "C": [
+   "Link capacitance",
+   "× rated",
+   2
+  ],
+  "k_l": [
+   "Current loop",
+   "×",
+   2
+  ],
+  "k_c": [
+   "Energy loop",
+   "×",
+   2
+  ],
+  "served": [
+   "Load allowed by the controller",
+   "%",
+   0
+  ],
+  "ovl": [
+   "Overload time used",
+   "%",
+   0
+  ]
+ },
+ "views": {
+  "grid_vi": {
+   "group": "Grid",
+   "title": "Grid voltage and current",
+   "panels": [
+    {
+     "title": "Voltage (pu)",
+     "keys": [
+      "va",
+      "vb",
+      "vc"
+     ]
+    },
+    {
+     "title": "Current (pu)",
+     "keys": [
+      "ia",
+      "ib",
+      "ic"
+     ],
+     "note": "Sampled every 0.5 ms."
+    }
+   ]
+  },
+  "grid_pq": {
+   "group": "Grid",
+   "title": "Active and reactive power, power factor",
+   "panels": [
+    {
+     "title": "Active power (MW)",
+     "keys": [
+      "P"
+     ]
+    },
+    {
+     "title": "Reactive power (Mvar)",
+     "keys": [
+      "Q"
+     ],
+     "note": "Positive: the converter supplies vars."
+    },
+    {
+     "title": "Power factor",
+     "keys": [
+      "pf"
+     ],
+     "range": [
+      0.8,
+      1.005
+     ]
+    }
+   ]
+  },
+  "power": {
+   "group": "Grid",
+   "title": "Power balance",
+   "panels": [
+    {
+     "title": "Power (MW)",
+     "keys": [
+      "P",
+      "Pload",
+      "Pbat"
+     ],
+     "note": "Grid: positive is import. Battery: positive is discharge."
+    }
+   ]
+  },
+  "pll_angle": {
+   "group": "Synchronisation",
+   "title": "PLL angle",
+   "panels": [
+    {
+     "title": "Angle (°)",
+     "keys": [
+      "th",
+      "thg"
+     ]
+    },
+    {
+     "title": "Difference (°)",
+     "keys": [
+      "dth"
+     ]
+    },
+    {
+     "title": "PLL q-axis voltage (pu)",
+     "keys": [
+      "vqp"
+     ]
+    }
+   ]
+  },
+  "pll_seq": {
+   "group": "Synchronisation",
+   "title": "Voltage sequences and unbalance",
+   "panels": [
+    {
+     "title": "Sequence voltage (pu)",
+     "keys": [
+      "vp",
+      "vn"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Unbalance (%)",
+     "keys": [
+      "vuf"
+     ],
+     "zero": true
+    }
+   ]
+  },
+  "pll_freq": {
+   "group": "Synchronisation",
+   "title": "Frequency",
+   "panels": [
+    {
+     "title": "PLL frequency (Hz)",
+     "keys": [
+      "f"
+     ],
+     "range": [
+      49.9,
+      50.1
+     ]
+    }
+   ]
+  },
+  "sync": {
+   "group": "Synchronisation",
+   "title": "Reconnection",
+   "panels": [
+    {
+     "title": "Angle to the grid (°)",
+     "keys": [
+      "dth_sync"
+     ],
+     "ref": [
+      [
+       10,
+       "limit"
+      ],
+      [
+       -10,
+       "limit"
+      ]
+     ]
+    },
+    {
+     "title": "Status",
+     "keys": [
+      "sync_ok",
+      "brk"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "pebb_link": {
+   "group": "Modules",
+   "title": "Links of module 1",
+   "panels": [
+    {
+     "title": "Half-links (V)",
+     "keys": [
+      "vpo1",
+      "von1"
+     ]
+    },
+    {
+     "title": "Whole link (V)",
+     "keys": [
+      "vdc1"
+     ]
+    }
+   ]
+  },
+  "pebb_np": {
+   "group": "Modules",
+   "title": "Difference between half-links",
+   "panels": [
+    {
+     "title": "Difference (V)",
+     "keys": [
+      "dnp1",
+      "dnpmax"
+     ]
+    }
+   ]
+  },
+  "pebb_llc": {
+   "group": "Modules",
+   "title": "Resonant tank currents",
+   "panels": [
+    {
+     "title": "Highest cycle-mean tank current (A)",
+     "keys": [
+      "tank1",
+      "tank2"
+     ],
+     "note": "Mean over 10 µs steps, not the 20 kHz waveform."
+    },
+    {
+     "title": "DC-DC output to the bus (kA)",
+     "keys": [
+      "ibus"
+     ]
+    }
+   ]
+  },
+  "pebb_thermal": {
+   "group": "Modules",
+   "title": "Temperatures",
+   "panels": [
+    {
+     "title": "Temperature (°C)",
+     "keys": [
+      "tj",
+      "tcap",
+      "tmft"
+     ],
+     "note": "Transformers take minutes to warm up, so a short run shows little."
+    }
+   ]
+  },
+  "link_phase": {
+   "group": "Modules",
+   "title": "Link voltage by phase",
+   "panels": [
+    {
+     "title": "Mean of the modules in service (V)",
+     "keys": [
+      "la",
+      "lb",
+      "lc"
+     ]
+    }
+   ]
+  },
+  "link_spread": {
+   "group": "Modules",
+   "title": "Balancing",
+   "panels": [
+    {
+     "title": "Highest and lowest link (V)",
+     "keys": [
+      "lmax",
+      "lmin"
+     ]
+    },
+    {
+     "title": "Spread within phase A (V)",
+     "keys": [
+      "spread"
+     ],
+     "zero": true
+    }
+   ]
+  },
+  "dc_bus": {
+   "group": "800 V bus and load",
+   "title": "Bus and pole voltages",
+   "panels": [
+    {
+     "title": "Bus voltage (V)",
+     "keys": [
+      "vbus"
+     ],
+     "range": [
+      640,
+      990
+     ],
+     "ref": [
+      [
+       880,
+       "bridges stop"
+      ],
+      [
+       950,
+       "trip"
+      ]
+     ]
+    },
+    {
+     "title": "Poles (V)",
+     "keys": [
+      "vpos",
+      "vneg"
+     ]
+    },
+    {
+     "title": "Positive minus negative (V)",
+     "keys": [
+      "dpole"
+     ]
+    }
+   ]
+  },
+  "dc_current": {
+   "group": "800 V bus and load",
+   "title": "Current into the bus",
+   "panels": [
+    {
+     "title": "DC-DC stages to bus (kA)",
+     "keys": [
+      "ibus"
+     ]
+    }
+   ]
+  },
+  "dc_loads": {
+   "group": "800 V bus and load",
+   "title": "Load power and pole currents",
+   "panels": [
+    {
+     "title": "Load power (MW)",
+     "keys": [
+      "Pload"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Pole currents (kA)",
+     "keys": [
+      "ilp",
+      "iln"
+     ],
+     "zero": true
+    }
+   ]
+  },
+  "served": {
+   "group": "800 V bus and load",
+   "title": "Load shedding and overload time",
+   "panels": [
+    {
+     "title": "Share (%)",
+     "keys": [
+      "served",
+      "ovl"
+     ],
+     "range": [
+      0,
+      110
+     ]
+    }
+   ]
+  },
+  "bess_power": {
+   "group": "Battery",
+   "title": "Battery power and current",
+   "panels": [
+    {
+     "title": "Power (MW)",
+     "keys": [
+      "Pbat"
+     ],
+     "note": "Positive is discharge."
+    },
+    {
+     "title": "Current on the bus side (kA)",
+     "keys": [
+      "ibat"
+     ]
+    }
+   ]
+  },
+  "bess_soc": {
+   "group": "Battery",
+   "title": "Charge and throughput",
+   "panels": [
+    {
+     "title": "Charge (%)",
+     "keys": [
+      "soc"
+     ]
+    },
+    {
+     "title": "Delivered (Ah)",
+     "keys": [
+      "ah"
+     ]
+    },
+    {
+     "title": "Delivered (kWh)",
+     "keys": [
+      "kwh"
+     ]
+    }
+   ]
+  },
+  "bess_dab": {
+   "group": "Battery",
+   "title": "Battery converter (dual active bridge)",
+   "panels": [
+    {
+     "title": "Phase shift (°)",
+     "keys": [
+      "phi"
+     ]
+    },
+    {
+     "title": "Duty",
+     "keys": [
+      "d1",
+      "d2"
+     ]
+    },
+    {
+     "title": "Tank current (A rms)",
+     "keys": [
+      "irms"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Rack voltage (V)",
+     "keys": [
+      "vbat"
+     ]
+    }
+   ]
+  },
+  "no_bess_aprc": {
+   "group": "Battery",
+   "title": "Running without battery",
+   "panels": [
+    {
+     "title": "Bus voltage (V)",
+     "keys": [
+      "vbus"
+     ],
+     "range": [
+      640,
+      990
+     ],
+     "ref": [
+      [
+       880,
+       "bridges stop"
+      ],
+      [
+       950,
+       "trip"
+      ]
+     ]
+    },
+    {
+     "title": "Compensation and damping (A)",
+     "keys": [
+      "icomp",
+      "idamp"
+     ]
+    },
+    {
+     "title": "Status",
+     "keys": [
+      "nobess"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "prot_grid": {
+   "group": "Protection",
+   "title": "Grid protection and islanding",
+   "panels": [
+    {
+     "title": "Frequency (Hz)",
+     "keys": [
+      "f"
+     ],
+     "range": [
+      49.5,
+      50.5
+     ]
+    },
+    {
+     "title": "Rate of change (Hz/s)",
+     "keys": [
+      "rocof"
+     ]
+    },
+    {
+     "title": "Signals",
+     "keys": [
+      "t81r",
+      "t47",
+      "sfs",
+      "island",
+      "brk"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "prot_pebb": {
+   "group": "Protection",
+   "title": "Module protection",
+   "panels": [
+    {
+     "title": "Module 1 half-links (V)",
+     "keys": [
+      "vpo1",
+      "von1"
+     ]
+    },
+    {
+     "title": "Modules in service",
+     "keys": [
+      "act"
+     ],
+     "range": [
+      69,
+      73
+     ]
+    },
+    {
+     "title": "Signals",
+     "keys": [
+      "t_ov",
+      "t_np"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "prot_dc": {
+   "group": "Protection",
+   "title": "Earth fault",
+   "panels": [
+    {
+     "title": "Poles (V)",
+     "keys": [
+      "vpos",
+      "vneg"
+     ]
+    },
+    {
+     "title": "Midpoint to earth (V)",
+     "keys": [
+      "vme"
+     ]
+    },
+    {
+     "title": "Signals",
+     "keys": [
+      "al_iso"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "prot_ssdc": {
+   "group": "Protection",
+   "title": "DC breaker",
+   "panels": [
+    {
+     "title": "Bus voltage (V)",
+     "keys": [
+      "vbus"
+     ],
+     "range": [
+      640,
+      990
+     ],
+     "ref": [
+      [
+       880,
+       "bridges stop"
+      ],
+      [
+       950,
+       "trip"
+      ]
+     ]
+    },
+    {
+     "title": "Fault current, highest per sample (kA)",
+     "keys": [
+      "i_flt"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Energy in the arrester (kJ)",
+     "keys": [
+      "mov"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Closing attempts of the DC breaker",
+     "keys": [
+      "dcr_n"
+     ],
+     "range": [
+      0,
+      3.2
+     ]
+    },
+    {
+     "title": "Status",
+     "keys": [
+      "dcbrk",
+      "lcut",
+      "brk"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "prot_branch": {
+   "group": "Protection",
+   "title": "Feeder and battery breakers",
+   "panels": [
+    {
+     "title": "Bus voltage (V)",
+     "keys": [
+      "vbus"
+     ],
+     "range": [
+      640,
+      990
+     ],
+     "ref": [
+      [
+       880,
+       "bridges stop"
+      ],
+      [
+       950,
+       "trip"
+      ]
+     ]
+    },
+    {
+     "title": "Fault current, highest per sample (kA)",
+     "keys": [
+      "i_flt"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Energy in the arresters (kJ)",
+     "keys": [
+      "mf1",
+      "mb"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Load feeders in service (%)",
+     "keys": [
+      "kfeed"
+     ],
+     "range": [
+      0,
+      110
+     ]
+    },
+    {
+     "title": "Status",
+     "keys": [
+      "cf1",
+      "cf2",
+      "cf3",
+      "cf4",
+      "cb",
+      "dcbrk"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "bus_charge": {
+   "group": "DC side",
+   "title": "Charging the 800 V bus",
+   "panels": [
+    {
+     "title": "Bus voltage (V)",
+     "keys": [
+      "vbus"
+     ],
+     "zero": true
+    },
+    {
+     "title": "DC-DC current into the bus (kA)",
+     "keys": [
+      "ibus",
+      "i_soft"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Switching frequency (× resonance)",
+     "keys": [
+      "f_sw"
+     ],
+     "range": [
+      0.8,
+      2.1
+     ]
+    },
+    {
+     "title": "Pulse width of the primary bridges (%)",
+     "keys": [
+      "width"
+     ],
+     "range": [
+      0,
+      105
+     ]
+    },
+    {
+     "title": "Status",
+     "keys": [
+      "charging",
+      "dcbrk",
+      "lcut"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "z_est_impedance": {
+   "group": "Grid strength",
+   "title": "Grid impedance",
+   "panels": [
+    {
+     "title": "|Z| (Ω)",
+     "keys": [
+      "zt",
+      "ze"
+     ],
+     "zero": true
+    },
+    {
+     "title": "X (Ω)",
+     "keys": [
+      "xt",
+      "xe"
+     ],
+     "zero": true
+    },
+    {
+     "title": "R (Ω)",
+     "keys": [
+      "rt",
+      "re"
+     ]
+    }
+   ]
+  },
+  "z_est_probe": {
+   "group": "Grid strength",
+   "title": "Measuring pattern",
+   "panels": [
+    {
+     "title": "Reactive current reference (A)",
+     "keys": [
+      "iqp"
+     ]
+    },
+    {
+     "title": "Measured current step (A)",
+     "keys": [
+      "diq"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Measured voltage step (V)",
+     "keys": [
+      "dvp"
+     ],
+     "zero": true
+    }
+   ]
+  },
+  "z_est_inductance": {
+   "group": "Grid strength",
+   "title": "Grid inductance",
+   "panels": [
+    {
+     "title": "Inductance (mH)",
+     "keys": [
+      "lgt",
+      "lge"
+     ],
+     "zero": true
+    },
+    {
+     "title": "Error of |Z| (%)",
+     "keys": [
+      "zerr"
+     ],
+     "zero": true
+    }
+   ]
+  },
+  "scr_tracking": {
+   "group": "Grid strength",
+   "title": "Short-circuit ratio and adaptation",
+   "panels": [
+    {
+     "title": "Short-circuit ratio",
+     "keys": [
+      "scr",
+      "scr_true"
+     ],
+     "note": "The declared value, 5, is used until three probes agree.",
+     "zero": true
+    },
+    {
+     "title": "X/R",
+     "keys": [
+      "xrt",
+      "xre"
+     ],
+     "zero": true
+    },
+    {
+     "title": "PLL gain factor",
+     "keys": [
+      "k_pll"
+     ],
+     "range": [
+      0,
+      1.05
+     ]
+    },
+    {
+     "title": "Status",
+     "keys": [
+      "gfm_rec"
+     ],
+     "flags": true
+    }
+   ]
+  },
+  "params": {
+   "group": "Adaptive control",
+   "title": "Estimated reactor and capacitance",
+   "panels": [
+    {
+     "title": "Relative to rated",
+     "keys": [
+      "L",
+      "C"
+     ],
+     "note": "Updated while the load changes, held otherwise. The reactor reads 6 to 15 % high with sensor errors, and more on a weak grid or after a sag.",
+     "range": [
+      0.6,
+      1.4
+     ],
+     "ref": [
+      [
+       1,
+       "rated"
+      ]
+     ]
+    }
+   ]
+  },
+  "gains": {
+   "group": "Adaptive control",
+   "title": "Loop gain factors",
+   "panels": [
+    {
+     "title": "Factor",
+     "keys": [
+      "k_l",
+      "k_c"
+     ],
+     "note": "Until the grid is measured, or on a weak grid, the current loop is not raised and the energy loop not lowered.",
+     "range": [
+      0.6,
+      1.4
+     ],
+     "ref": [
+      [
+       0.7,
+       "lower limit"
+      ],
+      [
+       1.3,
+       "upper limit"
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}

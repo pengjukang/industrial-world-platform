@@ -21,6 +21,7 @@ import { EquipmentMesh3D } from './EquipmentMesh3D'
 import { FloorDrawing3D, FloorPicker } from './FloorDrawing3D'
 import { FlowEdge3D } from './FlowEdge3D'
 import { RoutedFlow3D } from './RoutedFlow3D'
+import { FaultEffects3D } from './FaultEffects3D'
 import type { StudioViewMode } from './viewColors'
 import { useIsTwin } from '../live/telemetryStore'
 import { LabelLayout } from './LabelLayout'
@@ -278,6 +279,8 @@ export const WorldScene = memo(function WorldScene({
         {/* Slabs, strip, water and coil of the hot strip mill, placed from the live process */}
         <MillProcess3D world={world} />
       </group>
+
+      <FaultEffects3D equipById={equipById} />
 
       {showLabels && <LabelLayout />}
 

@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import json
 import os
-from urllib.parse import quote
+import re
+import time
+from pathlib import Path
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -28,7 +31,7 @@ mcp = FastMCP("forgeworld-sim-mcp")
 def _fetch(method: str, path: str, body: dict | None = None):
     """The parsed reply, or {"ok": False, ...} when the simulation refused or is not running."""
     try:
-        with httpx.Client(timeout=5.0) as client:
+        with httpx.Client(timeout=30.0) as client:
             r = client.request(method, f"{SIM_URL}{path}", json=body)
             if r.is_error:
                 return {"ok": False, "status": r.status_code, "error": r.text}
@@ -61,14 +64,48 @@ def _sections(values: list[float | None], spacing_m: float, count: int) -> list[
     return result
 
 
+def _compact_datacenter(state: dict) -> dict:
+    """64 racks, and 72 module voltages of a test case, as ranges: small models have little room."""
+    racks: dict[str, list[dict]] = {}
+    equipment = {}
+    for key, values in state["equipment"].items():
+        if match := re.fullmatch(r"rack_(\d)_\d\d", key):
+            racks.setdefault(f"row_{match[1]}", []).append(values)
+        else:
+            equipment[key] = {k: v for k, v in values.items() if k != "status" or v != "nominal"}
+    ranges = {
+        row: {"racks": len(found), **{k: [min(r[k] for r in found), max(r[k] for r in found)]
+                                      for k in ("power_kw", "voltage_v", "temp_c") if k in found[0]}}
+        for row, found in racks.items()
+    }
+    hidden = ("tags", "equipment", "world_ids", "summary", "adapter", "sst_tests")
+    small = {k: v for k, v in state.items() if k not in hidden}
+    if test := small.get("sst_test"):
+        links = test.get("link") or []
+        phases = {p: [min(links[i : i + 24]), max(links[i : i + 24])] for p, i in zip("ABC", (0, 24, 48)) if links}
+        small["sst_test"] = {k: v for k, v in test.items() if k not in ("link", "bypass", "check", "note")}
+        small["sst_test"]["link_v_range_by_phase"] = phases
+    # A limit that is not in use would be taken for one that holds.
+    unused = {"manual": ("grid_limit_mw", "reserve_pct"), "smooth": ("battery_mw", "grid_limit_mw"), "limit_grid": ("battery_mw",),
+              "reserve": ("battery_mw", "grid_limit_mw")}.get(small["controls"].get("ems_mode"), ())
+    small["controls"] = {k: v for k, v in small["controls"].items() if k not in unused}
+    return {**small, "equipment": equipment, "racks_min_max": ranges}
+
+
 @mcp.tool()
 def get_sim_state() -> str:
     """Get the latest live telemetry snapshot, KPIs, equipment metrics, and alarms.
 
     For the hot strip mill, live_source tells whether these are simulated values or signals
     from the real plant. Plant values that are missing are not measured; do not guess them.
-    The plant can only be viewed, so controls, disturbances and resets are refused then."""
-    return _req("GET", "/api/state")
+    The plant can only be viewed, so controls, disturbances and resets are refused then.
+
+    For the AI data center, racks are given as [lowest, highest] of each row. When sst_test is
+    there, a test case is being played and the values are its own, not the live ones."""
+    state = _fetch("GET", "/api/state")
+    if "datacenter" in state:
+        return json.dumps(_compact_datacenter(state), ensure_ascii=False)
+    return json.dumps(state, indent=2)
 
 
 @mcp.tool()
@@ -119,10 +156,6 @@ def set_sim_controls(
     agc_enabled: bool | None = None,
     furnace_setpoint_c: float | None = None,
     sim_speed: int | None = None,
-    load_profile: str | None = None,
-    rack_load_pct: float | None = None,
-    battery_mw: float | None = None,
-    breakers: dict[str, bool] | None = None,
 ) -> str:
     """Update live plant simulation setpoints and run/pause state.
 
@@ -130,10 +163,8 @@ def set_sim_controls(
     sim_speed (1, 2, 5, 10, 20, 60, 100 or 200 simulated seconds per second). Its product
     and furnace setpoints are changed in the HMI.
 
-    The AI data center accepts running, load_profile ("training" swings the racks' power,
-    "steady" holds it), rack_load_pct (0-100), battery_mw (-2.5 charging to 2.5 discharging) and
-    breakers, e.g. {"dc_feeder_1": false} to open one: hv_incoming, hv_sst, dc_feeder_1 to
-    dc_feeder_4, dc_battery. The remaining fields are for the TCM-5 plant."""
+    The AI data center has set_microgrid_controls instead. The remaining fields are for the
+    TCM-5 plant."""
     patch = {
         k: v
         for k, v in {
@@ -143,10 +174,6 @@ def set_sim_controls(
             "agc_enabled": agc_enabled,
             "furnace_setpoint_c": furnace_setpoint_c,
             "sim_speed": sim_speed,
-            "load_profile": load_profile,
-            "rack_load_pct": rack_load_pct,
-            "battery_mw": battery_mw,
-            "breakers": breakers,
         }.items()
         if v is not None
     }
@@ -154,12 +181,37 @@ def set_sim_controls(
 
 
 @mcp.tool()
+def set_microgrid_controls(
+    ems_mode: str | None = None,
+    grid_limit_mw: float | None = None,
+    reserve_pct: float | None = None,
+    battery_mw: float | None = None,
+    load_profile: str | None = None,
+    rack_load_pct: float | None = None,
+    breakers: dict[str, bool] | None = None,
+    running: bool | None = None,
+) -> str:
+    """Operate the live AI data center. Give only what changes.
+
+    ems_mode: what the battery does. "manual" gives battery_mw (-2.5 charging to 2.5 discharging);
+    "smooth" evens out the grid power; "limit_grid" keeps it below grid_limit_mw (1-10); "reserve"
+    charges to reserve_pct (25-95) for an outage. battery_mw works in "manual" only.
+    load_profile: "training" swings the racks' power, "steady" holds it. rack_load_pct: 0-100.
+    breakers: e.g. {"dc_feeder_1": false} opens one: hv_incoming, hv_sst, dc_feeder_1 to
+    dc_feeder_4, dc_battery. running: false pauses the simulation."""
+    given = {"ems_mode": ems_mode, "grid_limit_mw": grid_limit_mw, "reserve_pct": reserve_pct, "battery_mw": battery_mw,
+             "load_profile": load_profile, "rack_load_pct": rack_load_pct, "breakers": breakers, "running": running}
+    return _req("POST", "/api/controls", {k: v for k, v in given.items() if v is not None})
+
+
+@mcp.tool()
 def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None) -> str:
     """Inject an entry strip gauge disturbance (mm). With equipment_id, also raise a fault
     alarm on that equipment, which stays on until clear_faults or reset_simulation.
 
-    In the AI data center only equipment_id counts: a breaker (see set_sim_controls) trips and
-    stays open until the fault is cleared and it is closed again; grid_line loses the 35 kV supply."""
+    In the AI data center only equipment_id counts: a breaker (see set_microgrid_controls) trips and
+    stays open until the fault is cleared and it is closed again; grid_line loses the 35 kV supply;
+    cdu_1_a to cdu_4_b stops that coolant pump, and its 8 racks slow down at 60 C and switch off at 66 C."""
     return _req(
         "POST",
         "/api/disturbance",
@@ -171,6 +223,251 @@ def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None) 
 def clear_faults() -> str:
     """Clear all injected equipment faults without resetting the simulation."""
     return _req("POST", "/api/faults/clear")
+
+
+def _nearest(wanted: str, cases: list[dict]) -> list[str]:
+    """The cases that share most words with a made-up id."""
+    def words(text: str) -> set[str]:
+        return set(re.findall(r"[a-z]+|\d+", text.lower())) - {"test", "sst", "case", "the", "of", "at", "and", "to"}
+
+    shared = [(len(words(wanted) & words(f"{c['id']} {c['title']}")), c) for c in cases]
+    most = max(n for n, _ in shared)
+    return [f"{c['id']} ({c['title']})" for n, c in shared if n and n >= most - 1][:6] if most else []
+
+
+@mcp.tool()
+def list_sst_tests(case: str | None = None) -> str:
+    """List the 42 test cases of the SST dashboard (35 kV solid-state transformer) with their latest
+    results: normal operation, load changes, grid faults, protection, DC short circuits and so on.
+    With case, the measured result of every check of that one. passed is null for a case that has
+    not been run. They are computed by the dashboard's own model of a 50 Hz, 9.3 MW transformer,
+    not by the 60 Hz model of the live data center; say so when presenting results."""
+    found = _fetch("GET", "/api/sst-tests")
+    if "cases" not in found:
+        return json.dumps(found, indent=2)
+    if case:
+        match = next((c for c in found["cases"] if c["id"] == case), None)
+        if match:
+            return json.dumps(match, indent=1)
+        near = _nearest(case, found["cases"])
+        return json.dumps({"ok": False, "error": f"Unknown SST test '{case}'. " + (f"Did you mean: {', '.join(near)}" if near else "Leave case out for the list")})
+    keys = ("id", "title", "group", "status", "passed", "finished_at")
+    return json.dumps({"model": found["model"], "cases": [{k: c[k] for k in keys} for c in found["cases"]]}, indent=1)
+
+
+@mcp.tool()
+def run_sst_tests(cases: list[str] | None = None) -> str:
+    """Compute SST test cases again (ids from list_sst_tests, or all 42 when left out) and play them in
+    slow motion through the AI data center in the 3D view, which must be the selected world. The live
+    values wait meanwhile, for everyone. This waits up to 45 seconds for the result; one case takes half a
+    minute to a few minutes. When finished is false, call wait_for_sst_tests, never this again. Then
+    analyze_sst_test."""
+    found = _fetch("GET", "/api/sst-tests")
+    if "cases" not in found:
+        return json.dumps(found)
+    known = {c["id"]: c for c in found["cases"]}
+    if unknown := [c for c in cases or [] if c not in known]:
+        near = _nearest(unknown[0], found["cases"])
+        return json.dumps({"ok": False, "error": f"Unknown SST test '{unknown[0]}'. " + (f"Did you mean: {', '.join(near)}" if near else "See list_sst_tests")})
+    if not cases or any(known[c]["status"] not in ("queued", "computing") for c in cases):
+        started = _fetch("POST", "/api/sst-tests", {"action": "run", "cases": cases})
+        if not started.get("ok"):
+            return json.dumps(started)
+    return wait_for_sst_tests()
+
+
+@mcp.tool()
+def wait_for_sst_tests(max_seconds: int = 45) -> str:
+    """Wait until the started SST test cases are computed, at most 45 seconds per call, and get the
+    progress. Call it again while finished is false; then use analyze_sst_test for the findings."""
+    deadline = time.monotonic() + min(max(1, max_seconds), 45)
+    while True:
+        found = _fetch("GET", "/api/sst-tests")
+        if "cases" not in found:
+            return json.dumps(found, indent=2)
+        open_cases = [c["id"] for c in found["cases"] if c["status"] in ("queued", "computing")]
+        if not open_cases or time.monotonic() > deadline:
+            failed = [c["id"] for c in found["cases"] if c["status"] == "failed" or c["passed"] is False]
+            return json.dumps({"finished": not open_cases, "still_open": len(open_cases), "next": open_cases[:4],
+                               "not_passed": failed})
+        time.sleep(1)
+
+
+@mcp.tool()
+def analyze_sst_test(case: str, signals: str = "", from_ms: float = 0, to_ms: float | None = None) -> str:
+    """Analyse a recorded SST test case: every disturbance, trip, switching and change of mode in
+    order with its time, the lowest and highest value of the main signals and when, and the result
+    of each check. Use this for "what happened", "why" and "how long" questions. signals: other
+    keys, comma separated, such as "vpos,vneg,spread,soc"; an unknown key returns the list.
+    from_ms and to_ms look at a part of the case only."""
+    query = {"keys": signals, "t_from": from_ms / 1000, **({} if to_ms is None else {"t_to": to_ms / 1000})}
+    return json.dumps(_fetch("GET", f"/api/sst-tests/{quote(case, safe='')}/analysis?{urlencode(query)}"), ensure_ascii=False)
+
+
+@mcp.tool()
+def detect_faults(case: str) -> str:
+    """Let the neural network fault detector look at a recorded SST test case: which fault it names, from
+    when to when, how sure it is, and what was really simulated. A second opinion beside the rules."""
+    return json.dumps(_fetch("GET", f"/api/sst-tests/{quote(case, safe='')}/detection"), ensure_ascii=False)
+
+
+@mcp.tool()
+def compare_sst_tests(signal: str = "vbus") -> str:
+    """Lowest, highest and mean value of one signal in all recorded SST test cases, to find the worst
+    case. Useful signals: vbus (800 V bus), ipk (grid current, pu), lmax and lmin (module link
+    voltages), tj (junction), served (load, %), i_flt (fault current, kA)."""
+    found = _fetch("GET", f"/api/sst-tests-compare?{urlencode({'signal': signal})}")
+    if "cases" not in found:
+        return json.dumps(found, indent=2)
+    rows = [f"{k}: min {v.get('min')}, mean {v.get('mean')}, max {v.get('max')} ({v['title']})" for k, v in found["cases"].items()]
+    return "\n".join([f"{signal}, {len(rows)} recorded cases", *rows])
+
+
+@mcp.tool()
+def analyze_microgrid(minutes: float = 5) -> str:
+    """Monitor and analyse the live AI data center over the last minutes (up to 60): checks against
+    limits, statistics of every main signal, energy, SST efficiency, the rhythm of the load swings,
+    alarms that came and went with their times, and an outlook: battery time left, spare SST power,
+    temperature trends, and what would be served if the grid were lost now."""
+    return json.dumps(_fetch("GET", f"/api/datacenter/analysis?{urlencode({'minutes': minutes})}"), ensure_ascii=False)
+
+
+@mcp.tool()
+def analyze_signal(signal: str, method: str = "fft", case: str = "", from_ms: float = 0, to_ms: float | None = None,
+                   minutes: float = 2) -> str:
+    """Signal processing. method "fft" gives the strongest frequencies with amplitudes, and for grid
+    voltages and currents (va, vb, vc, ia, ib, ic) also harmonics and THD. method "wavelet" gives when
+    each frequency band is strongest and the moments of sudden change. With case: a signal of that SST
+    test (vbus, ia, lmax, P, ...), 2000 values a second, up to 1000 Hz; from_ms and to_ms choose a part,
+    for a steady THD one without a disturbance. Without case: a live signal (grid_mw, load_mw, bus_v,
+    junction_c, ...) of the last minutes, 10 values a second, up to 5 Hz."""
+    query = {"signal": signal, "method": method, "case": case, "t_from": from_ms / 1000, "minutes": minutes}
+    if to_ms is not None:
+        query["t_to"] = to_ms / 1000
+    return json.dumps(_fetch("GET", f"/api/signal?{urlencode(query)}"), ensure_ascii=False)
+
+
+@mcp.tool()
+def estimate_wear(minutes: float = 5) -> str:
+    """Lifing: wear of the SST's SiC modules (junction temperature swings) and link capacitors (hot spot
+    and voltage) if the live plant went on as in the last minutes, and what smoothing by the battery would
+    change. For comparing ways of operating, never a failure date: always tell the basis it gives."""
+    return json.dumps(_fetch("GET", f"/api/datacenter/wear?{urlencode({'minutes': minutes})}"), ensure_ascii=False)
+
+
+@mcp.tool()
+def measure_microgrid(seconds: int = 30) -> str:
+    """Wait 10 to 45 seconds and analyse only that time. Use it after a change to measure its effect."""
+    seconds = min(45, max(10, seconds))
+    time.sleep(seconds + 1)
+    return analyze_microgrid(seconds / 60)
+
+
+@mcp.tool()
+def compare_ems_options(aim: str) -> str:
+    """Optimize the use of the battery: try ten settings on copies of the live data center, 60 seconds each,
+    and rank them for one aim. Nothing is changed. aim: smooth_grid (small swings), low_peak (lowest grid
+    peak), low_wear (small temperature swings of the SST), outage_ready (battery full for a grid loss)."""
+    return json.dumps(_fetch("GET", f"/api/datacenter/ems-options?{urlencode({'aim': aim})}"), ensure_ascii=False)
+
+
+@mcp.tool()
+def estimate_parameters(case: str = "", minutes: float = 5) -> str:
+    """Estimate plant parameters from measured values, beside the design. Without case, of the live data
+    center: SST loss curve, junction temperature, grid resistance, battery capacity. With case, of an SST
+    test: grid strength, reactor and link capacitor as the controller's estimators found them, and losses."""
+    path = f"/api/sst-tests/{quote(case, safe='')}/parameters" if case else f"/api/datacenter/parameters?{urlencode({'minutes': minutes})}"
+    return json.dumps(_fetch("GET", path), ensure_ascii=False)
+
+
+def _tuning_report(found: dict) -> str:
+    """The verdict first; a result that is no better is not laid out like a proposal."""
+    if found.get("state") != "done" or "design" not in found:
+        return json.dumps(found, ensure_ascii=False)
+    better, best = found["better_than_design"], found["gains_as_multiples_of_design"]
+    units = "dip_v, overshoot_v, sag_dip_v, ripple_v: volts on the 800 V bus, smaller is better. link_max_v: highest link voltage in volts"
+    return json.dumps({
+        "verdict": found.get("verdict") or ("Worth trying" if better else "Keep the design: nothing found that is clearly better"),
+        "gains_to_use": best if better else "the design, all 1.0",
+        "best_found_as_multiples_of_design": best, "score_design_is_1": found["score"], "score_on_other_plants": found["score_other_plants"],
+        "design": found["design"], "best_found": found["proposed"], "units": units, "finished_at": found["finished_at"],
+        "about": found["about"],
+    }, ensure_ascii=False)
+
+
+@mcp.tool()
+def search_sst_tuning(gains: list[str] | None = None, again: bool = False) -> str:
+    """Start a search for better SST controller gains on the full SST model, on a strong and a weak grid.
+    gains: energy_p, energy_i, feedforward, bus_trim, current_p; all when left out. It takes several
+    minutes of computing and changes nothing. Then get_sst_tuning. When there is a result already it is
+    returned instead, unless again is true."""
+    latest = _fetch("GET", "/api/sst-tuning")
+    if latest.get("state") == "searching" or (latest.get("state") == "done" and not again):
+        return _tuning_report(latest)
+    return _req("POST", "/api/sst-tuning", {"gains": gains or []})
+
+
+@mcp.tool()
+def get_sst_tuning(max_seconds: int = 40) -> str:
+    """The latest search for SST controller gains: progress, or the proposed gains as multiples of the
+    design with bus dip, overshoot, ripple and current before and after. Waits up to 45 seconds."""
+    deadline = time.monotonic() + min(45, max(0, max_seconds))
+    while True:
+        found = _fetch("GET", "/api/sst-tuning")
+        if found.get("state") != "searching" or time.monotonic() > deadline:
+            return _tuning_report(found)
+        time.sleep(1)
+
+
+@mcp.tool()
+def list_work_orders(only_open: bool = True) -> str:
+    """Maintenance work orders of the data center."""
+    found = _fetch("GET", "/api/work-orders")
+    if "orders" not in found:
+        return json.dumps(found)
+    return json.dumps([o for o in found["orders"] if o["open"] or not only_open][-30:], ensure_ascii=False)
+
+
+@mcp.tool()
+def create_work_order(equipment_id: str, task: str, reason: str, priority: str = "this week") -> str:
+    """Write a maintenance work order. equipment_id as in get_sim_state (sst_a, cdu_1_b, dc_battery, ...).
+    reason: the measured evidence. priority: "now", "this week" or "next stop"."""
+    return _req("POST", "/api/work-orders", {"equipment_id": equipment_id, "task": task, "reason": reason, "priority": priority})
+
+
+@mcp.tool()
+def close_work_order(number: int) -> str:
+    """Mark a work order as done."""
+    return _req("POST", f"/api/work-orders/{number}/close")
+
+
+HANDBOOK = dict(
+    re.findall(r"^## (\w+)\n(.*?)(?=^## |\Z)", (Path(__file__).parent / "microgrid_handbook.md").read_text("utf-8"), re.M | re.S)
+)
+
+
+@mcp.tool()
+def microgrid_handbook(topic: str) -> str:
+    """Read the engineering handbook of the AI data center microgrid before explaining equipment,
+    operation, protection or a fault. Topics: overview, equipment_35kv, sst, dc_800v, battery,
+    racks_cooling, operation, ems, protection, diagnosis, prognosis, signal_processing, tuning,
+    maintenance, test_cases, limits_of_model."""
+    text = HANDBOOK.get(topic.strip().lower())
+    return text.strip() if text else f"No topic '{topic}'. Topics: {', '.join(HANDBOOK)}"
+
+
+@mcp.tool()
+def play_sst_test(case: str) -> str:
+    """Play an SST test case that has been run before again in the 3D view, in slow motion."""
+    return _req("POST", "/api/sst-tests", {"action": "play", "case": case})
+
+
+@mcp.tool()
+def stop_sst_tests() -> str:
+    """Break off the SST tests and go back to the live data center. Only when the person asks for it: they can
+    watch a case to its end and go back themselves."""
+    _req("POST", "/api/sst-tests", {"action": "stop"})
+    return _req("POST", "/api/sst-tests", {"action": "leave"})
 
 
 @mcp.tool()

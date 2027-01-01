@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { EquipmentArchetype, EquipmentNode, Vec3 } from '@forgeworld/schema'
 import { telemetryStore, useTelemetry } from '../live/telemetryStore'
 import { BoxInstances } from './BoxInstances'
+import { MODULE_COLORS, MODULES_PER_PHASE, moduleColor } from './moduleColors'
 
 /** Built-in shapes of the 35 kV substation and the data center. */
 export const POWER_ARCHETYPES: ReadonlySet<EquipmentArchetype> = new Set<EquipmentArchetype>([
@@ -72,13 +73,13 @@ function Lamp({ id, position, size }: { id: string; position: Vec3; size: Vec3 }
 function SstPhase({ node, body }: { node: EquipmentNode; body: string }) {
   const [w, h, d] = node.dimensions
   const { modules, lamps, feet } = useMemo(() => {
-    // 24 modules in three tiers of eight.
+    // 24 modules in three tiers of eight. Module 1 is at the top left, where the next cabinet does not hide it.
     const modules: Vec3[] = []
     const lamps: Vec3[] = []
     for (let tier = 0; tier < 3; tier++) {
       for (let n = 0; n < 8; n++) {
         const x = -w / 2 + ((n + 0.5) * w) / 8
-        const y = 1.05 + tier * 0.98
+        const y = 1.05 + (2 - tier) * 0.98
         modules.push([x, y, 0])
         lamps.push([x + 0.24, y + 0.26, d / 2 - 0.02])
       }
@@ -93,6 +94,26 @@ function SstPhase({ node, body }: { node: EquipmentNode; body: string }) {
     const live = f?.equipment[node.id]
     return !live ? LAMP.off : live.status === 'alarm' ? LAMP.alarm : (live.voltage_v ?? 0) > 1000 ? LAMP.on : LAMP.off
   })
+  // While a test case is played, every module has a voltage of its own. Joined, so that it only
+  // counts as new when a colour changes.
+  const first = 'abc'.indexOf(node.id.at(-1) ?? '') * MODULES_PER_PHASE
+  const played = useTelemetry((f) => {
+    const test = f?.sst_test
+    if (!test?.link || !test.bypass || first < 0) return ''
+    const end = first + MODULES_PER_PHASE
+    return test.link.slice(first, end).map((v, i) => moduleColor(v, Boolean(test.bypass![first + i]))).join()
+  })
+  const colors = useMemo(() => (played || Array(MODULES_PER_PHASE).fill(body).join()).split(','), [played, body])
+  const lampColors = useMemo(
+    () => colors.map((c) => (!played ? lampColor : c === MODULE_COLORS.bypassed ? LAMP.open : c === MODULE_COLORS.empty ? LAMP.off : LAMP.on)),
+    [colors, played, lampColor]
+  )
+  // The bar on top shows the state of the whole SST.
+  const stateColor = useTelemetry((f) => {
+    const test = f?.sst_test
+    if (!test?.mode) return lampColor
+    return test.mode_ok ? LAMP.on : test.mode === 'Off' || test.mode === 'Blocked' ? LAMP.alarm : LAMP.open
+  })
   return (
     <group>
       {/* A phase stands at up to 35 kV, so it rests on insulators. */}
@@ -105,12 +126,16 @@ function SstPhase({ node, body }: { node: EquipmentNode; body: string }) {
       {[-w / 2, 0, w / 2].flatMap((x) =>
         [-d / 2, d / 2].map((z) => <Steel key={`${x}_${z}`} size={[0.07, h - 0.85, 0.07]} position={[x, h / 2 + 0.07, z]} />)
       )}
-      <BoxInstances size={[w / 8 - 0.1, 0.76, d - 0.1]} positions={modules} shadows>
-        <meshStandardMaterial color={body} roughness={0.45} metalness={0.3} />
+      <BoxInstances size={[w / 8 - 0.1, 0.76, d - 0.1]} positions={modules} colors={colors} shadows>
+        <meshStandardMaterial roughness={0.45} metalness={0.3} />
       </BoxInstances>
-      <BoxInstances size={[0.07, 0.07, 0.06]} positions={lamps}>
-        <meshStandardMaterial color={lampColor} emissive={lampColor} emissiveIntensity={lampColor === LAMP.off ? 0 : 1.6} />
+      <BoxInstances size={[0.07, 0.07, 0.06]} positions={lamps} colors={lampColors}>
+        <meshBasicMaterial toneMapped={false} />
       </BoxInstances>
+      <mesh position={[0, h - 0.27, d / 2 - 0.05]}>
+        <boxGeometry args={[w * 0.9, 0.08, 0.08]} />
+        <meshStandardMaterial color={stateColor} emissive={stateColor} emissiveIntensity={stateColor === LAMP.off ? 0 : 1.4} />
+      </mesh>
     </group>
   )
 }

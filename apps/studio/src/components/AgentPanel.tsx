@@ -2,15 +2,24 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Ban, Check, Loader2, Plus, Send, Square, X, XCircle } from 'lucide-react'
 import { serviceUrl } from '../live/access'
 import { useSocket } from '../live/useSocket'
-import { addEvent, inputLines, toolTitle, type LogItem, type ToolState } from './agentLog'
+import { addEvent, allowed, inputLines, toolTitle, type LogItem, type ToolState } from './agentLog'
 
 const AGENT_URL = `${serviceUrl(import.meta.env.VITE_AGENT_URL ?? 'ws://127.0.0.1:4300').replace(/^http/, 'ws')}/ws/agent`
 const MODEL_KEY = 'forgeworld.agentModel'
 const MODELS_EVERY_MS = 5000
-const EXAMPLES = [
+const MILL_EXAMPLES = [
   'What is the mill doing now?',
   'How good was the thickness of the last coils?',
   'Show me the finishing mill.',
+]
+const DATACENTER_EXAMPLES = [
+  'Is anything abnormal in the microgrid?',
+  'Run the DC short circuit at full load and explain it.',
+  'How do the training swings wear the SiC modules?',
+  'Lower the grid peak with the battery.',
+  'Why did the bus voltage dip in the deep sag test?',
+  'What should maintenance look at this week?',
+  'Can the SST controller gains be tuned better?',
 ]
 
 interface ModelInfo {
@@ -56,8 +65,9 @@ function ToolStep({
   )
   if (item.state === 'waiting') {
     return (
-      <div className="agent-approval" role="group" aria-label={`Approve: ${toolTitle(item.name)}`}>
-        <strong>{toolTitle(item.name)}?</strong>
+      <div className="agent-approval" role="group" aria-label={`Approve: ${toolTitle(item.name, item.input)}`}>
+        {item.by && <span className="muted">{item.by} agent asks: </span>}
+        <strong>{toolTitle(item.name, item.input)}?</strong>
         {values}
         <div className="agent-buttons">
           <button type="button" className="btn primary" onClick={() => onDecide(true)}>
@@ -71,19 +81,29 @@ function ToolStep({
     )
   }
   return (
-    <details className="agent-step">
+    <details className={`agent-step ${item.by ? 'of-specialist' : ''}`}>
       <summary>
-        <StateIcon state={item.state} /> {toolTitle(item.name)}
+        <StateIcon state={item.state} /> {toolTitle(item.name, item.input)}
         <span className="muted">{STATE_TEXT[item.state]}</span>
       </summary>
       {values}
+      {item.report && <p>{item.report}</p>}
       {item.detail && <p className="err">{item.detail}</p>}
     </details>
   )
 }
 
 /** Chat with an AI model that uses ForgeWorld's own agent tools. Changes wait for approval here. */
-export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () => void }) {
+export function AgentPanel({
+  hidden,
+  datacenter,
+  onClose,
+}: {
+  hidden: boolean
+  /** Whether the AI data center is open, for questions that fit it. */
+  datacenter: boolean
+  onClose: () => void
+}) {
   const [log, setLog] = useState<LogItem[]>([])
   const [busy, setBusy] = useState(false)
   const [text, setText] = useState('')
@@ -210,9 +230,9 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
           <div className="agent-empty">
             <p className="muted">
               Ask about the plant, or ask for a change. It waits for your approval before changing the layout or
-              the mill.
+              the plant.
             </p>
-            {EXAMPLES.map((example) => (
+            {(datacenter ? DATACENTER_EXAMPLES : MILL_EXAMPLES).map((example) => (
               <button key={example} type="button" className="chip" disabled={!canSend} onClick={() => ask(example)}>
                 {example}
               </button>
@@ -224,7 +244,9 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
             <ToolStep
               key={i}
               item={item}
-              onDecide={(allowed) => send({ type: 'decide', id: item.id, allowed })}
+              onDecide={(yes) => {
+                if (send({ type: 'decide', id: item.id, allowed: yes }) && yes) setLog((prev) => allowed(prev, item.id))
+              }}
             />
           ) : (
             <p key={i} className={`agent-${item.kind}`}>

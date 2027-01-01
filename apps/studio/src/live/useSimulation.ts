@@ -33,9 +33,15 @@ const PHONE_SILENCE_MS = 6000
 
 /**
  * Feeds the telemetry store, and keeps the simulation on the open world. A phone only follows:
- * waking up with an old world, it would otherwise switch the simulation for everyone.
+ * waking up with an old world, it would otherwise switch the simulation for everyone. For the same
+ * reason a page waits until it knows the open world: a switch resets the AI data center.
  */
-export function useSimulation(world: WorldDocument, onError: (message: string) => void, phone: boolean) {
+export function useSimulation(
+  world: WorldDocument,
+  worldKnown: boolean,
+  onError: (message: string) => void,
+  phone: boolean
+) {
   const [localRunning, setLocalRunning] = useState(true)
   const simRunning = useTelemetry((f) => f?.controls.running ?? null)
   const running = simRunning ?? localRunning
@@ -56,8 +62,8 @@ export function useSimulation(world: WorldDocument, onError: (message: string) =
 
   useEffect(() => {
     if (!connected) telemetryStore.set(null)
-    else if (canOperate && !phone) send({ type: 'select_world', world_id: world.id })
-  }, [connected, send, world.id, phone])
+    else if (worldKnown && canOperate && !phone) send({ type: 'select_world', world_id: world.id })
+  }, [connected, send, world.id, worldKnown, phone])
 
   const setControls = useCallback(
     (patch: Partial<TelemetryFrame['controls']>) => send({ type: 'controls', patch }),

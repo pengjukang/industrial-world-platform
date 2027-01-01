@@ -1,4 +1,4 @@
-import { Activity, PlugZap } from 'lucide-react'
+import { Activity, Droplets, PlugZap } from 'lucide-react'
 import { canOperate } from '../live/access'
 import type { DatacenterState, TelemetryFrame } from '../types/telemetry'
 
@@ -20,13 +20,14 @@ const BREAKER_NAMES: [id: string, name: string][] = [
   ['dc_battery', 'Battery'],
 ]
 const BATTERY_SETTINGS = [-2.5, -1, 0, 1, 2.5]
+const PUMP = 'cdu_2_b'
 const LOAD_SETTINGS = [100, 75, 50, 25, 0]
 
 const batteryText = (mw: number) =>
   Math.abs(mw) < 0.02 ? 'Standing by' : `${mw > 0 ? 'Gives' : 'Takes'} ${Math.abs(mw).toFixed(2)} MW`
 
 export function DatacenterCard({ telemetry, state, setControls, send }: DatacenterCardProps) {
-  const { controls, faults, alarms } = telemetry
+  const { controls, faults, alarms, sst_test: test } = telemetry
   const supply =
     state.restart_sec !== null
       ? `SST restarts in ${state.restart_sec.toFixed(0)} s`
@@ -35,7 +36,7 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
     ['800 V Supply', supply],
     ['Load Served', `${state.served_pct} %`],
     ['Grid Power', `${state.grid_mw.toFixed(2)} MW`],
-    ['Grid Voltage', state.grid_hz === null ? 'lost' : `${state.grid_kv.toFixed(1)} kV, ${state.grid_hz.toFixed(0)} Hz`],
+    ['Grid Voltage', state.grid_hz === null ? 'lost' : `${state.grid_kv.toFixed(1)} kV, ${state.grid_hz.toFixed(test ? 2 : 0)} Hz`],
     ['Racks', `${state.racks_mw.toFixed(2)} MW`],
     ['SST Losses', `${state.loss_kw.toFixed(0)} kW`],
     ['800 V Bus', `${state.bus_v.toFixed(0)} V`],
@@ -49,7 +50,7 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
     <section className="card">
       <div className="card-title">
         <Activity size={14} className="ok" />
-        <span>Live Power Flow (simulation)</span>
+        <span>{test ? 'SST Test Case (played, not live)' : 'Live Power Flow (simulation)'}</span>
       </div>
       <div className="kv-grid" style={{ marginBottom: 8 }}>
         {values.map(([name, value]) => (
@@ -59,7 +60,7 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
           </div>
         ))}
       </div>
-      {canOperate && setControls && send && (
+      {canOperate && setControls && send && !test && (
         <>
           <div className="chip-grid">
             <button
@@ -87,18 +88,32 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
             </select>
             <select
               className="chip"
-              aria-label="Battery power"
-              value={controls.battery_mw}
-              onChange={(e) => setControls({ battery_mw: Number(e.target.value) })}
+              aria-label="Energy management"
+              value={controls.ems_mode}
+              onChange={(e) => setControls({ ems_mode: e.target.value as typeof controls.ems_mode })}
+              title="What the battery does while the grid is there"
             >
-              {[...new Set([controls.battery_mw ?? 0, ...BATTERY_SETTINGS])]
-                .sort((a, b) => a - b)
-                .map((mw) => (
-                  <option key={mw} value={mw}>
-                    Battery: {mw === 0 ? 'stand by' : `${mw > 0 ? 'discharge' : 'charge'} ${Math.abs(mw)} MW`}
-                  </option>
-                ))}
+              <option value="manual">Energy: by hand</option>
+              <option value="smooth">Energy: smooth the swings</option>
+              <option value="limit_grid">Energy: grid below {controls.grid_limit_mw} MW</option>
+              <option value="reserve">Energy: charge to {controls.reserve_pct} %</option>
             </select>
+            {controls.ems_mode === 'manual' && (
+              <select
+                className="chip"
+                aria-label="Battery power"
+                value={controls.battery_mw}
+                onChange={(e) => setControls({ battery_mw: Number(e.target.value) })}
+              >
+                {[...new Set([controls.battery_mw ?? 0, ...BATTERY_SETTINGS])]
+                  .sort((a, b) => a - b)
+                  .map((mw) => (
+                    <option key={mw} value={mw}>
+                      Battery: {mw === 0 ? 'stand by' : `${mw > 0 ? 'discharge' : 'charge'} ${Math.abs(mw)} MW`}
+                    </option>
+                  ))}
+              </select>
+            )}
             {faults.includes('grid_line') || (
               <button
                 type="button"
@@ -108,6 +123,17 @@ export function DatacenterCard({ telemetry, state, setControls, send }: Datacent
               >
                 <PlugZap size={11} style={{ marginRight: 3 }} />
                 Lose the grid
+              </button>
+            )}
+            {faults.includes(PUMP) || (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => send({ type: 'disturbance', delta_mm: 0, equipment_id: PUMP })}
+                title="No coolant for racks 9 to 16 of row 2: they slow down at 60 °C and switch off at 66 °C"
+              >
+                <Droplets size={11} style={{ marginRight: 3 }} />
+                Stop a coolant pump
               </button>
             )}
             {faults.length > 0 && (

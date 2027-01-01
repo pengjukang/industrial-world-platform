@@ -24,6 +24,8 @@ export function useWorld(
   )
   const [worldIds, setWorldIds] = useState<string[]>([])
   const [canUndo, setCanUndo] = useState(false)
+  /** Until the hub has sent the open world, `world` is only a stand-in. */
+  const [fromHub, setFromHub] = useState(false)
   const worldRef = useRef(world)
   const undoStack = useRef<WorldPatch[]>([])
 
@@ -37,8 +39,10 @@ export function useWorld(
   }, [])
 
   const { connected, send } = useSocket(`${HUB_URL.replace(/^http/, 'ws')}/ws/hub`, (msg) => {
-    if (msg.type === 'world_update') show(WorldDocumentSchema.parse(msg.world))
-    else if (msg.type === 'viewer_command') onViewerCommand(msg, send)
+    if (msg.type === 'world_update') {
+      show(WorldDocumentSchema.parse(msg.world))
+      setFromHub(true)
+    } else if (msg.type === 'viewer_command') onViewerCommand(msg, send)
     else if (msg.type === 'error') onError(msg.message)
   })
 
@@ -77,5 +81,5 @@ export function useWorld(
     [send]
   )
 
-  return { world, worldIds, connected, editWorld, undo, canUndo, openWorld }
+  return { world, fromHub, worldIds, connected, editWorld, undo, canUndo, openWorld }
 }

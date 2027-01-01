@@ -2,15 +2,26 @@
 export type AgentEvent =
   | { type: 'started' }
   | { type: 'text'; text: string }
-  | { type: 'tool'; id: string; name: string; input: Record<string, unknown> | null; approval: boolean }
-  | { type: 'tool_done'; id: string; outcome: 'done' | 'failed' | 'declined'; detail?: string }
+  | { type: 'tool'; id: string; name: string; input: Record<string, unknown> | null; approval: boolean; by?: string }
+  | { type: 'tool_done'; id: string; outcome: 'done' | 'failed' | 'declined'; detail?: string; report?: string }
   | { type: 'finished'; costUsd: number; stopped?: boolean; error?: string }
 
 export type ToolState = 'waiting' | 'running' | 'done' | 'failed' | 'declined'
 
 export type LogItem =
   | { kind: 'question' | 'answer' | 'note' | 'error'; text: string }
-  | { kind: 'tool'; id: string; name: string; input: Record<string, unknown>; state: ToolState; detail?: string }
+  | {
+      kind: 'tool'
+      id: string
+      name: string
+      input: Record<string, unknown>
+      state: ToolState
+      detail?: string
+      /** What a specialist agent reported. */
+      report?: string
+      /** The specialist agent that uses this tool; nothing for the coordinator. */
+      by?: string
+    }
 
 /** The chat after one more event. */
 export function addEvent(log: LogItem[], event: AgentEvent): LogItem[] {
@@ -22,13 +33,13 @@ export function addEvent(log: LogItem[], event: AgentEvent): LogItem[] {
         : [...log, { kind: 'answer', text: event.text }]
     }
     case 'tool': {
-      const { id, name, input, approval } = event
-      return [...log, { kind: 'tool', id, name, input: input ?? {}, state: approval ? 'waiting' : 'running' }]
+      const { id, name, input, approval, by } = event
+      return [...log, { kind: 'tool', id, name, input: input ?? {}, state: approval ? 'waiting' : 'running', by }]
     }
     case 'tool_done':
       return log.map((item) =>
         item.kind === 'tool' && item.id === event.id
-          ? { ...item, state: event.outcome, detail: event.detail }
+          ? { ...item, state: event.outcome, detail: event.detail, report: event.report }
           : item
       )
     case 'finished': {
@@ -43,6 +54,11 @@ export function addEvent(log: LogItem[], event: AgentEvent): LogItem[] {
   }
 }
 
+/** An allowed change runs from now on; the service reports only when it is done. */
+export function allowed(log: LogItem[], id: string): LogItem[] {
+  return log.map((item) => (item.kind === 'tool' && item.id === id ? { ...item, state: 'running' } : item))
+}
+
 export function formatCost(usd: number): string {
   const cents = usd * 100
   if (cents < 0.1) return 'less than 0.1 cents'
@@ -53,19 +69,47 @@ const TITLES: Record<string, string> = {
   list_worlds: 'List the worlds',
   get_world_summary: 'Read the layout',
   validate_world: 'Check the layout',
-  get_sim_state: 'Read the mill',
+  get_sim_state: 'Read the live values',
   list_coils: 'Read the coil history',
   get_coil: 'Read a coil',
   viewer_set_camera: 'Move the camera',
   viewer_set_overlays: 'Change the view',
   viewer_capture_screenshot: 'Look at the 3D view',
   load_world: 'Open another world',
-  set_sim_controls: 'Change the mill controls',
-  inject_disturbance: 'Disturb the mill',
+  set_sim_controls: 'Change the controls',
+  set_microgrid_controls: 'Change the microgrid',
+  inject_disturbance: 'Cause a fault or disturbance',
   select_sim_world: 'Switch the simulation',
+  microgrid_handbook: 'Read the handbook',
+  analyze_microgrid: 'Analyse the live microgrid',
+  measure_microgrid: 'Measure the effect',
+  analyze_signal: 'Analyse a signal',
+  detect_faults: 'Ask the fault detector',
+  estimate_wear: 'Estimate the wear',
+  estimate_parameters: 'Estimate plant parameters',
+  compare_ems_options: 'Compare battery settings',
+  search_sst_tuning: 'Search better SST controller gains',
+  get_sst_tuning: 'Read the tuning result',
+  list_sst_tests: 'List the SST tests',
+  run_sst_tests: 'Run SST tests and play them in 3D',
+  wait_for_sst_tests: 'Wait for the SST tests',
+  analyze_sst_test: 'Analyse an SST test',
+  compare_sst_tests: 'Compare the SST tests',
+  play_sst_test: 'Play an SST test in 3D',
+  stop_sst_tests: 'Stop the SST tests',
 }
 
-export function toolTitle(name: string): string {
+const SPECIALISTS: Record<string, string> = {
+  monitoring: 'Condition monitoring',
+  health: 'Health and lifetime',
+  ems: 'Energy management',
+  rca: 'Root cause analysis',
+  service: 'Service and maintenance',
+  optimization: 'Optimization',
+}
+
+export function toolTitle(name: string, input: Record<string, unknown> = {}): string {
+  if (name === 'ask_specialist') return `${SPECIALISTS[String(input.specialist)] ?? 'Specialist'} agent`
   const words = name.replace(/_/g, ' ')
   return TITLES[name] ?? words[0].toUpperCase() + words.slice(1)
 }

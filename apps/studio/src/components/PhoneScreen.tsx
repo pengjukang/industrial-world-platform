@@ -5,6 +5,7 @@ import { liveValues } from '../live/liveValues'
 import { useIsTwin, useLiveSource, useTelemetry, useWaitingMessage } from '../live/telemetryStore'
 import { VIEW_NAMES, type StudioViewMode } from '../scene/viewColors'
 import { CoilQuality } from './CoilQuality'
+import { SstTestBanner } from './SstTestBanner'
 import { ScadaTelemetryBar } from './ScadaTelemetryBar'
 import { TelemetryCard } from './TelemetryCard'
 import { ViewLegend } from './ViewLegend'
@@ -123,6 +124,7 @@ export function PhoneScreen(props: PhoneScreenProps) {
 
       {tab === 'view' && (
         <div className="phone-view">
+          <SstTestBanner />
           {selected && <Machine machine={selected} onClose={() => onSelect(null)} />}
           {viewMode !== 'metallic' && <ViewLegend view={viewMode} />}
           <div className="phone-row" role="group" aria-label="View">

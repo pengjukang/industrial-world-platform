@@ -136,6 +136,47 @@ export interface DatacenterState {
   modules: number
 }
 
+/** One measured result of a test case: whether it is as expected, and what was measured. */
+export type SstCheck = [ok: boolean, text: string]
+
+/** The SST test case that is being played in place of the live values. */
+export interface SstTestPlay {
+  case: string
+  title: string
+  note: string
+  /** `waiting` until the first values are computed, `computing` while the player waits for more. */
+  state: 'waiting' | 'playing' | 'computing' | 'finished' | 'failed'
+  /** Seconds into the case. */
+  t: number
+  t_end: number
+  computed_to: number
+  /** Simulated seconds per second. */
+  speed: number
+  /** Cases that will be played after this one. */
+  following: number
+  model: { mw: number; f: number }
+  check: SstCheck[] | null
+  /** What is being done to the plant now. */
+  on: [equipmentId: string, text: string][]
+  /** Link voltage of the 72 modules, phase by phase, and which are bypassed. */
+  link?: number[]
+  bypass?: number[]
+  mode?: string
+  mode_ok?: boolean
+  fault_ka?: number
+  /** What the neural fault detector makes of the measured signals; missing in the first 20 ms. */
+  detector?: { kind: string; name: string; probability: number } | null
+}
+
+export interface SstTestProgress {
+  /** Changes whenever a result or a state does. */
+  revision: number
+  total: number
+  done: number
+  passed: number
+  computing: string[]
+}
+
 export type LiveSource = 'simulation' | 'plant'
 
 export interface TelemetryFrame {
@@ -156,6 +197,9 @@ export interface TelemetryFrame {
     load_profile?: 'training' | 'steady'
     rack_load_pct?: number
     battery_mw?: number
+    ems_mode?: 'manual' | 'smooth' | 'limit_grid' | 'reserve'
+    grid_limit_mw?: number
+    reserve_pct?: number
     breakers?: Record<string, boolean>
   }
   /** A value is null while nothing is being measured, for example with no strip in the mill. */
@@ -176,6 +220,8 @@ export interface TelemetryFrame {
   latest_coil?: string | null
   process?: MillProcess
   datacenter?: DatacenterState
+  sst_test?: SstTestPlay
+  sst_tests?: SstTestProgress
   /** Only for the hot strip mill, which can show either. */
   live_source?: LiveSource
   /** The plant's signals come from the simulated PLC for trying out, not from a real mill. */

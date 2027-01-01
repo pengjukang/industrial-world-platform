@@ -6,9 +6,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
-import { Conversation, type AgentEvent, type Deps } from './conversation.js'
+import { Conversation, SYSTEM, type AgentEvent, type Deps } from './conversation.js'
 import { claudeModel, estimateTokens, localModel, type Model, type StepInput } from './models.js'
 import { Spend, messageCost } from './spend.js'
+import { coordinatorTools, SPECIALISTS } from './specialists.js'
 import { needsApproval, openToolbox, type ToolResult } from './tools.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forgeworld-agent-'))
@@ -21,16 +22,20 @@ const text = (t: string) => ({ type: 'text', text: t })
 const call = (name: string, input = {}, id = 'same_id') => ({ type: 'tool_use', id, name, input })
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 
+const TOOLS = ['get_sim_state', 'move_equipment', 'reset_simulation', 'viewer_capture_screenshot', 'analyze_microgrid', 'set_microgrid_controls', 'microgrid_handbook']
+
 /** A chat with a scripted model and tools that only record what ran. */
 function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolResult['content'] } = {}) {
   const events: AgentEvent[] = []
   const seen: StepInput['messages'][] = []
+  const given: StepInput[] = []
   const ran: unknown[] = []
   let closed = 0
   const model: Model = {
     vision,
-    async step({ messages }, _onText, signal) {
-      seen.push(structuredClone(messages))
+    async step(step, _onText, signal) {
+      given.push(step)
+      seen.push(structuredClone(step.messages))
       const next = answers.shift()
       if (next instanceof Error) throw next
       if (next === 'hang') {
@@ -42,7 +47,7 @@ function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolRes
   const deps: Deps = {
     openModel: async () => model,
     openToolbox: async () => ({
-      definitions: [],
+      definitions: TOOLS.map((name) => ({ name, description: '', input_schema: { type: 'object' } })),
       run: async (name, input) => {
         ran.push([name, input])
         return { content: result, isError: false }
@@ -52,7 +57,7 @@ function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolRes
   }
   const conversation = new Conversation((e) => events.push(e), deps)
   const request = () => events.filter((e) => e.type === 'tool').at(-1) as any
-  return { conversation, events, seen, ran, request, closed: () => closed }
+  return { conversation, events, seen, given, ran, request, closed: () => closed }
 }
 
 test('every tool that can change something needs approval', async () => {
@@ -60,17 +65,18 @@ test('every tool that can change something needs approval', async () => {
   try {
     const free = toolbox.definitions.map((t) => t.name).filter((n) => !needsApproval(n))
     assert.deepEqual(free.sort(), [
-      'get_coil',
-      'get_sim_state',
-      'get_world_summary',
-      'list_coils',
-      'list_worlds',
-      'validate_world',
-      'viewer_capture_screenshot',
-      'viewer_set_camera',
-      'viewer_set_overlays',
+      'analyze_microgrid', 'analyze_signal', 'analyze_sst_test', 'compare_ems_options', 'compare_sst_tests', 'detect_faults',
+      'estimate_parameters', 'estimate_wear', 'get_coil', 'get_sim_state', 'get_sst_tuning', 'get_world_summary',
+      'list_coils', 'list_sst_tests', 'list_work_orders', 'list_worlds', 'measure_microgrid', 'microgrid_handbook',
+      'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests',
     ])
-    assert.equal(toolbox.definitions.length, 23)
+    assert.equal(toolbox.definitions.length, 44)
+    const names = new Set(toolbox.definitions.map((t) => t.name))
+    for (const [id, { tools }] of Object.entries(SPECIALISTS)) {
+      assert.deepEqual(tools.filter((t) => !names.has(t)), [], `${id} has tools that do not exist`)
+    }
+    // With its tools, each agent must leave most of a small model's memory free.
+    assert.ok(estimateTokens({ system: SYSTEM, tools: coordinatorTools(toolbox.definitions), messages: [] }) < 11_000)
     for (const { input_schema } of toolbox.definitions) {
       assert.ok(!Object.values(input_schema).includes(null)) // LM Studio refuses those
     }
@@ -181,6 +187,46 @@ test('a model without vision gets no pictures', async () => {
   })
   await c.conversation.ask('look', 'lmstudio:x')
   assert.doesNotMatch(JSON.stringify(c.seen[1]), /AAAA/)
+})
+
+test('a specialist works on its own, and only its report comes back', async () => {
+  const c = chat([
+    message('tool_use', call('ask_specialist', { specialist: 'ems', task: 'Lower the peak' })),
+    message('tool_use', call('analyze_microgrid'), call('move_equipment')),
+    message('tool_use', call('set_microgrid_controls', { ems_mode: 'limit_grid' })),
+    message('end_turn', text('Peak is 8 MW now.')),
+    message('end_turn', text('Done.')),
+  ])
+  const done = c.conversation.ask('less peak please', 'claude')
+  await tick()
+  // Its tools are its own, and its changes wait like any other.
+  assert.deepEqual(c.ran, [['analyze_microgrid', {}]])
+  assert.equal(c.request().by, 'Energy management')
+  assert.equal(c.request().approval, true)
+  c.conversation.decide(c.request().id, true)
+  await done
+  assert.equal(c.ran.length, 2)
+  assert.deepEqual(c.given[1].tools.map((t) => t.name).sort(), ['analyze_microgrid', 'get_sim_state', 'microgrid_handbook', 'set_microgrid_controls'])
+  assert.match(JSON.stringify(c.seen[1]), /Lower the peak.*less peak please/)
+  const last = c.seen.at(-1)!
+  assert.equal(last.length, 3)
+  assert.match((last[2].content as any[])[0].content, /^Peak is 8 MW now\.\n\nLog .*\ndone: set_microgrid_controls \{"ems_mode":"limit_grid"\}$/s)
+  assert.ok(c.events.some((e) => e.type === 'tool_done' && e.report === 'Peak is 8 MW now.'))
+  assert.equal((c.events.at(-1) as any).costUsd, 0.05)
+})
+
+test('a specialist that fails or does not exist is reported to the coordinator', async () => {
+  const c = chat([
+    message('tool_use', call('ask_specialist', { specialist: 'constructor', task: 'x' })),
+    message('tool_use', call('ask_specialist', { specialist: 'rca', task: 'x' })),
+    message('refusal'),
+    message('end_turn', text('It could not be found out.')),
+  ])
+  await c.conversation.ask('why?', 'claude')
+  const results = c.seen.at(-1)!.flatMap((m) => m.content as any[]).filter((b) => b.type === 'tool_result')
+  assert.deepEqual(results.map((r) => r.is_error), [true, true])
+  assert.match(results[1].content, /declined/)
+  assert.equal((c.events.at(-1) as any).error, undefined)
 })
 
 test('cost follows the price list, also when another model answers after a refusal', () => {
