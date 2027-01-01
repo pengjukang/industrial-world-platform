@@ -455,7 +455,7 @@ def plot_data(signals: list[str], cases: list[str] | None = None, coil: str = ""
     """Plot recorded data in the chat, whenever a plot, curve, trend or graph is asked for. Up to 4 lines of the same unit;
     each other unit gets its own panel. Plots over time; spectrum=true only when a spectrum, frequencies or FFT are asked for.
     Live data center (no cases, no coil), the last minutes, up to 60: grid_mw, sst_mw, battery_mw, load_mw, loss_kw, grid_kv,
-    bus_v, junction_c, soc_pct, served_pct, coolant_c; ssts [0] is the whole plant, [1,2,3] one line for each SST. Also single
+    bus_v, junction_c, soc_pct, served_pct, coolant_c; ssts [0] is the whole plant; for each SST signals ["sst_mw"] with ssts [1,2,3]. Also single
     machines as id.value: ess_3.cell_min_mv, cdu_7_a.strainer_kpa, ess_dcdc_1.temp_c.
     SST test cases: cases by id, such as ["SAG_60"], several to compare; signals vbus, P, Pload, Pbat, ipk, ia, ib, ic, va,
     vb, vc, vp, lmax, lmin, tj, f, served, i_flt and others; from_ms and to_ms choose a part.

@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -424,11 +425,18 @@ def _plot_lines(request: PlotRequest) -> tuple[str, str, list[plots.Line], float
     lines, samples = [], set()
     for key in request.signals:
         machine, _, field = key.partition(".")
+        ssts = request.ssts
+        if field in analysis.LIVE and (one := re.fullmatch(r"ssts\[([0-9])\]|sst_([1-9])", machine)):
+            # As the live data names them: ssts[0] is the first, which is sst_1
+            number = int(one[1]) + 1 if one[1] else int(one[2])
+            if number > BLOCKS:
+                raise ValueError(f"There are only {BLOCKS} SSTs")
+            key, field, ssts = field, "", [number]
         if field:
             found = [(f"{machine} {field}", plots.unit_of(field), history.condition.series(machine, field, request.minutes), 1.0)]
         else:
-            found = [(analysis.LIVE.get(key, (key, ""))[0] + ("" if request.ssts == [0] else f", {f'SST {sst}' if sst else 'whole plant'}"),
-                      analysis.LIVE.get(key, ("", ""))[1], history.values(key, request.minutes, sst), analysis.SAMPLE_SEC) for sst in request.ssts]
+            found = [(analysis.LIVE.get(key, (key, ""))[0] + ("" if ssts == [0] else f", {f'SST {sst}' if sst else 'whole plant'}"),
+                      analysis.LIVE.get(key, ("", ""))[1], history.values(key, request.minutes, sst), analysis.SAMPLE_SEC) for sst in ssts]
         for name, unit, values, sample in found:
             samples.add(sample)
             lines.append(plots.Line(name, unit, (np.arange(len(values)) - len(values) + 1) * sample / 60, values))

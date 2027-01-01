@@ -76,11 +76,13 @@ class RequestTest(unittest.TestCase):
         self.assertEqual([line["line"][-5:] for line in found["lines"]], ["SST 1", "SST 2", "SST 3"])
         self.assertAlmostEqual(found["lines"][0]["last"], self.history.values("sst_mw", 1, 1)[-1], places=3)
         ET.fromstring(main.get_plot(found["plots"][0].split("/")[1]).body)
+        same = self.plot(signals=["ssts[0].sst_mw", "sst_2.sst_mw", "ssts[2].sst_mw"], ssts=[0, 1, 2])
+        self.assertEqual(same["lines"], found["lines"])
         found = self.plot(signals=["ess_3.cell_min_mv", "cdu_7_a.strainer_kpa"])
         self.assertEqual([line["unit"] for line in found["lines"]], ["mV", "kPa"])
 
     def test_wrong_names_say_what_exists(self) -> None:
-        for signal, hint in (("power", "grid_mw"), ("ess_3.volts", "cell_min_mv"), ("sst_1.x", "ess_dcdc_1")):
+        for signal, hint in (("power", "grid_mw"), ("ess_3.volts", "cell_min_mv"), ("sst_1.power_kw", "ssts=[1,2,3]"), ("ssts[7].sst_mw", "only 3")):
             with self.assertRaises(main.HTTPException) as caught:
                 self.plot(signals=[signal])
             self.assertEqual(caught.exception.status_code, 422)

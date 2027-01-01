@@ -150,7 +150,8 @@ class ConditionHistory:
         fields = SIGNALS.get(family(machine) or "", ())
         if machine not in self.ids or field not in fields:
             raise ValueError(f"No record of '{machine}.{field}'" + (f". Values of {machine}: {', '.join(fields)}" if fields else
-                             ". Recorded are ess_dcdc_1 to _3, ess_1 to ess_6 and cdu_1_a to cdu_12_b"))
+                             ". For the plant or an SST use a plain signal such as sst_mw, load_mw, bus_v or junction_c with ssts=[1,2,3]. "
+                             "Single machines on record: ess_dcdc_1 to _3, ess_1 to ess_6 and cdu_1_a to cdu_12_b"))
         count = min(len(self.rows), round(minutes * 60))
         if count < 10:
             raise ValueError("The live values have been recorded for less than 10 seconds. Try again in a moment")
