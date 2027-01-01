@@ -196,11 +196,15 @@ test('an operator can use everything the Studio needs', async () => {
     reached = []
   }
   assert.equal((await ask('/hmi', as(OPERATOR))).status, 200)
-  const approve = { method: 'POST', body: '{"action":"use"}' }
-  assert.equal((await ask('/api/detector', as(OPERATOR, fromPage), approve)).status, 200)
-  assert.equal(reached.at(-1).name, 'sim')
-  assert.equal((await ask('/api/detector', as(OPERATOR), approve)).status, 403) // not from our page
-  assert.equal((await ask('/api/detector', as(VIEWER, fromPage), approve)).status, 403)
+  for (const [url, body] of [['/api/detector', '{"action":"use"}'], ['/api/work-orders/3/close', undefined]]) {
+    const command = { method: 'POST', body }
+    assert.equal((await ask(url, as(OPERATOR, fromPage), command)).status, 200, url)
+    assert.deepEqual([reached.at(-1).name, reached.at(-1).url], ['sim', url])
+    assert.equal((await ask(url, as(OPERATOR), command)).status, 403, url) // not from our page
+    assert.equal((await ask(url, as(VIEWER, fromPage), command)).status, 403, url)
+  }
+  // Orders are written by the agent, after an Allow
+  assert.equal((await ask('/api/work-orders', as(OPERATOR, fromPage), { method: 'POST', body: '{}' })).status, 404)
   const upload = await ask('/api/models?name=a.glb&up=z', as(OPERATOR, fromPage), { method: 'POST', body: 'model' })
   assert.equal(upload.status, 200)
   assert.deepEqual([reached.at(-1).url, reached.at(-1).body], ['/api/models?name=a.glb&up=z', 'model'])
