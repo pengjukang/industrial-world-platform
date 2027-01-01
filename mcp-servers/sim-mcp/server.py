@@ -250,7 +250,9 @@ def list_sst_tests(case: str | None = None) -> str:
     results: normal operation, load changes, grid faults, protection, DC short circuits and so on.
     With case, the measured result of every check of that one. passed is null for a case that has
     not been run. They are computed by the dashboard's own model of a 50 Hz, 9.3 MW transformer,
-    not by the 60 Hz model of the live data center; say so when presenting results."""
+    not by the 60 Hz model of the live data center; say so when presenting results.
+    Not for a frequency sweep, stability margins or a grid of a given short-circuit ratio: that is run_stability_sweep,
+    which the specialist stability has."""
     found = _fetch("GET", "/api/sst-tests")
     if "cases" not in found:
         return json.dumps(found, indent=2)
@@ -266,7 +268,7 @@ def list_sst_tests(case: str | None = None) -> str:
 
 @mcp.tool()
 def run_sst_tests(cases: list[str] | None = None) -> str:
-    """Compute SST test cases again (ids from list_sst_tests, or all 42 when left out) and play them in
+    """Not for a sweep or for stability margins. Compute SST test cases again (ids from list_sst_tests, or all 42 when left out) and play them in
     slow motion through the AI data center in the 3D view, which must be the selected world. The live
     values wait meanwhile, for everyone. This waits up to 45 seconds for the result; one case takes half a
     minute to a few minutes. When finished is false, call wait_for_sst_tests, never this again. Then

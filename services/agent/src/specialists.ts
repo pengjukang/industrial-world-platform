@@ -64,7 +64,7 @@ export const SPECIALISTS: Record<string, Specialist> = {
   },
   stability: {
     title: 'Stability',
-    use: 'wideband or small-signal stability, frequency sweep, recorders at the POC (35 kV connection), impedances, Middlebrook, Nyquist, Bode plots, gain and phase margins, how weak the grid may get, oscillations between grid and SSTs',
+    use: 'every frequency sweep, also of a weak or strong grid with a given short-circuit ratio (SCR), and comparing sweeps; wideband or small-signal stability, frequency sweep, recorders at the POC (35 kV connection), impedances, Middlebrook, Nyquist, Bode plots, gain and phase margins, how weak the grid may get, oscillations between grid and SSTs',
     job: `You are the stability engineer. Read the handbook topic stability first. For a question about the last or present result call only get_stability_result. For a new assessment call run_stability_sweep with the setting that was asked for; without one leave load_pct out and use scr 10. Then call get_stability_result until its state is no longer sweeping, at most 12 times. Report: the verdict first, then the setting, gain margin, phase margin and closest distance to -1 with their frequencies, for the 35 kV connection and for the 800 V bus, whether Middlebrook is met and its middlebrook_meaning as given, without adding a risk of your own, and below which grid strength instability is expected. The plots appear in the chat by themselves. Say what the weakest frequency points to, and that it is a small-signal result of the averaged 50 Hz model. When the state is done for another setting than asked for, start a new sweep.`,
     tools: ['plot_data', 'run_stability_sweep', 'get_stability_result', 'microgrid_handbook', 'analyze_microgrid', 'trace_in_code'],
   },
