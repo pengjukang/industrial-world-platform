@@ -18,13 +18,14 @@ import components as c
 
 EVERY = 10  # samples of the history
 SIGNALS = {
+    "sst": ("power_kw", "temp_c"),
     "dcdc": ("power_kw", "temp_c", "loss_kw", "modules_on", "limit_kw", "voltage_v", "battery_v"),
     "bms": ("soc_pct", "power_kw", "string_a", "cell_avg_mv", "cell_min_mv", "cell_max_mv", "cell_avg_c", "cell_max_c", "cooling_kw",
             "limit_kw", "online", "pack_v", "throughput_kwh"),
     "cdu": ("flow_lpm", "supply_c", "temp_c", "power_kw", "pump_pct", "strainer_kpa"),
 }
-FAMILY = {"ess_dcdc": "dcdc", "ess": "bms", "cdu": "cdu"}
-NAMES = {"dcdc": "Battery DC/DC converter", "bms": "Battery container with its BMS", "cdu": "Coolant distribution unit"}
+FAMILY = {"sst": "sst", "ess_dcdc": "dcdc", "ess": "bms", "cdu": "cdu"}
+NAMES = {"sst": "Solid-state transformer", "dcdc": "Battery DC/DC converter", "bms": "Battery container with its BMS", "cdu": "Coolant distribution unit"}
 ABOUT = ("Simulated values. Ratings and limits of converter, battery and CDU are typical assumptions, not a maker's data. "
          "Ageing of the battery is not modelled")
 
@@ -42,6 +43,28 @@ def _trend(values: np.ndarray) -> float:
     if len(values) < 20:
         return 0.0
     return float(np.polyfit(np.arange(len(values)) / 60.0, values, 1)[0])
+
+
+SST_COOLANT_C = 35.0
+
+
+def sst_junction_c(power_mw: Any) -> Any:
+    """Of a healthy SST, as fitted to the C model."""
+    return 61.9 - 1.7 * power_mw + 0.884 * power_mw**2
+
+
+def _sst(v: Mapping[str, np.ndarray], now: Mapping[str, Any]) -> tuple[str, list[dict[str, str]], dict[str, Any]]:
+    on = v["power_kw"] > 500
+    if not on.any():
+        return "normal", [], {"junction_rise_times_usual": "too little power to judge"}
+    rise, usual = v["temp_c"][on] - SST_COOLANT_C, sst_junction_c(v["power_kw"][on] / 1000) - SST_COOLANT_C
+    times = float(np.median(rise / usual))
+    extra = {"junction_rise_times_usual": round(times, 2)}
+    if times <= 1.12:
+        return "normal", [], extra
+    return ("act" if times > 1.25 else "watch"), [_finding(
+        "Junctions warmer than the power explains", f"{times:.2f} times the usual rise above the coolant, now {now['temp_c']:.0f} C", "below 1.1 times",
+        "poor cooling: coolant flow, fouled cold plates or thermal paste", "check coolant flow and temperature of the SST; take load off it until then")], extra
 
 
 def _dcdc(v: Mapping[str, np.ndarray], now: Mapping[str, Any]) -> tuple[str, list[dict[str, str]], dict[str, Any]]:
@@ -125,7 +148,7 @@ def _cdu(v: Mapping[str, np.ndarray], now: Mapping[str, Any]) -> tuple[str, list
     return state, found, extra
 
 
-JUDGES = {"dcdc": _dcdc, "bms": _bms, "cdu": _cdu}
+JUDGES = {"sst": _sst, "dcdc": _dcdc, "bms": _bms, "cdu": _cdu}
 
 
 class ConditionHistory:
@@ -151,7 +174,7 @@ class ConditionHistory:
         if machine not in self.ids or field not in fields:
             raise ValueError(f"No record of '{machine}.{field}'" + (f". Values of {machine}: {', '.join(fields)}" if fields else
                              ". For the plant or an SST use a plain signal such as sst_mw, load_mw, bus_v or junction_c with ssts=[1,2,3]. "
-                             "Single machines on record: ess_dcdc_1 to _3, ess_1 to ess_6 and cdu_1_a to cdu_12_b"))
+                             "Single machines on record: sst_1 to _3, ess_dcdc_1 to _3, ess_1 to ess_6 and cdu_1_a to cdu_12_b"))
         count = min(len(self.rows), round(minutes * 60))
         if count < 10:
             raise ValueError("The live values have been recorded for less than 10 seconds. Try again in a moment")
@@ -159,11 +182,11 @@ class ConditionHistory:
         return np.array([self.rows[i][column] for i in range(len(self.rows) - count, len(self.rows))], dtype=float)
 
     def inspect(self, kind: str, minutes: float) -> dict[str, Any]:
-        """kind: dcdc, bms or cdu, or the id of one machine."""
+        """kind: sst, dcdc, bms or cdu, or the id of one machine."""
         which = family(kind) or kind
         wanted = [i for i in self.ids if family(i) == which and kind in (which, i)]
         if which not in JUDGES or not wanted:
-            raise ValueError(f"Nothing to inspect called '{kind}'. Use dcdc, bms, cdu or an id such as ess_dcdc_1, ess_2 or cdu_5_a")
+            raise ValueError(f"Nothing to inspect called '{kind}'. Use sst, dcdc, bms, cdu or an id such as sst_1, ess_dcdc_1, ess_2 or cdu_5_a")
         count = min(len(self.rows), round(minutes * 60))
         if count < 10:
             raise ValueError("The live values have been recorded for less than 10 seconds. Try again in a moment")

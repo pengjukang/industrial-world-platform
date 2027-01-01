@@ -20,9 +20,9 @@ export function drawingKind(language: string, source: string): 'mermaid' | 'svg'
   return /^(svg|xml|html|)$/.test(language) && /^\s*(<\?xml[^>]*>\s*)?<svg[\s>][\s\S]*<\/svg>\s*$/.test(source) ? 'svg' : null
 }
 
-/** The plots that a block of the kind `plot` asks for, one name per line. Anything else in it is not fetched. */
+/** The plots, and report files, that a block of the kind `plot` asks for, one name per line. Anything else in it is not fetched. */
 export const plotNames = (source: string): string[] =>
-  source.split('\n').map((line) => line.trim()).filter((line) => /^(stability\/[\d-]+\/[a-z_]+|data\/[\d-]+)$/.test(line))
+  source.split('\n').map((line) => line.trim()).filter((line) => /^(stability\/[\d-]+\/[a-z_]+|data\/[\d-]+|report\/[a-z\d-]+\.(docx|pdf))$/.test(line))
 
 /** The picture's address. A picture can neither run scripts nor load anything from outside. */
 export function svgAddress(svg: string): string {

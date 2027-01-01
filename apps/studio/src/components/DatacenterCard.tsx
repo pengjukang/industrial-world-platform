@@ -25,6 +25,7 @@ const BATTERY_SETTINGS = [-7.5, -3, 0, 3, 7.5]
 const practiceFaults = (sst: number): [id: string, name: string][] => [
   [`cdu_${sst * 4 - 2}_b:pump`, `Coolant pump of row ${sst * 4 - 2} stops`],
   [`cdu_${sst * 4 - 3}_a:strainer`, `Coolant strainer of row ${sst * 4 - 3} clogs`],
+  [`sst_${sst}:cooling`, `SST ${sst} is cooled badly`],
   [`ess_dcdc_${sst}:module`, 'Battery converter loses a power module'],
   [`ess_dcdc_${sst}:cooling`, 'Battery converter is cooled badly'],
   [`ess_${sst * 2 - 1}:cell`, `Weak cell in battery container ${sst * 2 - 1}`],

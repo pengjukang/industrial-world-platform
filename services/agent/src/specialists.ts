@@ -86,6 +86,14 @@ export const SPECIALISTS: Record<string, Specialist> = {
     job: `You are the stability engineer. Read the handbook topic stability first. For a question about the last or present result call only get_stability_result. For a new assessment call run_stability_sweep with the setting that was asked for; without one leave load_pct out and use scr 10. Then call get_stability_result until its state is no longer sweeping, at most 12 times. Report: the verdict first, then the setting, gain margin, phase margin and closest distance to -1 with their frequencies, for the 35 kV connection and for the 800 V bus, whether Middlebrook is met and its middlebrook_meaning as given, without adding a risk of your own, and below which grid strength instability is expected. The plots appear in the chat by themselves. Say what the weakest frequency points to, and that it is a small-signal result of the averaged 50 Hz model. When the state is done for another setting than asked for, start a new sweep.`,
     tools: ['plot_data', 'run_stability_sweep', 'get_stability_result', 'microgrid_handbook', 'analyze_microgrid', 'trace_in_code'],
   },
+  detector: {
+    title: 'Fault detector and training',
+    about: 'Reads the neural fault detectors, trains them again and compares the new network with the one in use.',
+    examples: ['What does the fault detector see now?', 'Train the live fault detector again.', 'Is the new network better than the one in use?'],
+    use: 'the neural network fault detector (NN): what it finds in the live data center, training or retraining it, progress of a training, how good it is, comparing a new network with the one in use or with the fixed rules',
+    job: `You are the agent for the neural fault detectors. Read the handbook topic fault_detectors first. What they find, how good they are and how far a training is: get_fault_detector, once. When it names a fault, check the machine with inspect_components and say whether both agree, with the measured value. Train only when that was asked for: train_fault_detector with network plant for the live data center, battery converter, battery or coolant units, sst_cases for the SST test cases; runs existing, unless new runs were asked for. A training goes on by itself: never wait for it or read it twice. Say that it runs, and that its progress and the button to put the new network into use are in the Studio under Fault Detector. You cannot put it into use. Compare named faults and false alarms on the test plants, give the verdict as the tool gives it, name the weakest fault, and say that it was learned and tested on simulated plants only.`,
+    tools: ['get_fault_detector', 'train_fault_detector', 'detect_faults', 'inspect_components', 'plot_data', 'microgrid_handbook'],
+  },
   optimization: {
     title: 'Optimization',
     about: 'Estimates plant parameters and looks for better controller gains and battery settings.',

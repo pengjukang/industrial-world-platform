@@ -106,10 +106,14 @@ def get_sim_state() -> str:
     The plant can only be viewed, so controls, disturbances and resets are refused then.
 
     For the AI data center, racks are given as [lowest, highest] of each row. When sst_test is
-    there, a test case is being played and the values are its own, not the live ones."""
+    there, a test case is being played and the values are its own, not the live ones.
+    neural_fault_detector is what the neural network sees now; faults are those caused for practice."""
     state = _fetch("GET", "/api/state")
     if "datacenter" in state:
-        return json.dumps(_compact_datacenter(state), ensure_ascii=False)
+        shown = _compact_datacenter(state)
+        if "sst_test" not in state and "system_test" not in state and "live" in (found := _fetch("GET", "/api/detector")):
+            shown["neural_fault_detector"] = {"state": found["live"]["state"], "sees": [f"{f['id']}: {f['name']}" for f in found["live"]["found"]] or "no fault"}
+        return json.dumps(shown, ensure_ascii=False)
     return json.dumps(state, indent=2)
 
 
@@ -220,6 +224,7 @@ def inject_disturbance(delta_mm: float = 0.28, equipment_id: str | None = None, 
     dc_feeder_1 to dc_feeder_12 for the rows) trips and stays open until the fault is cleared and it is closed again;
     grid_line loses the 35 kV supply. Three families have two kinds of fault each, the first when kind is left out:
     cdu_1_a to cdu_12_b: "pump" stops it, its 8 racks slow down at 60 C and switch off at 66 C; "strainer" clogs in 3 minutes.
+    sst_1 to sst_3: "cooling", its junctions run hotter than usual and nothing trips.
     ess_dcdc_1 to _3: "module", one of four power modules stops; "cooling", its heat sinks no longer cool well.
     ess_1 to ess_6 (battery containers): "cell", one cell gets a high resistance; "cooling", the cooling nearly stops."""
     return _req(
@@ -376,6 +381,24 @@ def detect_faults(case: str) -> str:
 
 
 @mcp.tool()
+def get_fault_detector() -> str:
+    """Both neural fault detectors: "live" says what the one of the live data center finds now in SSTs, battery converters, batteries
+    and coolant units; "training" how far a training is; "networks" the last newly trained network beside the one in use, and
+    beside the fixed rules. Read it once while a training runs; it does not wait."""
+    return json.dumps(_fetch("GET", "/api/detector"), ensure_ascii=False)
+
+
+@mcp.tool()
+def train_fault_detector(network: Literal["plant", "sst_cases"], runs: Literal["existing", "new"] = "existing") -> str:
+    """Train a fault detector again, on this machine, in the background. network: "plant" watches the live data center (SSTs, battery
+    converters, batteries, coolant units; minutes), "sst_cases" names faults in the SST test cases (10 to 30 minutes). runs: "existing" learns
+    from the simulated runs there are; "new" simulates all of them again first, which takes much longer and is needed only after the
+    simulation model has changed. The result is compared with the network in use and is NOT used until the person puts it into use in the
+    Studio under Fault Detector. Do not wait for it: say that it runs and where its progress shows."""
+    return json.dumps(_fetch("POST", "/api/detector", {"action": "start", "network": network, "runs": runs})["training"], ensure_ascii=False)
+
+
+@mcp.tool()
 def compare_sst_tests(signal: str = "vbus") -> str:
     """Lowest, highest and mean value of one signal in all recorded SST test cases, to find the worst
     case. Useful signals: vbus (800 V bus), ipk (grid current, pu), lmax and lmin (module link
@@ -400,7 +423,7 @@ def analyze_microgrid(minutes: float = 5, sst: int = 0) -> str:
 
 @mcp.tool()
 def inspect_components(kind: str, minutes: float = 5) -> str:
-    """Condition of the battery's DC/DC converters (kind "dcdc"), battery containers with their BMS ("bms": cell
+    """Condition of the battery's DC/DC converters (kind "dcdc"), the SSTs ("sst": junctions against power), battery containers with their BMS ("bms": cell
     voltages, temperatures, weakest cell) or coolant units ("cdu": flow, pump, strainer), or of one machine by its id
     (ess_dcdc_1, ess_4, cdu_7_b). For each: state normal, watch or act, findings with the measured and the normal value,
     likely cause and next step, and the values now. The state comes from the last minute."""
@@ -505,6 +528,18 @@ def _with_plots(found: dict) -> str:
 
 
 @mcp.tool()
+def write_report(title: str, text: str, formats: list[Literal["docx", "pdf"]] | None = None, plots: list[str] | None = None) -> str:
+    """Write a report as a Word (docx) and a PDF file for the person to download from the chat; both when formats is left out.
+    text: the whole report in Markdown: headings with ##, short paragraphs, lists, tables with |, formulas in LaTeX. Begin with a
+    summary, then findings with their numbers, units and times, then what to do. Use only facts from tools or this chat, and name no cause that no tool gave. Plots of this
+    chat, the live values, alarms and conditions of the data center are added by themselves. No mermaid."""
+    found = _fetch("POST", "/api/reports", {"title": title, "text": text, "plots": plots or [], **({"formats": formats} if formats else {})})
+    if not found.get("ok"):
+        return json.dumps(found, ensure_ascii=False)
+    return json.dumps({"ok": True, "files_shown": "The chat shows the files for download by itself:\n```plot\n" + "\n".join(found["plots"]) + "\n```"})
+
+
+@mcp.tool()
 def plot_data(signals: list[str], cases: list[str] | None = None, coil: str = "", minutes: float = 5, ssts: list[int] | None = None,
               from_ms: float = 0, to_ms: float | None = None, spectrum: bool = False, title: str = "") -> str:
     """Plot recorded data in the chat, whenever a plot, curve, trend or graph is asked for. Up to 4 lines of the same unit;
@@ -577,7 +612,7 @@ HANDBOOK = dict(
 def microgrid_handbook(topic: str) -> str:
     """Read the engineering handbook of the AI data center microgrid before explaining equipment,
     operation, protection or a fault. Topics: overview, equipment_35kv, sst, dc_800v, battery,
-    converter, bms, racks_cooling, cdu, operation, ems, protection, diagnosis, prognosis, signal_processing, tuning,
+    converter, bms, racks_cooling, cdu, operation, ems, protection, diagnosis, fault_detectors, prognosis, signal_processing, tuning,
     maintenance, test_cases, control_code, control_theory, stability, limits_of_model."""
     text = HANDBOOK.get(topic.strip().lower())
     return text.strip() if text else f"No topic '{topic}'. Topics: {', '.join(HANDBOOK)}"

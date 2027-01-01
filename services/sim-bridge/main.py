@@ -25,10 +25,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import analysis
 import detection
+import plant_watch
 import ems_optimizer
 import lifing
 import parameters
 import plots
+import reports
 import signals
 from adapter import SimulationAdapter, Tcm5PlantAdapter
 from blocks import BLOCKS
@@ -39,6 +41,7 @@ from plant import PlantAdapter, plant_coils
 from plant_client import PlantConfigError
 from plant_tests import CASES as SYSTEM_CASES, PlantTests
 from sst_tests import CASES, MODEL, RECORD_SEC, Run, SstTests
+from detector_training import Training
 from stability import StabilityStudies, setting_of
 from tuning import CONVERTERS, Tuning
 from twin import MODEL_VERSION, TWIN_DIR, HsmTwin, hmi_page
@@ -61,8 +64,14 @@ tunings = {"sst": Tuning(DATA_DIR / "sst_tuning.json"), "dcdc": Tuning(DATA_DIR 
            "pll": Tuning(DATA_DIR / "pll_tuning.json", converter="pll")}
 stability = StabilityStudies(DATA_DIR / "stability")
 plot_store = plots.PlotStore(DATA_DIR / "plots")
+report_store = reports.Reports(DATA_DIR / "reports")
 work_orders = WorkOrders(DATA_DIR / "work_orders.json")
 history = analysis.History()  # of the live data center
+watch = plant_watch.PlantWatch()
+training = Training(DATA_DIR / "training", {"sst_cases": detection.FOLDER, "plant": plant_watch.FOLDER}, {
+    "sst_cases": lambda: detection.load(training.in_use("sst_cases")), "plant": lambda: watch.load(training.in_use("plant"))})
+for _load in training.reload.values():
+    _load()
 clients: set[WebSocket] = set()
 
 # The hot strip mill shows either its simulation or the real plant, never a mix.
@@ -78,6 +87,7 @@ async def _sim_loop() -> None:
             frame = sim.step(0.1)
             if isinstance(sim, AiDatacenter) and "sst_test" not in frame and "system_test" not in frame:
                 history.add(frame)
+                watch.look(history.condition)
             payload = json.dumps({"type": "telemetry", "data": frame}, allow_nan=False)
             failing = False
         except Exception:
@@ -305,6 +315,36 @@ class SweepCommand(BaseModel):
     gains: dict[str, Annotated[float, Field(ge=0.2, le=4)]] = {}
 
 
+class TrainingCommand(BaseModel):
+    action: Literal["start", "stop", "use", "back"]
+    network: Literal["sst_cases", "plant"] = "plant"
+    runs: Literal["existing", "new"] = "existing"
+    candidate: str = Field(default="", max_length=40)
+
+
+@app.get("/api/detector")
+def get_detector() -> dict[str, Any]:
+    """Both fault detectors: what the live one finds now, their training, and how new networks compare."""
+    return {"live": watch.report(), **training.report()}
+
+
+@app.post("/api/detector")
+def command_detector(command: TrainingCommand) -> dict[str, Any]:
+    """Order or stop a training, put a newly trained network into use, or go back to the one before."""
+    try:
+        if command.action == "start":
+            training.order(command.network, command.runs)
+        elif command.action == "stop":
+            training.stop()
+        elif command.action == "use":
+            training.use(command.network, command.candidate)
+        else:
+            training.back(command.network)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, **training.report()}
+
+
 @app.get("/api/stability")
 def get_stability() -> dict[str, Any]:
     return stability.status
@@ -478,6 +518,45 @@ def get_plot(name: str) -> Response:
         return Response(plot_store.get(name), media_type="image/svg+xml")
     except KeyError as exc:
         raise HTTPException(404, "This plot is not kept any more") from exc
+
+
+class ReportRequest(BaseModel):
+    """`text` is Markdown. `plots` are added at the end when the text does not place them itself."""
+
+    title: str = Field(min_length=3, max_length=120)
+    text: str = Field(min_length=10, max_length=60_000)
+    formats: list[Literal["docx", "pdf"]] = Field(default=["docx", "pdf"], min_length=1, max_length=2)
+    plots: list[Annotated[str, Field(pattern=r"^(stability/[\d-]+/[a-z_]+|data/[\d-]+)$")]] = Field(default=[], max_length=12)
+    live_values: bool = True
+
+
+def _plot_svg(name: str) -> str:
+    kind, _, rest = name.partition("/")
+    return stability.plot(*rest.split("/", 1)) if kind == "stability" else plot_store.get(rest)
+
+
+@app.post("/api/reports")
+def write_report(request: ReportRequest) -> dict[str, Any]:
+    """Write a report as Word and PDF files."""
+    text = request.text
+    if missing := [name for name in dict.fromkeys(request.plots) if name not in text]:
+        text += "\n\n## Plots\n\n```plot\n" + "\n".join(missing) + "\n```"
+    live: list[Any] = []
+    if request.live_values and isinstance(sim, AiDatacenter) and "datacenter" in sim.last_frame and not sim.last_frame.get("sst_test") and not sim.last_frame.get("system_test"):
+        live = reports.live_part(sim.last_frame, history.condition.overview(), sim.settings_text())
+    try:
+        files = report_store.write(request.title, text, request.formats, _plot_svg, live)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "plots": [f"report/{name}" for name in files]}
+
+
+@app.get("/api/reports/{name}")
+def get_report(name: str) -> FileResponse:
+    try:
+        return FileResponse(report_store.get(name), filename=name)
+    except KeyError as exc:
+        raise HTTPException(404, "This report is not kept any more") from exc
 
 
 @app.get("/api/sst-tests-compare")

@@ -11,10 +11,14 @@ from typing import Any
 
 # Faults that can be caused; the first of each is the one meant when no kind is named.
 FAULT_KINDS = {
+    "sst": {"cooling": "its semiconductors are cooled badly; nothing trips, they only run hotter"},
     "ess_dcdc": {"module": "one of its four power modules stops", "cooling": "its heat sinks no longer cool well"},
     "ess": {"cell": "one cell gets six times the resistance", "cooling": "the cooling of the container nearly stops"},
     "cdu": {"pump": "the coolant pump stops", "strainer": "the strainer clogs within three minutes"},
 }
+
+# SST: how much further its junctions rise above the coolant
+SST_BAD_COOLING = 1.3
 
 # DC/DC converter: four bidirectional modules side by side
 DCDC_MODULES = 4
@@ -60,7 +64,7 @@ DETAILS = frozenset((
 
 
 def kind_of(equipment_id: str) -> str | None:
-    """Which of the three families a machine belongs to."""
+    """Which family of machines with faults of their own a machine belongs to."""
     return next((k for k in FAULT_KINDS if equipment_id.startswith(f"{k}_")), None)
 
 

@@ -2167,3 +2167,31 @@ details.team-message {
     animation: none !important;
   }
 }
+
+.detector-line {
+  stroke: #4f9cf0;
+  stroke-width: 2;
+}
+
+.detector-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.detector-table th,
+.detector-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border, #2a3442);
+  text-align: left;
+}
+
+.report-file {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-decoration: none;
+}

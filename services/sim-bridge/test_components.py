@@ -30,7 +30,7 @@ class ComponentsTest(unittest.TestCase):
         for kind in ("dcdc", "bms", "cdu"):
             self.assertEqual(history.condition.inspect(kind, 5)["state"], "normal", kind)
         self.assertEqual(frame["datacenter"]["battery_limit_mw"], 7.5)
-        self.assertEqual(history.analyze(1)["components"], dict.fromkeys(("dcdc", "bms", "cdu"), "normal"))
+        self.assertEqual(history.analyze(1)["components"], dict.fromkeys(("sst", "dcdc", "bms", "cdu"), "normal"))
         self.assertEqual(len(history.condition.inspect("cdu", 1)["normal_units"]["ids"].split(", ")), 24)
         converter = history.condition.inspect("ess_dcdc_2", 1)["units"][0]
         self.assertGreater(converter["efficiency_pct"], 97.5)

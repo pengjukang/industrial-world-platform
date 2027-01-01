@@ -1,5 +1,5 @@
 import { isValidElement, memo, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Maximize2, X } from 'lucide-react'
+import { FileDown, Maximize2, X } from 'lucide-react'
 import Markdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
@@ -83,7 +83,15 @@ const components = (ready: boolean): Components => ({
       const source = plainText(children.props.children)
       const language = /language-(\w+)/.exec(children.props.className ?? '')?.[1] ?? ''
       const plots = plotNames(source)
-      if (plots.length && /^(plot|)$/.test(language)) return <>{plots.map((name) => <Drawing key={name} kind="plot" source={name} ready={ready} />)}</>
+      if (plots.length && /^(plot|)$/.test(language)) return <>{plots.map((name) =>
+        name.startsWith('report/') ? (
+          <a key={name} className="btn report-file" href={plotUrl(name)} download>
+            <FileDown size={14} /> {name.endsWith('pdf') ? 'PDF' : 'Word'} report: {name.slice(7)}
+          </a>
+        ) : (
+          <Drawing key={name} kind="plot" source={name} ready={ready} />
+        )
+      )}</>
       const kind = drawingKind(language, source)
       if (kind) return <Drawing kind={kind} source={source} ready={ready} />
     }

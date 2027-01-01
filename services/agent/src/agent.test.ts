@@ -22,7 +22,7 @@ const text = (t: string) => ({ type: 'text', text: t })
 const call = (name: string, input = {}, id = 'same_id') => ({ type: 'tool_use', id, name, input })
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 
-const TOOLS = ['get_sim_state', 'move_equipment', 'reset_simulation', 'viewer_capture_screenshot', 'analyze_microgrid', 'set_microgrid_controls', 'microgrid_handbook', 'plot_data']
+const TOOLS = ['get_sim_state', 'move_equipment', 'reset_simulation', 'viewer_capture_screenshot', 'analyze_microgrid', 'set_microgrid_controls', 'microgrid_handbook', 'plot_data', 'write_report']
 
 /** A chat with a scripted model and tools that only record what ran. */
 function chat(answers: any[], { vision = true, result = '{"ok":true}' as ToolResult['content'] } = {}) {
@@ -66,11 +66,11 @@ test('every tool that can change something needs approval', async () => {
     const free = toolbox.definitions.map((t) => t.name).filter((n) => !needsApproval(n))
     assert.deepEqual(free.sort(), [
       'analyze_microgrid', 'analyze_signal', 'analyze_sst_test', 'compare_ems_options', 'compare_sst_tests', 'detect_faults',
-      'estimate_parameters', 'estimate_wear', 'get_coil', 'get_sim_state', 'get_sst_tuning', 'get_stability_result', 'get_world_summary',
+      'estimate_parameters', 'estimate_wear', 'get_coil', 'get_fault_detector', 'get_sim_state', 'get_sst_tuning', 'get_stability_result', 'get_world_summary',
       'inspect_components', 'list_coils', 'list_sst_tests', 'list_system_tests', 'list_work_orders', 'list_worlds', 'measure_microgrid', 'microgrid_handbook',
-      'plot_data', 'read_sst_library', 'search_sst_library', 'trace_in_code', 'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests',
+      'plot_data', 'read_sst_library', 'search_sst_library', 'trace_in_code', 'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests', 'write_report',
     ])
-    assert.equal(toolbox.definitions.length, 54)
+    assert.equal(toolbox.definitions.length, 57)
     const names = new Set(toolbox.definitions.map((t) => t.name))
     for (const [id, { tools }] of Object.entries(SPECIALISTS)) {
       assert.deepEqual(tools.filter((t) => !names.has(t)), [], `${id} has tools that do not exist`)
@@ -277,6 +277,21 @@ test('plots of a tool reach the chat even when the model forgets them', async ()
   const twice = plotted('```plot\ndata/20270101-140000-1\n```')
   await twice.conversation.ask('plot the power', 'claude')
   assert.ok(!twice.events.some((e) => e.type === 'text' && e.text.includes('```plot')))
+})
+
+test('a report gets the plots of the chat, and its file appears in the chat', async () => {
+  const c = chat(
+    [
+      message('tool_use', call('plot_data')),
+      message('tool_use', call('write_report', { title: 'Power', text: 'All well.' })),
+      message('end_turn', text('The report is ready.')),
+    ],
+    { result: JSON.stringify({ ok: true, plots_shown: '```plot\ndata/20270101-140000-1\nreport/20270101-140000-power.pdf\n```' }) }
+  )
+  await c.conversation.ask('write a report', 'claude')
+  assert.deepEqual(c.ran[1], ['write_report', { title: 'Power', text: 'All well.', plots: ['data/20270101-140000-1'] }])
+  const shown = c.events.filter((e) => e.type === 'text').map((e: any) => e.text).join('')
+  assert.match(shown, /report\/20270101-140000-power\.pdf/)
 })
 
 test('a specialist that fails or does not exist is reported to the coordinator', async () => {

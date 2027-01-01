@@ -15,6 +15,8 @@ const PAGES = [
   { path: /^\/api\/stability\/plots\/[\d-]+\/[a-z_]+$/, to: 'sim', role: 'view' },
   { path: /^\/api\/plots\/[\d-]+$/, to: 'sim', role: 'view' },
   { path: /^\/api\/work-orders$/, to: 'sim', role: 'view' },
+  { path: /^\/api\/reports\/[a-z\d-]+\.(docx|pdf)$/, to: 'sim', role: 'view' },
+  { path: /^\/api\/detector$/, to: 'sim', role: 'view' },
   { path: /^\/hmi$/, to: 'sim', role: 'operate' },
   { path: /^\/hmi\/publisher\.js$/, to: 'sim', role: 'operate', script: true },
 ]
@@ -42,7 +44,7 @@ const SAFETY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
 }
 const PASSED_ON = ['content-type', 'content-length', 'if-none-match']
-const PASSED_BACK = ['content-type', 'content-length', 'etag', 'cache-control']
+const PASSED_BACK = ['content-type', 'content-length', 'content-disposition', 'etag', 'cache-control']
 
 const escapeHtml = (text) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)

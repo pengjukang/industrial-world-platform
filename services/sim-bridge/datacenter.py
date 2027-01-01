@@ -195,7 +195,7 @@ class PowerBlock:
         state = tuple(map(plain, self._state().values()))
         breakers = tuple(self._closed(n) for n in ("hv_sst", "dc_battery", *(f"dc_feeder_{r + 1}" for r in range(ROWS))))
         local = {global_id(name, self.number): name for name in
-                 ("ess_dcdc", *(f"ess_{n + 1}" for n in range(CONTAINERS)), *(f"cdu_{r + 1}_{side}" for r in range(ROWS) for side in "ab"))}
+                 ("sst", "ess_dcdc", *(f"ess_{n + 1}" for n in range(CONTAINERS)), *(f"cdu_{r + 1}_{side}" for r in range(ROWS) for side in "ab"))}
         faults = frozenset((local[i], kind) for i, _, kind in (f.partition(":") for f in self.faults) if i in local)
         return state, breakers, faults
 
@@ -206,6 +206,8 @@ class PowerBlock:
         """Charge and temperatures, which change little within a frame."""
         self._battery_step(dt)
         settled = junction_c(self.p_sst) if self.v > 500.0 else COOLANT_C
+        if self.has_fault("sst"):
+            settled = COOLANT_C + (settled - COOLANT_C) * components.SST_BAD_COOLING
         self.t_junction += (settled - self.t_junction) * (1 - math.exp(-dt / JUNCTION_TAU_SEC))
         self.cooling_step(dt)
 
@@ -543,12 +545,12 @@ class AiDatacenter(SimulationAdapter):
 
     def inject_disturbance(self, delta_mm: float = 0.0, equipment_id: str | None = None, kind: str | None = None) -> dict[str, Any]:
         """A fault at a breaker trips it; at `grid_line` the utility supply is lost. CDUs, battery containers and their
-        converters have two kinds of fault each, see components.FAULT_KINDS."""
+        converters have two kinds of fault each, an SST one, see components.FAULT_KINDS."""
         self._refuse_during_test()
         if equipment_id is None:
             raise ValueError("Name the equipment that fails, for example grid_line or dc_feeder_1")
         if equipment_id not in self.last_frame["equipment"]:
-            known = ", ".join(["grid_line", *BREAKERS, f"cdu_1_a to cdu_{BLOCKS * ROWS}_b", f"ess_1 to ess_{BLOCKS * CONTAINERS}", f"ess_dcdc_1 to ess_dcdc_{BLOCKS}"])
+            known = ", ".join(["grid_line", *BREAKERS, f"cdu_1_a to cdu_{BLOCKS * ROWS}_b", f"ess_1 to ess_{BLOCKS * CONTAINERS}", f"ess_dcdc_1 to ess_dcdc_{BLOCKS}", f"sst_1 to sst_{BLOCKS}"])
             raise ValueError(f"Unknown equipment '{equipment_id}'. Faults with an effect: {known}")
         self.faults.add(components.fault_name(equipment_id, kind))
         if equipment_id in BREAKERS:

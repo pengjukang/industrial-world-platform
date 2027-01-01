@@ -11,6 +11,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  BrainCircuit,
   FlaskConical,
   Layers,
   MonitorCog,
@@ -47,6 +48,7 @@ import { AgentPanel } from './components/AgentPanel'
 import { CoilQuality } from './components/CoilQuality'
 import { SstTestBanner } from './components/SstTestBanner'
 import { SystemTests } from './components/SystemTests'
+import { FaultDetector } from './components/FaultDetector'
 import { ScadaTelemetryBar } from './components/ScadaTelemetryBar'
 import { TelemetryCard } from './components/TelemetryCard'
 import { PhoneScreen, type PhoneTab } from './components/PhoneScreen'
@@ -110,7 +112,7 @@ export default function App() {
   )
   const [useBlenderGlbs, setUseBlenderGlbs] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | 'sst' | 'agent' | null>(null)
+  const [sidePanel, setSidePanel] = useState<'hmi' | 'coils' | 'sst' | 'detector' | 'agent' | null>(null)
   // Once opened it stays mounted while hidden, so the chat is not lost.
   const [agentUsed, setAgentUsed] = useState(false)
   const isTwin = useIsTwin()
@@ -123,7 +125,7 @@ export default function App() {
   const plantSilent = useWaitingMessage() !== null && isPlant
   // The HMI belongs to the simulation.
   const openPanel =
-    sidePanel === 'agent' || (sidePanel === 'sst' ? isDatacenter : isTwin && !(isPlant && sidePanel === 'hmi')) ? sidePanel : null
+    sidePanel === 'agent' || (sidePanel === 'sst' || sidePanel === 'detector' ? isDatacenter : isTwin && !(isPlant && sidePanel === 'hmi')) ? sidePanel : null
   const modelInputRef = useRef<HTMLInputElement | null>(null)
   const [modelImport, setModelImport] = useState<{ file: File; worldId: string } | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
@@ -604,6 +606,16 @@ export default function App() {
                 <FlaskConical size={14} /> System Tests
               </button>
             )}
+            {isDatacenter && (
+              <button
+                type="button"
+                className={`btn ${openPanel === 'detector' ? 'active' : ''}`}
+                onClick={() => setSidePanel((p) => (p === 'detector' ? null : 'detector'))}
+                title="What the neural fault detector sees in the live data center, and its training"
+              >
+                <BrainCircuit size={14} /> Fault Detector
+              </button>
+            )}
             {canOperate && <button
               type="button"
               className={`btn ${openPanel === 'agent' ? 'active' : ''}`}
@@ -856,6 +868,7 @@ export default function App() {
       {!phone && openPanel === 'hmi' && <iframe className="side-panel" src={HMI_URL} title="Hot strip mill HMI" />}
       {!phone && openPanel === 'coils' && <CoilQuality onClose={() => setSidePanel(null)} />}
       {!phone && openPanel === 'sst' && <SystemTests send={sendToSim} onClose={() => setSidePanel(null)} />}
+      {!phone && openPanel === 'detector' && <FaultDetector onClose={() => setSidePanel(null)} />}
       {agentUsed && <AgentPanel hidden={phone || openPanel !== 'agent'} datacenter={isDatacenter} onClose={() => setSidePanel(null)} />}
     </div>
   )

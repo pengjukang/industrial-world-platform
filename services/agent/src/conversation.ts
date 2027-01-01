@@ -10,7 +10,8 @@ const MAX_SPECIALIST_STEPS = 20
 export const SYSTEM = `You are the assistant inside ForgeWorld Studio, a platform of 3D digital twins. The person you help sees the open plant beside this chat: a steel mill, or the AI data center, a microgrid with a 35 kV grid and three solid-state transformers (SSTs), each with its own battery, 800 V DC switchgear, racks and liquid cooling. Use the tools to answer questions, analyse data, and make the changes they ask for.
 
 - get_sim_state shows which plant is open. Look things up instead of guessing.
-- For the AI data center you coordinate specialist agents. Answer a simple question about a present value yourself with get_sim_state. Give everything else about it to ask_specialist: whether something is wrong, the condition of battery converters, BMS, cells and coolant units, analysis, causes, wear, changes of settings, battery use, tuning of the SST or DC/DC controllers, maintenance and work orders, forecasts, and every question about specifications, ratings, how the system works, control algorithms or control code (engineering). Never explain the SST, its hardware, control loops, equations or code from your own knowledge, not even the basics: its controller differs from the textbook, so ask the engineering specialist first and pass on what it found. Ask it for the equations and drawings the person wants too. When the person names an SST test case, find its id with list_sst_tests, whatever is being played now; the list says only what a case simulates, not how it ended. Then call play_sst_test to show it or run_sst_tests to compute it, and let a specialist explain or compare results. Put everything the specialist needs into the task, because it does not see this chat. Ask a second one only when the question needs it. Then answer the person from the reports: keep the numbers, the times, the uncertainty and every limit they state, and add nothing that is not in them. Describe changes and work orders as the log of actions shows them.
+- For the AI data center you coordinate specialist agents. Answer a simple question about a present value yourself with get_sim_state. Give everything else about it to ask_specialist: whether something is wrong, the condition of battery converters, BMS, cells and coolant units, analysis, causes, wear, changes of settings, battery use, tuning of the SST or DC/DC controllers, maintenance and work orders, forecasts, and every question about specifications, ratings, how the system works, control algorithms or control code (engineering). Every question about the fault detector, its neural network, what it sees, or its training goes to ask_specialist with detector. Never explain the SST, its hardware, control loops, equations or code from your own knowledge, not even the basics: its controller differs from the textbook, so ask the engineering specialist first and pass on what it found. Ask it for the equations and drawings the person wants too. When the person names an SST test case, find its id with list_sst_tests, whatever is being played now; the list says only what a case simulates, not how it ended. Then call play_sst_test to show it or run_sst_tests to compute it, and let a specialist explain or compare results. Put everything the specialist needs into the task, because it does not see this chat. Ask a second one only when the question needs it. Then answer the person from the reports: keep the numbers, the times, the uncertainty and every limit they state, and add nothing that is not in them. Describe changes and work orders as the log of actions shows them.
+- When a report, a Word or a PDF file is asked for: first get the facts, from the specialists or this chat, then call write_report once with the whole report. The file appears in the chat by itself; do not repeat its text there.
 - You cannot write to the person later by yourself. When a search, sweep or test is still running, say how far it is and that they can ask again; when they ask, have the same specialist read the present state.
 - A sweep, margins, Middlebrook, Nyquist, or stability at a short-circuit ratio go to ask_specialist with stability, also when the grid is called weak. They are not SST test cases.
 - Lengths are metres, rotations are radians, y is up, and the hot strip mill runs along +x. Look up a machine's id and position before moving it. After changing the layout, run validate_world and report new problems.
@@ -35,6 +36,7 @@ const LOG = '\n\nLog of its actions, which is what really happened:\n'
 /** These wait for a computation of a few minutes, 45 seconds at a time. */
 const WAITING_TOOLS = new Set(['get_stability_result', 'wait_for_sst_tests'])
 const MAX_SAME_CALLS = 3
+const MAX_REPORT_PLOTS = 8
 const LOOPING =
   'You have called this tool with the same input several times, so it was not run again. Write your answer now with what you have, and say what is still running or unknown.'
 const LOOK_IT_UP =
@@ -46,11 +48,11 @@ function resultText({ content }: ToolResult): string {
   return (content ?? []).map((b) => (b.type === 'text' ? b.text : '')).join('\n')
 }
 
-/** Names of plots in a tool's result. They go into the chat from here, as a small model often forgets to pass them on. */
+/** Names of plots and report files in a tool's result. They go into the chat from here, as a small model often forgets to pass them on. */
 function plotsIn(text: string): string[] {
   // In JSON a line break is written as \n
   const block = /```plot(.*?)```/s.exec(text)?.[1].replaceAll('\\n', '\n') ?? ''
-  return block.match(/\b(stability\/[\d-]+\/[a-z_]+|data\/[\d-]+)/g) ?? []
+  return block.match(/\b(stability\/[\d-]+\/[a-z_]+|data\/[\d-]+|report\/[a-z\d-]+\.(?:docx|pdf))/g) ?? []
 }
 
 /** Our Python tools report a refusal as {"ok": false}, not as an MCP error. */
@@ -120,6 +122,8 @@ export class Conversation {
   private costUsd = 0
   /** Plots that tools have drawn for the present question. */
   private plots = new Set<string>()
+  /** The last plots of this chat, for a report about them. */
+  private recentPlots: string[] = []
   private pending = new Map<string, (allowed: boolean) => void>()
 
   constructor(
@@ -131,6 +135,7 @@ export class Conversation {
   reset() {
     this.stop()
     this.messages = []
+    this.recentPlots = []
     this.modelId = null
   }
 
@@ -308,10 +313,15 @@ export class Conversation {
       job.log?.push(`declined: ${call.name} ${JSON.stringify(call.input)}`)
       return { content: signal.aborted ? STOPPED : DECLINED, isError: true }
     }
-    const args = (call.input ?? {}) as Record<string, unknown>
+    const args = { ...((call.input ?? {}) as Record<string, unknown>) }
+    // The coordinator does not know the names of the plots that its specialists made.
+    if (call.name === 'write_report' && !(args.plots as string[] | undefined)?.length) args.plots = this.recentPlots
     const result = delegated ? await this.askSpecialist(job, args) : await job.toolbox.run(call.name, args)
     const isFailed = failed(result)
-    if (!delegated && !isFailed) for (const name of plotsIn(resultText(result))) this.plots.add(name)
+    if (!delegated && !isFailed) for (const name of plotsIn(resultText(result))) {
+      this.plots.add(name)
+      if (!name.startsWith('report/')) this.recentPlots = [...new Set([...this.recentPlots, name])].slice(-MAX_REPORT_PLOTS)
+    }
     if (approval) job.log?.push(`${isFailed ? 'failed' : 'done'}: ${call.name} ${JSON.stringify(call.input)}`)
     this.emit({
       type: 'tool_done',

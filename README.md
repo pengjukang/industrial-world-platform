@@ -241,13 +241,13 @@ The world `ai_datacenter` shows the power path of a 26 MW AI data center: a 35 k
 - **A test case is not the live data center.** It is computed by the dashboard's own averaged model of a 50 Hz, 9.3 MW transformer, while the live model is 60 Hz and 9.72 MW for each SST. A banner says so, and the live values wait for everyone. They return 15 s after the end of the case, or at once with *Back to live values*. They are played on SST 1, and the other two stand still meanwhile. One case takes half a minute to a few minutes, all of them about ten minutes with 4 at a time (`FORGEWORLD_SST_JOBS`).
 - **Left out of the test cases:** the dashboard's switched model, which needs a C compiler, and its buttons for disturbing a running case. All 42 cases give the same verdicts as the dashboard's own recordings; newer NumPy rounding changes a few measured values slightly (for example 868 V instead of 863 V). See [`services/sst-bench`](./services/sst-bench/README.md).
 - **Energy management:** the batteries can be set by hand, smooth the training swings, hold the grid power below a limit, or keep a reserve for an outage. Smoothing lowers the swing of the grid power at full load from about 15 MW to 4.5 MW.
-- **Battery converters, BMS and CDUs** (`components.py`): each battery has a DC/DC converter with four power modules and two containers of LFP cells watched by a battery management system (BMS); each CDU has a pump that speeds up against a clogging strainer. Six faults can be caused: a converter module off, bad converter cooling, a weak cell, lost battery cooling, a stopped pump, a clogging strainer. They show in the measurements first and then cost battery power or computing. All ratings and limits are typical assumptions, and the battery does not age.
+- **Battery converters, BMS and CDUs** (`components.py`): each battery has a DC/DC converter with four power modules and two containers of LFP cells watched by a battery management system (BMS); each CDU has a pump that speeds up against a clogging strainer. Six faults can be caused here, and a seventh in the SSTs, whose semiconductors can be cooled badly: a converter module off, bad converter cooling, a weak cell, lost battery cooling, a stopped pump, a clogging strainer. They show in the measurements first and then cost battery power or computing. All ratings and limits are typical assumptions, and the battery does not age.
 - **Work orders:** the agent, or anyone through the tools, can write maintenance work orders. They are listed in the side panel and kept in `services/sim-bridge/data/work_orders.json`.
 - **Not in the live model:** differences between the modules of a phase, the temperature of the SST's transformers, harmonics, reactive power and battery wear.
 
 ### Agents for the microgrid
 
-In the AI data center, the Studio's agent coordinates eight specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
+In the AI data center, the Studio's agent coordinates nine specialists. They share the one model and answer in turn; the chat shows which one is at work. Every change still waits for **Allow**.
 
 The **Team** tab of the agent panel shows all of them: what each does, who is working or waiting for you, and every task and report that was passed on in this chat. Choose a specialist there to ask it directly. They talk to the main agent only, not to each other, and they do nothing between your questions.
 
@@ -261,6 +261,7 @@ The **Team** tab of the agent panel shows all of them: what each does, who is wo
 | Design and controls | "How does the SST shed load?" "Why does the code trip at 1750 V, and where is that limit set?" |
 | Stability | "Sweep the frequencies at the 35 kV connection and show the margins and plots." "How weak may the grid get?" |
 | Optimization | "Has anything drifted?" "Can the SST controller gains be tuned better?" |
+| Fault detector and training | "What does the fault detector see now?" "Train the live fault detector again." |
 
 What they work with, and how far it goes:
 
@@ -271,9 +272,10 @@ What they work with, and how far it goes:
 - **Parameter estimation** (`parameters.py`): loss curve, junction temperature, grid resistance and battery capacity by least squares, each with the error of the method.
 - **Plots** (`plots.py`): ask for any recorded data as a plot: live signals of the plant, of each SST or of a single machine, signals of one or several SST test cases, finished coils of the mill, over time or as a spectrum. The simulation draws them from the recorded values, so the model cannot change a curve; each unit gets its own panel.
 - **Wideband stability** (`stability.py`, `services/sst-bench/sweep.py`): on request, recorders at the 35 kV connection and the 800 V bus of the full SST model and a frequency sweep from 2 Hz to 5 kHz. It gives the SST's admittance in the dq frame, the Middlebrook ratio, Nyquist curves, gain and phase margins, and the grid strength below which instability is expected; the chat shows the plots. A sweep takes two to three minutes and changes nothing. Checked against time simulation: sweeps at short-circuit ratios of 10 and 2.5 both put the limit at 1.7; over time the swing dies out at 1.8 and stays at 1.5. It is a small-signal result of the averaged 50 Hz model, with equal SSTs and a grid without cable capacitance or other plants.
-- **Control tuning** (`tuning.py`): searches five gains of the SST controller, or three of the battery's DC/DC converter (droop, response time, and how fast the SST takes the load back), on the full SST model, on a strong and a weak grid, and checks the best on two plants with other tolerances. It only proposes; nothing is changed. The search runs in the background for ten minutes to half an hour; the agent says how far it is, and you ask again later. With engine `f2dd5cc` it found gains that score about 8 % better than the design; all 42 test cases pass with them, and the stability margins at short-circuit ratios of 2.5 and 10 stay about the same. They are not used in the model. For the DC/DC converter it keeps the design: the best combination was 11 % better on the nominal plant but had more ripple on a weak grid with reactor and capacitor 15 % high.
+- **Control tuning** (`tuning.py`): searches five gains of the SST controller, two of its PLL, or three of the battery's DC/DC converter (droop, response time, and how fast the SST takes the load back), on the full SST model, on a strong and a weak grid, and checks the best on two plants with other tolerances. It only proposes; nothing is changed. The search runs in the background for ten minutes to half an hour; the agent says how far it is, and you ask again later. With engine `f2dd5cc` it found gains that score about 8 % better than the design; all 42 test cases pass with them, and the stability margins at short-circuit ratios of 2.5 and 10 stay about the same. They are not used in the model. It can also search the PLL, by the stability margins on a weak grid: 1.5 times the damping raises the gain margin at a short-circuit ratio of 2.5 from 3.2 to 3.9 dB and all 42 cases still pass; more damping gives more margin but then a battery short circuit sheds load. For the DC/DC converter it keeps the design: the best combination was 11 % better on the nominal plant but had more ripple on a weak grid with reactor and capacitor 15 % high.
 - **Battery settings** (`ems_optimizer.py`): tries ten settings on copies of the live plant in a few seconds and ranks them by the aim.
 - **Fault detector** (`services/sst-bench/detector`, `detection.py`): a neural network that names faults in the test cases from measured signals; see below.
+- **Reports** (`reports.py`): "Write a report about this as Word and PDF." The agent writes the text from what it found in the chat; the plots of the chat and a page with the live values, alarms and conditions are added by the program, not by the model. The files appear in the chat for download and are kept in `services/sim-bridge/data/reports`. Check the text before you act on it or pass it on.
 - The knowledge comes from `mcp-servers/sim-mcp/microgrid_handbook.md`, read one topic at a time so that it fits a small local model. There are no service records, parts lists or maker's manuals behind it.
 
 The specifications and the C code are not public, so they are not in this repository. Collect them on your machine into `library/`, which git and the Docker images leave out, and again after a change in those projects:
@@ -288,7 +290,11 @@ Other agents use the same tools as for the mill: `set_microgrid_controls` and `i
 
 The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true.
 
-### The fault detector
+### The fault detectors
+
+There are two small neural networks: one for the SST test cases, and one that watches the live data center.
+
+#### SST test cases
 
 `detect_faults` and the banner of a played test case show what a small neural network makes of the last 20 ms of 27 measured signals, among them the currents that the solid-state breakers record when they cut a short circuit. Nine more inputs are calculated from them with the circuit's equations, such as the power that neither load nor capacitors explain and how the phase angle of the grid moves. That is the only physics in it: it is not a physics-informed network (PINN) that solves the equations. It knows 11 kinds of fault.
 
@@ -310,9 +316,38 @@ It learned from simulated runs of 126 variants of the transformer; 27 more decid
 - Without the nine calculated inputs the network does nearly as well on other test plants (294 against 297 of 324).
 - It was not trained on starting, stopping or island operation. In H01, H07, H09, H10 and PRT-12 it shows the wrong name or a fault that is not there. It names no unbalance in PRT-11 NEGSEQ and misses the weak grid of GRID_SCR3.
 - It cannot see one bypassed module of 72. That message comes from the SST's own count of modules.
-- It is a second opinion on simulated test cases. It has never seen data of a real plant, does not watch the live data center, and trips nothing.
+- It is a second opinion on simulated test cases. It has never seen data of a real plant, and trips nothing.
 
 All numbers are in `services/sst-bench/detector/report.json`; `services/sst-bench/README.md` says how to train it again.
+
+#### Live data center
+
+**Fault Detector** in the toolbar shows what the second network finds (`plant_watch.py`, `services/sim-bridge/plant_detector`). Every 5 s it looks at the last two minutes of what each SST, battery converter, battery container and coolant unit measures, and it names a fault after three looks that agree. It knows seven faults: a badly cooled SST; a stopped module or bad cooling of a battery converter; a weak cell or lost cooling of a battery; a stopped pump or clogging strainer of a coolant unit. An idle battery or converter shows no fault. Faults inside the converters' switching are not in the model, so they cannot be learned.
+
+It learned from 200 simulated runs and was then tried on 50 new ones, each 2 minutes or more of a whole data center with other tolerances, loads, sensor noise and faults:
+
+| 50 new runs, 600 machines | Network | Fixed rules |
+| --- | --- | --- |
+| Faults named correctly | 217 of 219 | 218 of 219 |
+| Machines with a false alarm | 1 | 66 |
+| Machines that got a wrong name | 1 | 52 |
+
+- The fixed rules are those of `condition.py`. They have hard limits and were not made for sensor noise; the live simulation has none, and there they are right.
+- On the live model itself it named each of the seven faults within 35 s, and nothing in seven minutes each of training load, charging, discharging, smoothing and a grid power limit.
+- If the two differ, trust the rule with its measured value first. The network has never seen data of a real plant, and it trips nothing.
+- The repository has no weights for it yet: it says *not trained* until a training is done and its result is put into use.
+
+#### Training
+
+*Train* in the same panel, or "Train the live fault detector again" to the agent, orders a training and shows its progress. The new network is then compared with the one in use on virtual plants that neither has learned from. **It goes into use only when you press *Put the new network into use***, and *Go back* returns to the one before. The agent can order a training, but cannot put a network into use.
+
+Training needs PyTorch, which the services do not have. A small worker on the machine itself does it, started by systemd only when a training is ordered. Install it once, with a Python that has PyTorch:
+
+```bash
+python3 scripts/trainer.py install /path/to/python
+```
+
+`python3 scripts/trainer.py uninstall` removes it. Runs, orders and networks are kept in `services/sim-bridge/data/training`. The first training also simulates the plants to learn from, which takes long; later ones use them again. Choose *Simulate all runs again* after the simulation model has changed.
 
 ## Connecting AI Agents (MCP)
 
