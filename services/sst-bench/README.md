@@ -11,6 +11,8 @@ The engine uses PyTorch only to create two neural networks, so the worker runs w
 other is a small trained correction in the battery converter (`src/pinn_sst/models/dab_pinn.py`);
 `battery_converter_weights.npz` holds its weights, from `outputs/dab_3level_pinn_weights.pt` of the same commit.
 
+`converter_cases.py` adds six cases for the battery's DC/DC converter. `cases.json` (`worker.py --list`) holds both lists.
+
 ## Frequency sweep
 
 `sweep.py` adds small voltages at 90 frequencies (2 Hz to 5 kHz) at the 35 kV connection, or a current at the 800 V bus, and
