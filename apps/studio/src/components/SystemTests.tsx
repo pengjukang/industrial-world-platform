@@ -431,6 +431,24 @@ export function SystemTests({
             </strong>
           </div>
 
+          <label className="sst-pick">
+            Test{' '}
+            <select value={shown.id} onChange={(e) => setPicked(e.target.value)}>
+              {groups.map((group) => (
+                <optgroup key={group} label={group}>
+                  {cases
+                    .filter((c) => c.group === group)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title}
+                        {c.passed === null ? '' : c.passed ? ' (passed)' : ' (failed)'}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+
           <section className="sst-shown">
             <div className="sst-head">
               <h3>{shown.title}</h3>

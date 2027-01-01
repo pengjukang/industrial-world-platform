@@ -28,6 +28,7 @@ STEP = 0.1  # s, one frame
 SPEEDS = (1, 2, 5)
 RECORD_MAX = 600  # points of a recorded curve
 LIVE_AFTER_SEC = 15.0
+JOBS = 3
 BUS_V = (700, 900)  # what the SST dashboard allows when the grid breaker opens
 SYSTEM, CONVERTER = "plant", "dcdc"
 GROUPS = {SYSTEM: "Whole data center", CONVERTER: "Battery converter, BMS and cells"}
@@ -376,7 +377,7 @@ def thinned(cols: dict[str, list[float]]) -> dict[str, list[float]]:
 
 
 class PlantTests:
-    """Runs the cases one after the other in separate processes, keeps the results, and plays one."""
+    """Runs the cases in separate processes, a few at a time, keeps the results, and plays one."""
 
     def __init__(self, folder: Path | None = None) -> None:
         self.folder = folder
@@ -386,7 +387,7 @@ class PlantTests:
         self._queue: list[str] = []
         self._batch: list[str] = []
         self._broken: set[str] = set()
-        self._running: tuple[str, subprocess.Popen[str]] | None = None
+        self._workers: dict[str, subprocess.Popen[str]] = {}
         self.played: str | None = None
         self.bench: Bench | None = None
         self.speed, self._held = 2, 0.0
@@ -413,20 +414,19 @@ class PlantTests:
 
     def _next(self) -> None:
         self.revision += 1
-        if self._running or not self._queue:
-            return
-        case = self._queue.pop(0)
-        worker = subprocess.Popen([sys.executable, "-B", str(Path(__file__)), case], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  text=True, preexec_fn=lambda: os.nice(10))
-        self._running = case, worker
-        threading.Thread(target=self._wait, args=(case, worker), daemon=True).start()
+        while self._queue and len(self._workers) < JOBS:
+            case = self._queue.pop(0)
+            worker = subprocess.Popen([sys.executable, "-B", str(Path(__file__)), case], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      text=True, preexec_fn=lambda: os.nice(10))
+            self._workers[case] = worker
+            threading.Thread(target=self._wait, args=(case, worker), daemon=True).start()
 
     def _wait(self, case: str, worker: subprocess.Popen[str]) -> None:
         out, errors = worker.communicate()
         with self.lock:
-            if not self._running or self._running[1] is not worker:
+            if self._workers.get(case) is not worker:
                 return  # stopped meanwhile
-            self._running = None
+            del self._workers[case]
             try:
                 found = json.loads(out)
                 found["passed"] = all(ok for ok, _ in found["check"])
@@ -446,14 +446,14 @@ class PlantTests:
 
     def stop(self) -> None:
         with self.lock:
-            running, self._running = self._running, None
+            workers, self._workers = self._workers, {}
             self._queue, self._batch = [], []
-            if running:
-                running[1].kill()
+            for worker in workers.values():
+                worker.kill()
             self.revision += 1
 
     def status(self, case: str) -> str:
-        if self._running and self._running[0] == case:
+        if case in self._workers:
             return "computing"
         return "queued" if case in self._queue else "failed" if case in self._broken else "done" if case in self.results else "not run"
 

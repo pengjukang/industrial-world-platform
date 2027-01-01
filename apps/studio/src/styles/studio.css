@@ -1641,6 +1641,10 @@ body,
   background: rgba(56, 189, 248, 0.16);
 }
 
+.test-areas {
+  margin-bottom: 8px;
+}
+
 .sst-pick {
   display: flex;
   align-items: center;

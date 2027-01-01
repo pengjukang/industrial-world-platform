@@ -91,7 +91,7 @@ export function DatacenterCard({ telemetry, state: plant, setControls, send }: D
           </div>
         ))}
       </div>
-      {canOperate && setControls && send && !test && (
+      {canOperate && setControls && send && !test && !played && (
         <>
           <div className="chip-grid">
             <button

@@ -70,7 +70,7 @@ test('every tool that can change something needs approval', async () => {
       'inspect_components', 'list_coils', 'list_sst_tests', 'list_system_tests', 'list_work_orders', 'list_worlds', 'measure_microgrid', 'microgrid_handbook',
       'plot_data', 'read_sst_library', 'search_sst_library', 'trace_in_code', 'validate_world', 'viewer_capture_screenshot', 'viewer_set_camera', 'viewer_set_overlays', 'wait_for_sst_tests',
     ])
-    assert.equal(toolbox.definitions.length, 51)
+    assert.equal(toolbox.definitions.length, 54)
     const names = new Set(toolbox.definitions.map((t) => t.name))
     for (const [id, { tools }] of Object.entries(SPECIALISTS)) {
       assert.deepEqual(tools.filter((t) => !names.has(t)), [], `${id} has tools that do not exist`)
