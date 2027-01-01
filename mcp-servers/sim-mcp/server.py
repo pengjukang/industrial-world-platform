@@ -404,6 +404,9 @@ def estimate_parameters(case: str = "", minutes: float = 5, sst: int = 1) -> str
 
 def _tuning_report(found: dict) -> str:
     """The verdict first; a result that is no better is not laid out like a proposal."""
+    if found.get("state") == "searching":
+        found["next"] = ("The search goes on by itself, also when this chat is closed. Do not read it again now. Tell the person how far it is, about how "
+                         "many minutes are left, and to ask later for the tuning result.")
     if found.get("state") != "done" or "design" not in found:
         return json.dumps(found, ensure_ascii=False)
     better, best = found["better_than_design"], found["gains_as_multiples_of_design"]
@@ -420,25 +423,20 @@ def _tuning_report(found: dict) -> str:
 @mcp.tool()
 def search_sst_tuning(gains: list[str] | None = None, again: bool = False) -> str:
     """Start a search for better SST controller gains on the full SST model, on a strong and a weak grid.
-    gains: energy_p, energy_i, feedforward, bus_trim, current_p; all when left out. It takes several
-    minutes of computing and changes nothing. Then get_sst_tuning. When there is a result already it is
-    returned instead, unless again is true."""
+    gains: energy_p, energy_i, feedforward, bus_trim, current_p; all when left out. It computes for
+    ten minutes to half an hour in the background and changes nothing. Do not wait for it: say that it runs. When there is
+    a result already it is returned instead, unless again is true."""
     latest = _fetch("GET", "/api/sst-tuning")
     if latest.get("state") == "searching" or (latest.get("state") == "done" and not again):
         return _tuning_report(latest)
-    return _req("POST", "/api/sst-tuning", {"gains": gains or []})
+    return _tuning_report(_fetch("POST", "/api/sst-tuning", {"gains": gains or []}))
 
 
 @mcp.tool()
-def get_sst_tuning(max_seconds: int = 40) -> str:
-    """The latest search for SST controller gains: progress, or the proposed gains as multiples of the
-    design with bus dip, overshoot, ripple and current before and after. Waits up to 45 seconds."""
-    deadline = time.monotonic() + min(45, max(0, max_seconds))
-    while True:
-        found = _fetch("GET", "/api/sst-tuning")
-        if found.get("state") != "searching" or time.monotonic() > deadline:
-            return _tuning_report(found)
-        time.sleep(1)
+def get_sst_tuning() -> str:
+    """The latest search for SST controller gains: how far it is, or the proposed gains as multiples of the
+    design with bus dip, overshoot, ripple and current before and after. Read it once; it does not wait."""
+    return _tuning_report(_fetch("GET", "/api/sst-tuning"))
 
 
 def _with_plots(found: dict) -> str:

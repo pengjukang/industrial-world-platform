@@ -4,7 +4,7 @@ import { serviceUrl } from '../live/access'
 import { useSocket } from '../live/useSocket'
 import { AgentTeam } from './AgentTeam'
 import { type Member } from './teamLog'
-import { addEvent, allowed, inputLines, toolTitle, type LogItem, type ToolState } from './agentLog'
+import { addEvent, allowed, inputLines, toolTitle, waitsAgain, type LogItem, type ToolState } from './agentLog'
 
 // With the formula fonts and the Markdown reader, loaded with the first answer.
 const RichText = lazy(() => import('./RichText'))
@@ -295,7 +295,7 @@ export function AgentPanel({
           </div>
         )}
         {log.map((item, i) =>
-          item.kind === 'tool' ? (
+          waitsAgain(log, i) ? null : item.kind === 'tool' ? (
             <ToolStep
               key={i}
               item={item}

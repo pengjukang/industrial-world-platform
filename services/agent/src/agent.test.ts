@@ -239,6 +239,15 @@ test('a specialist can be asked directly, and the coordinator remembers it', asy
   await assert.rejects(c.conversation.ask('x', 'claude', 'constructor'), /no such specialist/)
 })
 
+test('a model that repeats itself is stopped', async () => {
+  const again = () => message('tool_use', call('get_sim_state'))
+  const c = chat([again(), again(), again(), again(), message('end_turn', text('It still runs.'))])
+  await c.conversation.ask('ready?', 'claude')
+  assert.equal(c.ran.length, 3)
+  assert.match(JSON.stringify(c.seen.at(-1)!.at(-1)), /same input several times/)
+  assert.equal((c.events.at(-1) as any).error, undefined)
+})
+
 test('a specialist that looked nothing up is sent back once', async () => {
   const c = chat([
     message('end_turn', text('From memory.')),

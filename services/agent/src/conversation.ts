@@ -31,8 +31,13 @@ export interface Deps {
 
 const DECLINED = 'DECLINED: the person pressed Decline, so this did not run and nothing was changed. Acknowledge that and ask what they would like instead.'
 const LOG = '\n\nLog of its actions, which is what really happened:\n'
+/** These wait for a computation of a few minutes, 45 seconds at a time. */
+const WAITING_TOOLS = new Set(['get_stability_result', 'wait_for_sst_tests'])
+const MAX_SAME_CALLS = 3
+const LOOPING =
+  'You have called this tool with the same input several times, so it was not run again. Write your answer now with what you have, and say what is still running or unknown.'
 const LOOK_IT_UP =
-  'You have not used any tool, so nothing in this answer is checked. Use your tools now to look up what the task asks, then write the report again from what they say. Only when the task needs no facts, repeat your answer.'
+  'You have not used any tool, so nothing in this answer is checked. Use your tools now, in the order your instructions give, beginning with the handbook topic they name, and go on until you have read the passage that answers the task. Then write the report again from what they say. Only when the task needs no facts, repeat your answer.'
 const STOPPED = 'STOPPED: the person stopped the request before this ran. Nothing was changed.'
 
 function resultText({ content }: ToolResult): string {
@@ -102,6 +107,8 @@ interface Job {
   /** What a specialist changed or was refused, so that the coordinator need not trust its words. */
   log?: string[]
   question: string
+  /** How often each tool ran with the same input, to end loops. */
+  calls?: Map<string, number>
 }
 
 /** One chat. It keeps the history, runs the tools, and holds every change until it is approved. */
@@ -184,7 +191,7 @@ export class Conversation {
 
   /** Lets the model use its tools until it has an answer, and returns that answer's text. */
   private async work(job: Job): Promise<string> {
-    const { model, messages, signal, by } = job
+    const { model, messages, signal, by } = (job = { ...job, calls: new Map() })
     for (let step = 0; ; step++) {
       signal.throwIfAborted()
       if (step === job.maxSteps) throw new Error(`Stopped after ${job.maxSteps} steps.`)
@@ -282,6 +289,10 @@ export class Conversation {
     // A model can name a tool it was not given; only its own ones run.
     const known = job.tools.some((t) => t.name === call.name)
     if (!known && !signal.aborted) return { content: `There is no tool called ${call.name}`, isError: true }
+    const same = `${call.name} ${JSON.stringify(call.input)}`
+    const times = (job.calls?.get(same) ?? 0) + 1
+    job.calls?.set(same, times)
+    if (times > (WAITING_TOOLS.has(call.name) ? 12 : MAX_SAME_CALLS) && !signal.aborted) return { content: LOOPING, isError: true }
     // Our own id: a local model may repeat its ids, and an approval must fit one call only.
     const id = randomUUID()
     const delegated = call.name === ASK_SPECIALIST

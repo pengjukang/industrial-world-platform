@@ -48,6 +48,12 @@ test('asked directly, the main agent stays out of it', () => {
   assert.deepEqual(messages(done).map((m) => `${m.from} > ${m.to}`), [`You > ${EMS}`, `${EMS} > Analyse the live microgrid`, `${EMS} > You`])
 })
 
+test('waiting for a long computation is one line', () => {
+  const wait = (id: string): AgentEvent => ({ type: 'tool', id, name: 'get_stability_result', input: {}, approval: false, by: 'Stability' })
+  const log = play([question], wait('1'), { type: 'tool_done', id: '1', outcome: 'done' }, wait('2'))
+  assert.deepEqual(messages(log).map((m) => m.state), [undefined, 'running'])
+})
+
 test('a failed task shows its reason', () => {
   const log = play([question], task, { type: 'tool_done', id: 'a', outcome: 'failed', detail: 'No model' })
   assert.equal(memberState(log, EMS).state, 'failed')

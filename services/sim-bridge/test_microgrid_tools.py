@@ -160,6 +160,15 @@ class TuningTest(unittest.TestCase):
             with mock.patch.dict(CATALOGUE, engine="other"):  # its controllers may differ
                 self.assertEqual(Tuning(file).status["state"], "not run")
 
+    def test_progress_tells_the_time_left(self) -> None:
+        tuning = Tuning()
+        self.assertEqual(tuning.progress(), {"state": "not run"})
+        tuning.status, tuning._began = {"state": "searching", "runs_done": 13, "runs_total": 52}, time.monotonic() - 300
+        found = tuning.progress()
+        self.assertEqual((found["minutes_so_far"], found["minutes_left_about"]), (5, 16))
+        tuning.status["runs_done"] = 0
+        self.assertIsNone(tuning.progress()["minutes_left_about"])
+
     def test_a_good_design_stays(self) -> None:
         found = self.search({k: 1.0 for k in GAINS})
         self.assertFalse(found["better_than_design"])

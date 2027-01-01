@@ -1,4 +1,4 @@
-import { toolTitle, type LogItem, type ToolState } from './agentLog.ts'
+import { toolTitle, waitsAgain, type LogItem, type ToolState } from './agentLog.ts'
 
 /** A specialist agent, as services/agent describes it. */
 export interface Member {
@@ -68,7 +68,8 @@ function taskOf(item: Step): string {
 export function messages(log: LogItem[]): Message[] {
   const found: Message[] = []
   let asked: string | undefined
-  for (const item of log) {
+  for (const [index, item] of log.entries()) {
+    if (waitsAgain(log, index)) continue
     if (item.kind === 'question') {
       asked = item.to
       found.push({ from: YOU, to: asked ?? MAIN, text: item.text, at: item.at, kind: 'message' })

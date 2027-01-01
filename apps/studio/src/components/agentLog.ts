@@ -65,6 +65,14 @@ export function addEvent(log: LogItem[], event: AgentEvent, now = Date.now()): L
   }
 }
 
+const WAITING = new Set(['get_stability_result', 'wait_for_sst_tests'])
+
+/** Whether the next step is the same waiting once more, so that one line is enough for both. */
+export function waitsAgain(log: LogItem[], index: number): boolean {
+  const [item, next] = [log[index], log[index + 1]]
+  return item.kind === 'tool' && next?.kind === 'tool' && item.state === 'done' && WAITING.has(item.name) && next.name === item.name && next.by === item.by
+}
+
 /** An allowed change runs from now on; the service reports only when it is done. */
 export function allowed(log: LogItem[], id: string): LogItem[] {
   return log.map((item) => (item.kind === 'tool' && item.id === id ? { ...item, state: 'running' } : item))

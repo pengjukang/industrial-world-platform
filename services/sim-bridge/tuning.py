@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,6 +58,7 @@ class Tuning:
         self.file, self.jobs, self._run = file, jobs or int(os.environ.get("FORGEWORLD_SST_JOBS", 4)), run
         self.lock = threading.Lock()
         self.status: dict[str, Any] = {"state": "not run"}
+        self._began = 0.0
         if file and file.exists():
             try:
                 saved = json.loads(file.read_text("utf-8"))
@@ -68,6 +71,15 @@ class Tuning:
     def total(self) -> int:
         return 2 * (1 + sum(n for n, _ in ROUNDS)) + 2 * len(CHECK_ON)
 
+    def progress(self) -> dict[str, Any]:
+        """The status, and while it searches also how long it has taken and may still take."""
+        with self.lock:
+            status, minutes = dict(self.status), (time.monotonic() - self._began) / 60
+        if status["state"] == "searching":
+            done, total = status["runs_done"], status["runs_total"]
+            status |= {"minutes_so_far": round(minutes), "minutes_left_about": max(1, math.ceil(minutes / done * (total - done))) if done >= 4 else None}
+        return status
+
     def start(self, gains: list[str]) -> None:
         unknown = [g for g in gains if g not in GAINS]
         if unknown:
@@ -75,6 +87,7 @@ class Tuning:
         with self.lock:
             if self.status["state"] == "searching":
                 raise ValueError("A search is already running")
+            self._began = time.monotonic()
             self.status = {"state": "searching", "runs_done": 0, "runs_total": self.total}
         threading.Thread(target=self._search, args=(gains or list(GAINS),), daemon=True).start()
 

@@ -274,7 +274,7 @@ class TuningCommand(BaseModel):
 
 @app.get("/api/sst-tuning")
 def get_tuning() -> dict[str, Any]:
-    return tuning.status
+    return tuning.progress()
 
 
 @app.post("/api/sst-tuning")
