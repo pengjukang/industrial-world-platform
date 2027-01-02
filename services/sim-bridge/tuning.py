@@ -97,8 +97,8 @@ def _run(gains: dict[str, float], plant: str, converter: str = "sst") -> dict[st
     if converter == "pll":
         return _margins(gains, plant)
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
-    done = subprocess.run([sys.executable, "-B", str(BENCH / "tune.py"), json.dumps(gains), plant, converter], capture_output=True, text=True,
-                          timeout=900, env=env, check=False, preexec_fn=lambda: os.nice(12))
+    done = subprocess.run(["nice", "-n", "12", sys.executable, "-B", str(BENCH / "tune.py"), json.dumps(gains), plant, converter], capture_output=True, text=True,
+                          timeout=900, env=env, check=False)
     if done.returncode:
         raise RuntimeError(done.stderr.strip()[-300:])
     found = json.loads(done.stdout)

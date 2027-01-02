@@ -468,8 +468,8 @@ class PlantTests:
         self.revision += 1
         while self._queue and len(self._workers) < JOBS:
             case = self._queue.pop(0)
-            worker = subprocess.Popen([sys.executable, "-B", str(Path(__file__)), case], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                      text=True, preexec_fn=lambda: os.nice(10))
+            worker = subprocess.Popen(["nice", "-n", "10", sys.executable, "-B", str(Path(__file__)), case],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             self._workers[case] = worker
             threading.Thread(target=self._wait, args=(case, worker), daemon=True).start()
 

@@ -70,8 +70,8 @@ class Job:
         env = {**os.environ, "OMP_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "2", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONWARNINGS": "ignore"}
         log = self.folder / "log.txt"
         with log.open("a", encoding="utf-8") as errors:
-            child = subprocess.Popen([str(python), *map(str, args)], stdout=subprocess.PIPE, stderr=errors, env=env, start_new_session=True,
-                                     preexec_fn=lambda: os.nice(8))
+            child = subprocess.Popen(["nice", "-n", "8", str(python), *map(str, args)], stdout=subprocess.PIPE, stderr=errors, env=env,
+                                     start_new_session=True)
             text, last, waiting = "", "", True
             while waiting:
                 if select.select([child.stdout], [], [], 0.5)[0]:

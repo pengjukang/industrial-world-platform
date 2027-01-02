@@ -190,9 +190,8 @@ class SstTests:
             run.status = "computing"
             env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
             worker = subprocess.Popen(
-                [sys.executable, "-B", str(BENCH / "worker.py"), run.case],
+                ["nice", "-n", "10", sys.executable, "-B", str(BENCH / "worker.py"), run.case],  # live values come first
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
-                preexec_fn=lambda: os.nice(10),  # live values come first
             )
             self._workers[run.case] = worker
             threading.Thread(target=self._read, args=(run, worker), daemon=True).start()

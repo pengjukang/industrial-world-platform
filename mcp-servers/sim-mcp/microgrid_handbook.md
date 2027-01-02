@@ -1,6 +1,6 @@
 # Handbook of the AI data center microgrid
 
-For the agent: `microgrid_handbook` returns one section at a time. Sources: `services/sim-bridge/datacenter.py` (live twin) and `docs/DESIGN_BASIS.md` and `docs/SPECIFICATION.md` of PINN_SST_ISOP_improved at commit 1bc5adc (SST and its test cases). Keep the sections short.
+For the agent: `microgrid_handbook` returns one section at a time. Sources: `services/sim-bridge/datacenter.py` (live twin) and `docs/DESIGN_BASIS.md` and `docs/SPECIFICATION.md` of PINN_SST_ISOP_improved at commit 1cd6b9a (SST and its test cases). Keep the sections short.
 
 ## overview
 Three equal power blocks share one 35 kV connection: grid line (grid_line) > surge arresters > disconnector > metering CT/VT (grid_metering) > 35 kV switchgear (hv_incoming, hv_metering, hv_relays). From there each block b (1, 2, 3) is on its own: breaker hv_sst_b > a complete SST (sst_b) with a three-phase 35 kV input > 800 V main breaker dc_main_b > its own 800 V bus > four row feeders > 64 racks and 8 coolant units. Its battery joins the bus through converter ess_dcdc_b and breaker dc_battery_b.
@@ -24,7 +24,7 @@ The solid-state transformer replaces a 60 Hz transformer and rectifier by power 
 One module, 135 kW: an active front end (3-level NPC bridge, 1.7 kV SiC, 5 kHz) makes a 1490 V DC link (two halves of 745 V). Two resonant CLLC converters at 20 kHz with a small medium-frequency transformer (ratio 1.8625) pass the power isolated to 800 V. At fixed ratio the link follows the bus: link = bus x 1.8625.
 The front end controls grid current, power factor and total DC energy. Balancing keeps links equal between phases, modules and halves. 23 modules per phase are enough, so one failed module per phase is bypassed and the SST runs on at 9.3 MW. A module also bypasses itself at a link voltage of 1850 V, whatever the controller does.
 Losses (live model, from the C model): 15.3 + 1.65 P^2 kW with P in MW: 143 kW at 8.8 MW, efficiency about 98.4 %, best near 3 MW (99 %). The 15 kW are there without load: magnetizing current (180 uH), core and turn-off of the DC-DC stages. The averaged Python model of the test cases counts more switching loss in the front end: 97.5 % at 30 % load, 96.3 % at rated.
-Junction temperature (live model): about 46 C at light load and 98 C at 8.8 MW. Thermal current limit of the Python model: 1.2 pu up to 140 C, 1.0 at 146 C, 0.5 at 152 C, zero at 155 C, where a module trips and is bypassed. In the C model the limit falls over the last 10 K below its trip at 150 C.
+Junction temperature (live model): about 46 C at light load and 98 C at 8.8 MW. Thermal current limit of the Python model: 1.2 pu up to 140 C, 1.0 at 146 C, 0.5 at 152 C, zero at 155 C, where a module trips and is bypassed. In the C model the limit falls over the last 10 K below its trip, also at 155 C.
 Overload: 1.10 pu current continuous, 1.2 pu for 60 s, hard clamp at 1.5 pu.
 
 ## dc_800v
@@ -130,7 +130,7 @@ Its test: load steps, then loss of the grid with the battery alone on the bus. I
 PLL (converter pll), which synchronises the SST with the grid and decides most of the margin on a weak grid:
 pll_speed: bandwidth (25 Hz on a strong grid, lowered with the measured grid strength), at the same damping. pll_damping: proportional gain at the same integral gain (damping ratio 0.707 in the design).
 Its search sweeps the 35 kV connection at a short-circuit ratio of 2.5 with three SSTs at 95 % load, and compares the closest approach to -1, gain margin and phase margin; then it checks ratios 4 and 10. Sags, phase jumps and frequency changes are not part of it: run the SST test cases too.
-With the present engine 1bc5adc (gain margin, distance to -1 at ratio 2.5): design 2.7 dB, 0.21; damping 1.5 times: 3.6 dB, 0.22. The 42 cases have not been run again with other PLL gains on this engine.
+With engine 1bc5adc, whose control loops are still the present ones (gain margin, distance to -1 at ratio 2.5): design 2.7 dB, 0.21; damping 1.5 times: 3.6 dB, 0.22. The 42 cases have not been run again with other PLL gains on this engine.
 Earlier, with engine f2dd5cc (gain margin, distance to -1 at ratio 2.5): design 3.2 dB, 0.22; damping 1.5 times: 3.9 dB, 0.22, all 42 cases pass; 2 times: 4.7 dB, 0.26, but the case BATTERY_SHORT then sheds load; 4 times: 5.0 dB, 0.36, and after the sag to 60 % the bus falls to 672 V instead of 714 V. Other speeds do not help, faster ones hurt. At ratio 2.0 and 95 % load it swings at 2 Hz with either setting. So the PLL alone does not cure the weak grid; 1.5 times is the most that does no harm.
 Rules: change only what the aim needs. Judge on the strong AND the weak grid, and on reactor and capacitor tolerances. A proposal is not a release: all SST test cases must still pass, then the responsible engineer decides.
 The search changes nothing in the twin. The live data center has its own simple bus control without these gains; the battery settings (topic ems) can be optimised live with compare_ems_options.
@@ -241,7 +241,7 @@ In sst_params.py the SCR column is P_cap_SCR_bp, the others f_pll_SCR_tab, K_eff
 Reactor inductance: slope of voltage against current change. Sets the current loop gain, factor 0.7 to 1.3, at most 1 while the grid is weak or not measured. It includes a share of the grid, so it reads 6 to 16 % high with real sensors and more on a weak grid.
 Link capacitance: energy against power during load changes. Sets the energy loop gain, factor 0.7 to 1.3. Also measured for each module at pre-charge. Falling capacitance is the sign of an ageing capacitor.
 Transformer resistance, two tanks in each of the 72 modules: gives the winding temperature; alarm when it is 60 K above the heat balance (ageing or poor cooling).
-Resonance of each tank: the switching frequency follows it within 5 %; alarm at 2.5 % drift (ageing resonant capacitor).
+Resonance of each tank: the switching frequency follows it within 15 %; alarm at 2.5 % drift (ageing resonant capacitor).
 All but the grid measurement need a changing load; at constant load they keep the last value. The gains move by at most 0.5 per second with reactor and capacitance.
 How the SCR estimation is doing: estimate_parameters without a case lists every recorded case with a completed measurement, beside the simulated grid. A case shorter than about 0.8 s has none; the 5 it shows is the declared start value.
 To see them: estimate_parameters with a case. Z_EST_DOUBLET (SCR 5, 2.5, 2), WEAK_GRID_SCR and GRID_SCR3 for the grid, PLANT_DRIFT for ageing. Signals: scr measured, scr_true simulated, probes count, k_pll, k_l, k_c gain factors, L and C part of design, al_r and al_f number of alarms, al_scr measured strength far from the declared one.

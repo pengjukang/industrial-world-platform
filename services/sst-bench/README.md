@@ -1,6 +1,6 @@
 # SST test bench
 
-`engine/` is an unchanged copy of the 35 kV dashboard's engine from the PINN_SST_ISOP_improved project, commit `1bc5adc`:
+`engine/` is an unchanged copy of the 35 kV dashboard's engine from the PINN_SST_ISOP_improved project, commit `1cd6b9a`:
 `scripts/dashboard_engine.py`, `scripts/dashboard_cases.py` and `src/pinn_sst`. Do not edit it here. To update it, copy the
 same files from a newer commit, write that commit in `worker.py` (`ENGINE`), and run `npm run test:sim`.
 

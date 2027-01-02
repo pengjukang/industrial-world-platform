@@ -9,13 +9,13 @@ import main
 from adapter import Tcm5PlantAdapter
 
 # From the switched C model of the SST (PINN_SST_ISOP_improved), 10 us steps, a grid of short-circuit ratio 10 and a
-# coolant of 35 C, commit 1bc5adc.
+# coolant of 35 C, commit 1cd6b9a.
 # 800 V power -> grid power (MW), junction (C)
 C_MODEL_STEADY = {0.5: (0.517, 45.8), 2.0: (2.021, 48.4), 4.0: (4.041, 56.4), 6.5: (6.585, 74.1), 8.8: (8.943, 98.5), 9.5: (9.664, 107.6)}
 # Racks swinging between 8.8 and 3.82 MW once a second, by ramp time: lowest and highest bus voltage (V)
-C_MODEL_SWING = {0.005: (787.7, 812.9), 0.1: (797.8, 802.1)}
+C_MODEL_SWING = {0.005: (792.7, 808.2), 0.1: (798.9, 801.5)}
 # Loss of the grid at 8.8 MW: lowest bus voltage, the bus after 0.1 s and after 1.1 s, battery MW and load served
-C_MODEL_GRID_LOSS = (681.5, 794.4, 799.3, 2.20, 0.25)
+C_MODEL_GRID_LOSS = (681.3, 798.4, 799.8, 2.20, 0.25)
 
 
 def run(model: dc.AiDatacenter, seconds: float) -> dict:

@@ -15,7 +15,7 @@ from pathlib import Path
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-ENGINE = "1bc5adc"  # the commit `engine/` was copied from
+ENGINE = "1cd6b9a"  # the commit `engine/` was copied from
 RECORD_STEPS = 50  # one record every 0.5 ms, as on the dashboard
 MODULES_EVERY = 4  # the values of all 72 modules every 2 ms
 

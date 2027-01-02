@@ -46,7 +46,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual({area: sum(c["area"] == area for c in CASES.values()) for area in ("sst", "dcdc")}, {"sst": 42, "dcdc": 6})
 
     def test_it_gives_the_dashboards_own_values(self) -> None:
-        # Recorded by the dashboard at commit 1bc5adc (outputs/dashboard_runs.json.gz)
+        # Recorded by the dashboard at commit 1cd6b9a (outputs/dashboard_runs.json.gz)
         reference = {
             "va": 0.19469, "ia": -0.014587, "P": 0.83612, "Pdc": 0.64933, "Pbat": 1.119,
             "vbus": 793.50, "vdc1": 1487.3, "lmax": 1490.9, "tj": 40.944, "f": 49.763,

@@ -655,7 +655,7 @@ def _build_base_params() -> AttrDict:
                 k_l_weak=1.0,                   # upper end while the grid is weak or not measured yet
                 k_c_min=0.7, k_c_max=1.3,       # range of the energy-loop gain factor
                 k_slew=0.5,                     # fastest change of either (1/s)
-                f_trim_max=0.05, f_trim_slew=0.10,  # switching-frequency trim range, and its slew (1/s)
+                f_trim_max=0.15, f_trim_slew=0.10,  # switching-frequency trim range, and its slew (1/s)
                 drift_alarm=0.025, dT_alarm=60.0,
                 r_err_max=0.05,                 # accept a resistance once its standard error is below this part of nominal
                 f_err_max=0.005,                # the same for a resonant frequency

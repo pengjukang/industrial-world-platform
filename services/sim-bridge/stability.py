@@ -247,8 +247,8 @@ def _plain(value: Any) -> Any:
 
 def _run(kind: str, setting: dict[str, Any], folder: Path) -> None:
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
-    done = subprocess.run([sys.executable, "-B", str(BENCH / "sweep.py"), kind, json.dumps(setting), str(folder / f"{kind}.npz")],
-                          capture_output=True, text=True, timeout=1200, env=env, check=False, preexec_fn=lambda: os.nice(12))
+    done = subprocess.run(["nice", "-n", "12", sys.executable, "-B", str(BENCH / "sweep.py"), kind, json.dumps(setting), str(folder / f"{kind}.npz")],
+                          capture_output=True, text=True, timeout=1200, env=env, check=False)
     if done.returncode:
         raise RuntimeError(done.stderr.strip()[-300:])
 

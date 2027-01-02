@@ -4,7 +4,7 @@ complete solid-state transformer (SST) with a three-phase 35 kV input, its own 8
 four rack rows and their coolant distribution units (CDUs). The blocks share only the 35 kV side.
 
 It is a simplified model for live display. Its losses, temperatures, bus voltage swings and load
-shedding were fitted to the switched C model of the SST (PINN_SST_ISOP_improved, commit 1bc5adc);
+shedding were fitted to the switched C model of the SST (PINN_SST_ISOP_improved, commit 1cd6b9a);
 test_datacenter.py holds those reference values. All modules of a phase are treated as equal.
 The transformers' temperature is left out: in the C model it climbs towards 280 C at full load,
 which has to be explained there first.
@@ -69,9 +69,9 @@ FEEDFORWARD_TAU_SEC = 0.0019
 FEEDFORWARD_SHARE = 0.965  # the rest is left to the bus voltage control
 BUS_KP = 0.045  # MW per V
 BUS_KI = 0.25  # MW per V and second
-SUPPORT_MW_PER_V = 0.065  # battery's help while the SST holds the bus
+SUPPORT_MW_PER_V = 0.16  # battery's help while the SST holds the bus
 SUPPORT_DEADBAND_V = 1.0
-ISLAND_V, ISLAND_RESTORE_SEC = 793.5, 0.5  # on battery alone the bus stops here first, then returns to nominal in this time
+ISLAND_V, ISLAND_RESTORE_SEC = 798.2, 0.5  # on battery alone the bus stops here first, then returns to nominal in this time
 SHED_DELAY_SEC = 0.003
 JUNCTION_TAU_SEC = 0.045
 STEP_SEC = 0.0005

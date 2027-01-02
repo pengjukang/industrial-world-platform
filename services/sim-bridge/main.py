@@ -18,6 +18,11 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
+# Before numpy is loaded. Its OpenBLAS ends its threads at every fork of this process; a calculation that waits for them
+# then never returns, and the service hangs. The live values are too small to gain from threads. For the same reason jobs
+# are started with the nice command and not with preexec_fn, which forces a fork.
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
