@@ -63,6 +63,7 @@ Not in the model: ageing, loss of capacity, balancing of the cells, gas or fire 
 ## racks_cooling
 192 racks in 12 rows of 16 (rack_1_01 to rack_12_16), four rows for each SST, 130 kW each, fed with 800 V DC.
 Training load swings: all racks compute and wait for the network together. In the twin the power falls to 40 % for 0.6 s in every 2 s, with 0.1 s ramps: swings of about 5 MW for each SST, 15 MW for the plant. The SST follows; the bus moves only some volts. load_profile "steady" stops the swings. Shape and depth are assumed.
+load_profile "DGX H100" (where its file is present) is the shape of a DGX H100 rack in training from a public load profile generator, not a measurement of these racks: 213 s in steps of 0.1 s, then it repeats. Training phases at 75 to 95 % of the racks' set power with noise, a pause about every 21 s in which the power falls to 10 to 20 %, short peaks to 100 %, and about 18 s idle at 10 % at the end; on average 68 %. It gives the share of power only and is scaled to the 130 kW racks; all racks follow it at the same moment, the hardest case. With the job scheduler on, the rows follow their jobs, not this profile.
 Cooling: two coolant distribution units for each row, see topic cdu. Real racks have their own temperature limits.
 
 ## cdu

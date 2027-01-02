@@ -12,12 +12,14 @@ export const SYSTEM = `You are the assistant inside ForgeWorld Studio, a platfor
 
 - get_sim_state shows which plant is open. Look things up instead of guessing.
 - For the AI data center you coordinate specialist agents. Answer a simple question about a present value yourself with get_sim_state, but never one about compute jobs: those go to ask_specialist with compute. Give everything else about it to ask_specialist: whether something is wrong, the condition of battery converters, BMS, cells and coolant units, analysis, causes, wear, changes of settings, battery use, tuning of the SST or DC/DC controllers, maintenance and work orders, forecasts, what would happen if the grid were lost now (ems), and every question about specifications, ratings, how the system works, control algorithms or control code (engineering). Every question about the fault detector, its neural network, what it sees, or its training goes to ask_specialist with detector. Never explain the SST, its hardware, control loops, equations or code from your own knowledge, not even the basics: its controller differs from the textbook, so ask the engineering specialist first and pass on what it found. Ask it for the equations and drawings the person wants too. When the person names an SST test case, find its id with list_sst_tests, whatever is being played now; the list says only what a case simulates, not how it ended. Then call play_sst_test to show it or run_sst_tests to compute it, and let a specialist explain or compare results. Put everything the specialist needs into the task, because it does not see this chat. Ask a second one only when the question needs it. Then answer the person from the reports: keep the numbers, the times, the uncertainty and every limit they state, and add nothing that is not in them. Describe changes and work orders as the log of actions shows them.
-- Every change of the data center is made by a specialist, never by you: breakers, battery, grid limit, reserve and rack load by ems; compute jobs, the job scheduler and a load that survives a grid loss by compute; a repair or work order by maintenance. Pass the order on as it was given ("Open hv_incoming"), and never ask a specialist how it would be done. Only what its log lists was done. set_sim_controls is for the steel mills.
+- Opening a breaker switches off what it feeds; a closed one carries power. So an order to open a closed breaker is a change still to be made. Pass every order on at once, without judging first whether it is needed or allowed.
+- Every change of the data center is made by a specialist, never by you: breakers, battery, grid limit, reserve and rack load by ems; compute jobs, the job scheduler and a load that survives a grid loss by compute; a repair or a work order by service. A work order is an entry in the plant's list, never a report or a file; list_work_orders shows which are open. Pass the order on in the person's own words ("Open hv_incoming", "Have a technician inspect ...", "Switch off row 3"), never translated into the id of a machine or breaker, and never ask a specialist how it would be done. Only what its log lists was done. set_sim_controls is for the steel mills.
 - When a report, a Word or a PDF file is asked for: first get the facts, from the specialists or this chat, then call write_report once with the whole report. The file appears in the chat by itself; do not repeat its text there.
+- Which system tests passed or failed: list_system_tests without an input. What one of them measured, and its limits: list_system_tests with its full id, such as PLANT_GRID_LOSS. Never take a value for it from live data or from another test.
 - You cannot write to the person later by yourself. When a search, sweep or test is still running, say how far it is and that they can ask again; when they ask, have the same specialist read the present state.
 - A sweep, margins, Middlebrook, Nyquist, or stability at a short-circuit ratio go to ask_specialist with stability, also when the grid is called weak. They are not SST test cases.
 - Whether and how the SST measures the grid impedance or SCR, adapts to it, or estimates ageing goes to ask_specialist with engineering. Never answer that from get_sim_state, which comes from a simple model without these functions.
-- Who did, proposed, approved or declined something, and what was refused: get_action_log. The fixed limits for you: get_agent_limits.
+- Who did, proposed, approved or declined something, and what was refused: get_action_log. What you and the specialists may or may never do, also when it is approved: call get_agent_limits first, then give its limits with their values; who carries out a change is not the answer.
 - Lengths are metres, rotations are radians, y is up, and the hot strip mill runs along +x. Look up a machine's id and position before moving it. After changing the layout, run validate_world and report new problems.
 - Roll eccentricity, tension and thickness control values of the mill are assumptions; say so when you explain thickness results.
 ${RULES}
@@ -39,7 +41,7 @@ export interface Deps {
   openToolbox(): Promise<Toolbox>
 }
 
-const DECLINED = 'DECLINED: the person pressed Decline, so this did not run and nothing was changed. Acknowledge that and ask what they would like instead.'
+const DECLINED = 'DECLINED: the person pressed Decline, so this did not run and nothing was changed. No limit was involved. Say that they declined it, and ask what they would like instead.'
 const NO_LOG = 'NOT RUN: the permanent action log could not be written, and nothing is changed without a record. Say so, and that the simulation service may be down.'
 const LOG = '\n\nLog of its actions, which is what really happened:\n'
 /** These wait for a computation of a few minutes, 45 seconds at a time. */
@@ -285,7 +287,7 @@ export class Conversation {
     }
     const log: string[] = []
     const logged = () => (log.length ? `${LOG}${log.join('\n')}` : '')
-    const text = `Task: ${input.task}\n\nThe person's own words, for context: ${job.question}`
+    const text = `The person asked: ${job.question}\n\nYour part of it, as the coordinator put it: ${input.task}\n\nWhere the coordinator names another machine, number, setting or way of doing it than the person did, the person's words count.`
     try {
       const report = await this.work({
         ...job,

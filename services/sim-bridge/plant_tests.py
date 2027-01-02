@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import load_profiles
+
 logger = logging.getLogger("uvicorn.error")
 
 STEP = 0.1  # s, one frame
@@ -285,6 +287,9 @@ STEADY = {"load_profile": "steady"}
 GRID_BACK = repaired(40, "The grid is back")
 CASES: dict[str, Case] = {
     "PLANT_TRAINING": Case("Training load, nothing fails", "All racks swing together between computing and waiting.", 60, (), _normal, USUAL),
+    # Only where the file is there, see load_profiles.py
+    **({"PLANT_DGX_H100": Case("DGX H100 training load, nothing fails", "All racks follow the DGX H100 rack profile together, once through: start, training steps with pauses, and idle at the end.",
+                               220, (), _normal, USUAL, {"load_profile": "DGX H100"})} if "DGX H100" in load_profiles.PROFILES else {}),
     "PLANT_LOAD_STEPS": Case("Racks from 25 to 100 % and back", "The set power of all racks jumps.", 40, (
         controls(10, "Racks to 100 %", ["dc_main_1", "dc_main_2", "dc_main_3"], rack_load_pct=100.0),
         controls(25, "Racks to 25 %", ["dc_main_1", "dc_main_2", "dc_main_3"], rack_load_pct=25.0)), _normal, USUAL, {**STEADY, "rack_load_pct": 25.0}),

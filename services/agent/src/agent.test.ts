@@ -240,7 +240,7 @@ test('a specialist works on its own, and only its report comes back', async () =
   await done
   assert.equal(c.ran.length, 2)
   assert.deepEqual(c.given[1].tools.map((t) => t.name).sort(), ['analyze_microgrid', 'get_sim_state', 'microgrid_handbook', 'plot_data', 'set_microgrid_controls'])
-  assert.match(JSON.stringify(c.seen[1]), /Lower the peak.*less peak please/)
+  assert.match(JSON.stringify(c.seen[1]), /person asked: less peak please.*coordinator put it: Lower the peak/)
   const last = c.seen.at(-1)!
   assert.equal(last.length, 3)
   assert.match((last[2].content as any[])[0].content, /^Peak is 8 MW now\.\n\nLog .*\ndone: set_microgrid_controls \{"ems_mode":"limit_grid"\}$/s)

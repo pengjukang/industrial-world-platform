@@ -95,15 +95,19 @@ export function DatacenterCard({ telemetry, state: plant, setControls, send }: D
       {canOperate && setControls && send && !test && !played && (
         <>
           <div className="chip-grid">
-            <button
-              type="button"
-              className={`chip ${controls.load_profile === 'training' ? 'active' : ''}`}
-              aria-pressed={controls.load_profile === 'training'}
-              onClick={() => setControls({ load_profile: controls.load_profile === 'training' ? 'steady' : 'training' })}
-              title="AI training: every 2 s all racks drop to 40 % for a moment. Off: constant power"
+            <select
+              className="chip"
+              aria-label="Load profile"
+              value={controls.load_profile}
+              onChange={(e) => setControls({ load_profile: e.target.value })}
+              title="What the racks do over time. Training: every 2 s all racks drop to 40 % for a moment. With the job scheduler on, the rows follow their jobs instead"
             >
-              Training swings: {controls.load_profile === 'training' ? 'ON' : 'OFF'}
-            </button>
+              {(plant.load_profiles ?? ['training', 'steady']).map((name) => (
+                <option key={name} value={name}>
+                  Load: {{ training: 'training swings', steady: 'constant' }[name] ?? name}
+                </option>
+              ))}
+            </select>
             <select
               className="chip"
               aria-label="Rack load"

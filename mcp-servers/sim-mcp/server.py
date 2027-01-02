@@ -33,7 +33,7 @@ mcp = FastMCP("forgeworld-sim-mcp")
 def _fetch(method: str, path: str, body: dict | None = None):
     """The parsed reply, or {"ok": False, ...} when the simulation refused or is not running."""
     try:
-        with httpx.Client(timeout=30.0) as client:
+        with httpx.Client(timeout=httpx.Timeout(90.0, connect=5.0)) as client:
             # The simulation holds commands of an agent to its fixed limits (services/sim-bridge/limits.py)
             r = client.request(method, f"{SIM_URL}{path}", json=body, headers={"x-forgeworld-actor": "agent"})
             if r.is_error:
@@ -206,9 +206,10 @@ def set_microgrid_controls(
     ems_mode: what the battery does. "manual" gives battery_mw (-7.5 charging to 7.5 discharging, for the three batteries together);
     "smooth" evens out the grid power; "limit_grid" keeps it below grid_limit_mw (3-30, whole plant); "reserve"
     charges to reserve_pct (25-95) for an outage. battery_mw works in "manual" only.
-    load_profile: "training" swings the racks' power, "steady" holds it. rack_load_pct: 0-100.
+    load_profile: "training" swings the racks' power, "steady" holds it, and a profile from a file, such as "DGX H100", is followed by all
+    racks; load_profiles in get_sim_state lists the names. rack_load_pct: 0-100.
     breakers: e.g. {"dc_feeder_1": false} opens one: hv_incoming, hv_sst_1 to _3, dc_feeder_1 to
-    dc_feeder_12 (four rows for each SST), dc_battery_1 to _3. running: false pauses the simulation.
+    dc_feeder_12 (the number is that of the row: row 7 is dc_feeder_7; four rows for each SST), dc_battery_1 to _3. running: false pauses the simulation.
     scheduler: plans compute jobs with the power. "off" all rows follow load_profile; "priority" staggers the training swings and pauses
     low-priority jobs first in a shortage; "budget" also holds the load so low that the buses survive the moment a grid loss begins; 67 to 80 % of the computing then remains.
     Fixed limits hold for agents, see get_agent_limits: a change outside them is refused, also when it was approved."""
@@ -276,6 +277,9 @@ def get_action_log(count: int = 15, by: str | None = None) -> str:
 def clear_faults() -> str:
     """Clear all injected equipment faults without resetting the simulation."""
     return _req("POST", "/api/faults/clear")
+
+
+SYSTEM_TESTS = ("PLANT_", "BATTERY_", "JOBS_")
 
 
 def _nearest(wanted: str, cases: list[dict]) -> list[str]:
@@ -351,7 +355,7 @@ def wait_for_sst_tests(max_seconds: int = 45) -> str:
 
 @mcp.tool()
 def list_system_tests(case: str | None = None) -> str:
-    """List the system tests: 13 cases of the whole data center (ids PLANT_...: grid loss, an SST lost, a battery or row lost, cooling
+    """List the system tests: cases of the whole data center (ids PLANT_...: grid loss, an SST lost, a battery or row lost, cooling
     faults, long outage, energy management) 4 of a battery with its converter, BMS and cells over minutes (ids BATTERY_...), and 5 of the job scheduler (ids JOBS_...), with
     their latest results. With case: its checks with measured values and limits, and its alarms in order with their times in seconds.
     They use the model of the live data center, on a copy. passed is null for a case that has not been run."""
@@ -360,9 +364,13 @@ def list_system_tests(case: str | None = None) -> str:
         return json.dumps(found, indent=2)
     if case:
         match = next((c for c in found["cases"] if c["id"] == case), None)
-        if not match:
+        if not match and any(c["id"].startswith(case.rstrip(".*")) for c in found["cases"]):  # "PLANT_..." means all of these
+            found["cases"] = [c for c in found["cases"] if c["id"].startswith(case.rstrip(".*"))]
+            case = None
+        elif not match:
             near = _nearest(case, found["cases"])
             return json.dumps({"ok": False, "error": f"Unknown system test '{case}'. " + (f"Did you mean: {', '.join(near)}" if near else "Leave case out for the list")})
+    if case:
         match.pop("panels")
         if match["passed"] is not None:
             match["alarms"] = [f"{t} s, {where}: {text}" for t, where, _, text in _fetch("GET", f"/api/system-tests/{quote(case, safe='')}").get("alarms", [])][:30]
@@ -372,7 +380,7 @@ def list_system_tests(case: str | None = None) -> str:
 
 @mcp.tool()
 def run_system_tests(cases: list[str] | None = None) -> str:
-    """Compute system tests again (ids from list_system_tests, or all 17 when left out) and give the results. The live data
+    """Compute system tests again (ids from list_system_tests, or all when left out) and give the results. The live data
     center goes on meanwhile. Waits up to 45 seconds; all take about two minutes. When finished is false, read list_system_tests later,
     never start them again."""
     started = _fetch("POST", "/api/system-tests", {"action": "run", "cases": cases or None})
@@ -406,7 +414,9 @@ def analyze_sst_test(case: str, signals: str = "", from_ms: float = 0, to_ms: fl
     order with its time, the lowest and highest value of the main signals and when, and the result
     of each check. Use this for "what happened", "why" and "how long" questions. signals: other
     keys, comma separated, such as "vpos,vneg,spread,soc"; an unknown key returns the list.
-    from_ms and to_ms look at a part of the case only."""
+    from_ms and to_ms look at a part of the case only. For a system test (PLANT_..., BATTERY_..., JOBS_...) it gives its checks and alarms."""
+    if case.startswith(SYSTEM_TESTS):
+        return list_system_tests(case)
     query = {"keys": signals, "t_from": from_ms / 1000, **({} if to_ms is None else {"t_to": to_ms / 1000})}
     return json.dumps(_fetch("GET", f"/api/sst-tests/{quote(case, safe='')}/analysis?{urlencode(query)}"), ensure_ascii=False)
 
@@ -576,10 +586,12 @@ def _with_plots(found: dict) -> str:
 
 @mcp.tool()
 def write_report(title: str, text: str, formats: list[Literal["docx", "pdf"]] | None = None, plots: list[str] | None = None) -> str:
-    """Write a report as a Word (docx) and a PDF file for the person to download from the chat; both when formats is left out.
+    """Not for a work order, which the service specialist writes into the plant's list. Write a report as a Word (docx) and a PDF file for the person to download from the chat; both when formats is left out.
     text: the whole report in Markdown: headings with ##, short paragraphs, lists, tables with |, formulas in LaTeX. Begin with a
     summary, then findings with their numbers, units and times, then what to do. Use only facts from tools or this chat, and name no cause that no tool gave. Plots of this
     chat, the live values, alarms and conditions of the data center are added by themselves. No mermaid."""
+    if re.match(r"\W*(maintenance )?work order\b", title, re.IGNORECASE):
+        return json.dumps({"ok": False, "error": "A work order is an entry in the plant's list, not a file, and none was written. Give the person's order to the service specialist with ask_specialist."})
     found = _fetch("POST", "/api/reports", {"title": title, "text": text, "plots": plots or [], **({"formats": formats} if formats else {})})
     if not found.get("ok"):
         return json.dumps(found, ensure_ascii=False)
@@ -632,7 +644,7 @@ def get_stability_result(max_seconds: int = 45) -> str:
 
 @mcp.tool()
 def list_work_orders(only_open: bool = True) -> str:
-    """Maintenance work orders of the data center."""
+    """Maintenance work orders of the data center: the only place that says which are open. The action log does not."""
     found = _fetch("GET", "/api/work-orders")
     if "orders" not in found:
         return json.dumps(found)

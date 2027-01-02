@@ -20,6 +20,7 @@ from typing import Any
 
 import components
 import jobs
+import load_profiles
 import sst_tests
 from adapter import SimulationAdapter
 from blocks import BLOCKS, CONTAINERS, RACKS_PER_ROW, ROWS, global_id
@@ -266,8 +267,11 @@ class PowerBlock:
 
     def _utilisation(self, t: float) -> float:
         """Share of the racks' set power: training alternates between computing and waiting."""
-        if self.controls["load_profile"] == "steady":
+        profile = self.controls["load_profile"]
+        if profile == "steady":
             return 1.0
+        if profile != "training":
+            return load_profiles.PROFILES[profile].at(t)
         x = t % SWING_PERIOD_SEC - (SWING_PERIOD_SEC - SWING_LOW_SEC)
         down = min(1.0, max(0.0, x / SWING_RAMP_SEC))
         up = min(1.0, max(0.0, (x - SWING_LOW_SEC + SWING_RAMP_SEC) / SWING_RAMP_SEC))
@@ -576,6 +580,11 @@ class AiDatacenter(SimulationAdapter):
             raise ValueError(f"{', '.join(sorted(unsupported))}: not a control of the data center")
         if patch.keys() - {"running"}:
             self._refuse_during_test()
+        if "load_profile" in patch and patch["load_profile"] not in LOAD_PROFILES:
+            profile = load_profiles.called(patch["load_profile"])
+            if profile is None:
+                raise ValueError(f"Unknown load profile '{patch['load_profile']}'. There are: {', '.join([*LOAD_PROFILES, *load_profiles.PROFILES])}")
+            patch = {**patch, "load_profile": profile}
         mode = patch.get("ems_mode", self.controls["ems_mode"])
         if "battery_mw" in patch and mode != "manual":
             raise ValueError(f"battery_mw works in ems_mode manual only, not in {mode}")
@@ -753,7 +762,7 @@ class AiDatacenter(SimulationAdapter):
                 "entry_gauge_mm": None, "exit_gauge_mm": None, "exit_gauge_error_um": None,
                 "line_speed_ms": None, "total_power_mw": plant["grid_mw"], "furnace_temp_c": None,
             },
-            "datacenter": {**plant, "grid_kv": round(kv, 2), "grid_hz": 60.0 if grid_present else None, "ssts": blocks,
+            "datacenter": {**plant, "load_profiles": [*LOAD_PROFILES, *load_profiles.PROFILES], "grid_kv": round(kv, 2), "grid_hz": 60.0 if grid_present else None, "ssts": blocks,
                            "jobs": self.jobs.report() if self.controls["scheduler"] != "off" else None},
             "tags": {
                 "dc.grid.power": plant["grid_mw"],

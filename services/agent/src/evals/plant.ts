@@ -9,7 +9,7 @@ import type { Api } from './cases.js'
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 const SIM = path.join(REPO, 'services', 'sim-bridge')
 /** Recorded results that questions are about. Everything else, such as the settings of a real plant, stays out of the copy. */
-const RECORDED = ['sst_tests', 'system_tests', 'stability', 'sst_tuning.json', 'dcdc_tuning.json', 'pll_tuning.json', 'training/in_use']
+const RECORDED = ['sst_tests', 'system_tests', 'stability', 'sst_tuning.json', 'dcdc_tuning.json', 'pll_tuning.json', 'training/in_use', 'load_profiles']
 const START_MS = 40_000
 
 const freePort = () =>

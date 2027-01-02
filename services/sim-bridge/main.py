@@ -200,7 +200,7 @@ class ControlsPatch(BaseModel):
     agc_enabled: bool | None = None
     furnace_setpoint_c: float | None = Field(default=None, ge=0, le=2000)
     # AI data center
-    load_profile: Literal["training", "steady"] | None = None
+    load_profile: str | None = Field(default=None, max_length=60)  # training, steady or a file in data/load_profiles
     rack_load_pct: float | None = Field(default=None, ge=0, le=100)
     battery_mw: float | None = Field(default=None, ge=-7.5, le=7.5)  # of all batteries; discharging is positive
     ems_mode: Literal["manual", "smooth", "limit_grid", "reserve"] | None = None

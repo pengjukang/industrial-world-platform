@@ -51,7 +51,7 @@ FILES = {
     "services/sim-bridge/data/plant_server.der",  # the plant's public certificate
     "services/gateway/data/access.json",
 }
-FOLDERS = {"worlds": r".+\.world\.json", "assets/uploads": r"[^.].*"}
+FOLDERS = {"worlds": r".+\.world\.json", "assets/uploads": r"[^.].*", "services/sim-bridge/data/load_profiles": r"[^.].*\.txt"}
 PRIVATE = {"services/sim-bridge/data/plant.json", "services/gateway/data/access.json"}
 
 

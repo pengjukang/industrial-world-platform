@@ -178,6 +178,8 @@ export interface DatacenterState extends Omit<SstState, 'sst' | 'state'> {
   grid_kv: number
   grid_hz: number | null
   /** While a test case is played, only the SST it is played on. */
+  /** What the racks can follow: training, steady, and the profiles from files. */
+  load_profiles?: string[]
   ssts: SstState[]
   /** Null while the job scheduler is off. */
   jobs?: ComputeJobs | null
@@ -256,7 +258,8 @@ export interface TelemetryFrame {
     /** Simulated seconds per real second (hot strip mill only). */
     sim_speed?: number
     /** AI data center only. */
-    load_profile?: 'training' | 'steady'
+    /** training, steady, or the name of a profile from a file */
+    load_profile?: string
     rack_load_pct?: number
     battery_mw?: number
     ems_mode?: 'manual' | 'smooth' | 'limit_grid' | 'reserve'

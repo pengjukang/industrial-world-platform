@@ -74,11 +74,21 @@ class CoilToolsTest(unittest.TestCase):
         self.assertEqual(self.ask(server.list_sst_tests, replies, case="SAG_60")[0]["check"], case["check"])
         self.assertFalse(self.ask(server.list_sst_tests, replies, case="NOPE")[0]["ok"])
 
+    def test_a_work_order_is_not_written_as_a_file(self):
+        refused, asked = self.ask(server.write_report, {}, title="Work Order: CDU 5 B Strainer", text="Clean it")
+        self.assertEqual((refused["ok"], asked), (False, []))
+        written, _ = self.ask(server.write_report, {"/api/reports": {"ok": True, "plots": []}}, title="Work orders of this month", text="One")
+        self.assertTrue(written["ok"])
+
     def test_a_system_test_tells_what_failed(self):
         cases = [{"id": "PLANT_A", "title": "A", "group": "G", "status": "done", "passed": False, "check": [[True, "fine"], [False, "bus 676 V"]], "panels": []}]
         replies = {"/api/system-tests": {"ok": True, "cases": cases}, "/api/system-tests/PLANT_A": {"alarms": [[10.1, "grid_line", "alarm", "lost"]]}}
         self.assertEqual(self.ask(server.run_system_tests, replies, cases=["PLANT_A"])[0]["not_passed"], {"PLANT_A": ["bus 676 V"]})
         self.assertEqual(self.ask(server.list_system_tests, replies, case="PLANT_A")[0]["alarms"], ["10.1 s, grid_line: lost"])
+        self.assertEqual(self.ask(server.list_system_tests, replies, case="PLANT_...")[0][0]["passed"], False)
+        self.assertFalse(self.ask(server.list_system_tests, replies, case="NOPE")[0]["ok"])
+        # A model often asks the tool of the SST tests, and made up a voltage when that gave only an error.
+        self.assertEqual(self.ask(server.analyze_sst_test, replies, case="PLANT_A")[0]["check"][1], [False, "bus 676 V"])
 
 
 if __name__ == "__main__":

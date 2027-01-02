@@ -235,7 +235,7 @@ The world `ai_datacenter` shows the power path of a 26 MW AI data center: a 35 k
 - **System tests:** *System Tests* has three parts, and runs one test, one part, or all 65. Every test has limits, measured results and charts, and can be played in the 3D view.
   - *SST*: the 42 cases of the SST dashboard, below.
   - *Battery converter*: 6 electrical cases on the same SST model (`services/sst-bench/converter_cases.py`): support in load steps, turning from discharging to charging, taking over after a grid loss, the power limit, losing the converter. 4 cases of minutes on the live data center's model: a module fault, lost cooling, a weak cell, charging. The switching and the fast inner current loop of the converter are not modelled.
-  - *Whole data center* (`services/sim-bridge/plant_tests.py`): 13 cases on a copy of the live data center: training load, load steps, grid loss, an outage until the batteries are empty, losing one SST, a battery or a row, cooling faults, energy management, two faults at once. They are played at 1, 2 or 5 times real speed.
+  - *Whole data center* (`services/sim-bridge/plant_tests.py`): cases on a copy of the live data center: training load, load steps, grid loss, an outage until the batteries are empty, losing one SST, a battery or a row, cooling faults, energy management, two faults at once. They are played at 1, 2 or 5 times real speed.
   - *Job scheduler*: 5 cases: the training swings shifted against each other, and four of the faults again with the scheduler's power budget.
   - The limits of the 800 V bus (700 to 900 V) are the dashboard's own for an opening grid breaker. The simple model falls to about 676 V when a fully loaded SST loses the grid, the switched C model to 687 V, so these cases fail for now: that is a finding, not a fault of the test.
 - **SST test cases:** the part *SST* lists the 42 cases of the SST dashboard in PINN_SST_ISOP_improved (commit `1bcdafe`): load steps, sags, weak grid, islanding, earth faults, DC short circuits, module bypass, protection and more. *Run* computes a case and plays it in the 3D view at 1/50 of real speed (1/20 to 1/500 can be chosen), with sparks and a red pulse where the fault is, breakers opening, flows stopping and each of the 72 modules coloured by its link voltage. The panel shows the charts, the result of every check and a map of the modules; click a chart to go to that moment. Results and curves are kept in `services/sim-bridge/data/sst_tests`.
@@ -290,6 +290,15 @@ The settings of the SST and of the battery's DC/DC converter come from `src/pinn
 Other agents use the same tools as for the mill: `set_microgrid_controls` and `inject_disturbance` list what the data center accepts. `list_sst_tests`, `run_sst_tests`, `play_sst_test` and `stop_sst_tests` handle the test cases.
 
 The hub accepts connections from this machine only. MCP edits always start from the latest saved or live world, so Studio and agent changes are kept together. An agent's edit to a world that is not open in the Studio is saved without switching the Studio to it; only `load_world` and importing a floorplan do that. Importing never replaces an existing world or model unless `overwrite` is true.
+
+#### Load profiles
+
+**Live Power Flow → Load** sets what the racks do: training swings every 2 s, constant power, or a profile from a file. A profile is a text file in `services/sim-bridge/data/load_profiles`; its name in the Studio is the name of the file. Each line holds a time in seconds and the power as a share from 0 to 1, as the TXT export of the [ETP AI Load Profile Generator](https://www.edgetunepower.com/ai-load-profile-generator) gives it. Restart the simulation service after adding one.
+
+- The folder is not in this repository, as the profiles are not ours to publish. With a file named `DGX H100.txt` there is also a system test, *DGX H100 training load*.
+- All racks follow the profile at the same moment, which is the hardest case, scaled to the 130 kW racks of the model, and it repeats without end. With the job scheduler on, the rows follow their jobs instead.
+- The DGX H100 profile (213 s, steps of 0.1 s, 10 to 100 %, 68 % on average) moves the grid power between 4.0 and 26.5 MW, by up to 18 MW within 0.1 s; the 800 V buses stay between 778 and 807 V and no load is shed. Changes faster than 0.1 s are not in the file.
+- The live fault detector was not trained on this profile. In tests of 7 minutes it gave no false alarm, and it found a clogged strainer, lost cooling of an SST, and, with the battery in use, both converter faults.
 
 #### Limits and the action log
 
