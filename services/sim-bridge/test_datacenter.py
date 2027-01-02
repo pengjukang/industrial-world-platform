@@ -9,14 +9,13 @@ import main
 from adapter import Tcm5PlantAdapter
 
 # From the switched C model of the SST (PINN_SST_ISOP_improved), 10 us steps, a grid of short-circuit ratio 10 and a
-# coolant of 35 C. The loss of the grid is of commit 1bcdafe. The steady values and the swing are of 8992de7; measured
-# the same way, 1bcdafe differs from it by at most 0.01 MW, 0.1 C and 1 V.
+# coolant of 35 C, commit 1bc5adc.
 # 800 V power -> grid power (MW), junction (C)
-C_MODEL_STEADY = {2.0: (2.022, 61.8), 4.0: (4.060, 69.9), 6.5: (6.632, 87.6), 8.8: (9.014, 115.6)}
+C_MODEL_STEADY = {0.5: (0.517, 45.8), 2.0: (2.021, 48.4), 4.0: (4.041, 56.4), 6.5: (6.585, 74.1), 8.8: (8.943, 98.5), 9.5: (9.664, 107.6)}
 # Racks swinging between 8.8 and 3.82 MW once a second, by ramp time: lowest and highest bus voltage (V)
-C_MODEL_SWING = {0.005: (788.0, 812.5), 0.1: (796.8, 803.0)}
+C_MODEL_SWING = {0.005: (787.7, 812.9), 0.1: (797.8, 802.1)}
 # Loss of the grid at 8.8 MW: lowest bus voltage, the bus after 0.1 s and after 1.1 s, battery MW and load served
-C_MODEL_GRID_LOSS = (680.9, 794.4, 799.3, 2.20, 0.25)
+C_MODEL_GRID_LOSS = (681.5, 794.4, 799.3, 2.20, 0.25)
 
 
 def run(model: dc.AiDatacenter, seconds: float) -> dict:
@@ -30,8 +29,8 @@ class AgainstCModelTest(unittest.TestCase):
     def test_losses_and_temperature(self) -> None:
         for load, (grid, junction) in C_MODEL_STEADY.items():
             with self.subTest(load=load):
-                self.assertAlmostEqual(load + dc.sst_loss_mw(load), grid, delta=0.01)
-                self.assertAlmostEqual(dc.junction_c(load), junction, delta=1.0)
+                self.assertAlmostEqual(load + dc.sst_loss_mw(load), grid, delta=0.002)
+                self.assertAlmostEqual(dc.junction_c(load), junction, delta=0.5)
 
     def test_bus_voltage_while_the_load_swings(self) -> None:
         for ramp, (low, high) in C_MODEL_SWING.items():

@@ -4,7 +4,7 @@ complete solid-state transformer (SST) with a three-phase 35 kV input, its own 8
 four rack rows and their coolant distribution units (CDUs). The blocks share only the 35 kV side.
 
 It is a simplified model for live display. Its losses, temperatures, bus voltage swings and load
-shedding were fitted to the switched C model of the SST (PINN_SST_ISOP_improved, commit 8992de7, checked again with 1bcdafe);
+shedding were fitted to the switched C model of the SST (PINN_SST_ISOP_improved, commit 1bc5adc);
 test_datacenter.py holds those reference values. All modules of a phase are treated as equal.
 The transformers' temperature is left out: in the C model it climbs towards 280 C at full load,
 which has to be explained there first.
@@ -63,6 +63,7 @@ RACK_THROTTLE_C, RACK_OFF_C, RACK_BACK_C = 60.0, 66.0, 50.0  # coolant at which 
 THROTTLE_SHARE = 0.40
 
 # Fitted to the C model
+SST_LOSS_IDLE_KW, SST_LOSS_KW_PER_MW2 = 15.3, 1.648
 STORAGE_F = 0.174  # bus capacitors and module links together, seen from 800 V
 FEEDFORWARD_TAU_SEC = 0.0019
 FEEDFORWARD_SHARE = 0.965  # the rest is left to the bus voltage control
@@ -91,14 +92,14 @@ EMS_CHARGE_GAIN = 0.05  # MW per % of charge away from its target
 
 
 def sst_loss_mw(p_mw: float) -> float:
-    """Losses at a given 800 V power, from four operating points of the C model."""
-    p = abs(p_mw)
-    return (1.77 * p * p + 9.25 * p) / 1000.0
+    """Losses at a given 800 V power, from six operating points of the C model. The first part is there without load too:
+    magnetizing current, core and turn-off of the DC-DC stages."""
+    return (SST_LOSS_IDLE_KW + SST_LOSS_KW_PER_MW2 * p_mw * p_mw) / 1000.0
 
 
 def junction_c(p_mw: float) -> float:
     p = abs(p_mw)
-    return 61.9 - 1.7 * p + 0.884 * p * p
+    return 45.8 - 0.20 * p + 0.704 * p * p
 
 
 def _rack_spread(row: int, n: int) -> float:

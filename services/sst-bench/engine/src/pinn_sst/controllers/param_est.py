@@ -366,7 +366,7 @@ class TankEstimator:
             self.fit_x.tilt(dX)
 
         # Winding temperature two ways: heat balance, and what the resistance says
-        P_mft = pb.w_R_mft * self.R_nom * I_sq + 0.5 * pb.P_core_nom * on[:, None]
+        P_mft = pb.w_R_mft * self.R_nom * I_sq + (pb.w_R_mft * pb.P_mag_nom + 0.5 * pb.P_core_nom) * on[:, None]
         self.T_model += self.T_win / pb.tau_mft * (pb.R_th_mft * P_mft - (self.T_model - T_cool))
         r_mos = (1.0 - pb.w_R_mft) * (1.0 + pb.alpha_mos * (T_j - pb.T_R_ref))
         T_res = pb.T_R_ref + ((self.R / self.R_nom - r_mos) / pb.w_R_mft - 1.0) / pb.alpha_cu

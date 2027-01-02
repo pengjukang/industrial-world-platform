@@ -437,7 +437,7 @@ class PLCLLCTankSw:
         self.x_tank1[:, 2] = pb.lam_init
         self.x_tank2[:, 2] = pb.lam_init
         self.acc = np.zeros((2, 4, self.Np), dtype=np.float64)   # tank; demodulated current (sine, cosine), secondary bridge (same)
-        self.s_sec = np.zeros((2, self.Np), dtype=np.float64)    # state of the secondary bridge: -1, 0 or 1
+        self.s_sec = np.zeros((2, self.Np), dtype=np.float64)    # voltage of the secondary bridge over that of its DC side
         self.phi_tank = np.zeros((self.Np, 2), dtype=np.float64)
         self.psi_sec = np.zeros((self.Np, 2), dtype=np.float64)
         self.n_acc = 0
@@ -470,9 +470,9 @@ class PLCLLCTankSw:
         Ad_T, Bd_T = self.Ad_T[tank], self.Bd_T[tank]
         advance = lambda x, u: (x[:, None] @ Ad_T + u[:, None] @ Bd_T)[:, 0]
 
-        lam_pu = x[:, 2] / pb.lam_base
-        im_sat_pu = np.interp(lam_pu, self.P.curves.mft_sat.bp1, self.P.curves.mft_sat.table)
-        im = im_sat_pu * pb.im_base
+        sat = self.P.curves.mft_sat
+        i_mag = lambda lam: np.interp(lam / pb.lam_base, sat.bp1, sat.table) * pb.im_base
+        im = i_mag(x[:, 2])
 
         V2_mag = np.where(rev, V_half, n * V_pole)
         i2_prev = x[:, 0]
@@ -494,9 +494,11 @@ class PLCLLCTankSw:
         x_next = np.where(still_off[:, None], x_open, advance(x, u_eff))
         x_next[:, 0] = np.where(still_off, 0.0, x_next[:, 0])
 
-        self.s_sec[tank] = np.where(still_off, 0.0, s_eff)
+        # While no current flows the secondary bridge blocks and its voltage floats: it is the open-circuit voltage, not zero
+        self.s_sec[tank] = np.where(still_off, v_open / np.maximum(V2_mag, 1e-9), s_eff)
 
-        i1 = x_next[:, 0] + im
+        # Mean over the step: the value at its start, times the voltage, would bring power into the tank from nowhere
+        i1 = x_next[:, 0] + 0.5 * (im + i_mag(x_next[:, 2]))
         s1 = np.sign(v1)
         i_pri_rect = s1 * i1
         i_sec_rect = n * np.abs(x_next[:, 0])
@@ -556,8 +558,11 @@ class PLLoss:
     including IGBT junction temperature coefficient (`+0.003 / degC` above `25 degC`).
     The same losses leave the electrical side: conduction loss of the DC-DC stage is the drop across its resistance, and
     `link_current` draws bridge and core losses from the link capacitors. Heat and efficiency therefore agree.
+    The magnetizing current flows in the primary resistance only, a quarter period behind the load current, so its loss adds to
+    that of the load. A switched tank takes this power from the link by itself (`switched`), otherwise `link_current` does.
     """
-    def __init__(self, P: AttrDict, Np: int, use_spread: bool = False):
+    def __init__(self, P: AttrDict, Np: int, use_spread: bool = False, switched: bool = False):
+        self.switched = switched
         self.P = P
         self.Np = Np
         pb = P.hw.pebb
@@ -580,6 +585,9 @@ class PLLoss:
         llc2_mask: np.ndarray,
         active_mask: np.ndarray,
         R_dcx: np.ndarray,
+        f_s_rel: Any = 1.0,
+        duty: Any = 1.0,
+        soft: Any = False,
     ) -> np.ndarray:
         pb = self.P.hw.pebb
         i_abs = np.abs(i_s_pebb)
@@ -590,11 +598,28 @@ class PLLoss:
         ) * active_mask
 
         self.P_core = 0.5 * pb.P_core_nom * np.column_stack([llc1_mask, llc2_mask]) * active_mask[:, None]
-        P_llc1_loss = R_dcx[:, 0] * (I_pole1 ** 2) * active_mask + self.P_core[:, 0]
-        P_llc2_loss = R_dcx[:, 1] * (I_pole2 ** 2) * active_mask + self.P_core[:, 1]
+        on = np.column_stack([llc1_mask, llc2_mask]) * active_mask[:, None]
+        V_half = np.column_stack([V_PO, V_ON])
+        I_m_pk, self.I_m_rms = (on * x for x in self.magnetizing_current(V_half, f_s_rel, duty))
+        # Four switches per tank turn off once per cycle. At resonance the load current is zero then and the magnetizing current is
+        # left; with current control they turn off near the peak of the load current (upper estimate)
+        I_off = I_m_pk + np.reshape(soft, (-1, 1)) * 0.5 * np.pi / pb.n_llc * np.abs(np.column_stack([I_pole1, I_pole2]))
+        self.P_off = on * 4.0 * pb.f_r * np.reshape(f_s_rel, (-1, 1)) * pb.e_off_llc * I_off * V_half
+        self.P_mag = pb.R_1_tank * R_dcx / pb.R_out * self.I_m_rms ** 2
+        P_llc1_loss = R_dcx[:, 0] * (I_pole1 ** 2) * active_mask + self.P_core[:, 0] + self.P_mag[:, 0] + self.P_off[:, 0]
+        P_llc2_loss = R_dcx[:, 1] * (I_pole2 ** 2) * active_mask + self.P_core[:, 1] + self.P_mag[:, 1] + self.P_off[:, 1]
+        P_link = P_afe_loss + self.P_core.sum(axis=1) + self.P_off.sum(axis=1) + (0.0 if self.switched else self.P_mag.sum(axis=1))
         # Without auxiliary supply the gate drivers are off
-        self.i_link = np.where(V_PO + V_ON > pb.V_aux_min, (P_afe_loss + self.P_core.sum(axis=1)) / np.maximum(V_PO + V_ON, pb.V_aux_min), 0.0)
+        self.i_link = np.where(V_PO + V_ON > pb.V_aux_min, P_link / np.maximum(V_PO + V_ON, pb.V_aux_min), 0.0)
         return np.column_stack([P_afe_loss, P_llc1_loss, P_llc2_loss])
+
+    def magnetizing_current(self, V_half: np.ndarray, f_s_rel: Any = 1.0, duty: Any = 1.0) -> Tuple[np.ndarray, np.ndarray]:
+        """Magnetizing current of each tank (A peak and rms, primary): a triangle, flat between the pulses when these are shorter."""
+        pb, sat = self.P.hw.pebb, self.P.curves.mft_sat
+        f_s_rel, duty = (np.broadcast_to(x, self.Np)[:, None] for x in (f_s_rel, duty))
+        lam_pk = V_half * duty / (4.0 * pb.f_r * f_s_rel)
+        peak = pb.im_base * np.interp(lam_pk / pb.lam_base, sat.bp1, sat.table)
+        return peak, peak * np.sqrt(1.0 - 2.0 / 3.0 * duty)
 
     def link_current(self) -> np.ndarray:
         """Current drawn from each link by bridge and core losses in the last step (A)."""
@@ -631,6 +656,7 @@ class PLThermal:
         coolant_flow_ok: bool,
         P_core: np.ndarray,
         i_cap: np.ndarray,
+        P_off: Any = 0.0,
     ) -> Tuple[np.ndarray, np.ndarray]:
         pb = self.P.hw.pebb
         h = self.h
@@ -651,7 +677,7 @@ class PLThermal:
         # Capacitor & MFT hot-spot first-order thermal dynamics (`PMS 4.6.2`)
         self.i_cap_sq += (h / pb.tau_i_cap) * (i_cap ** 2 - self.i_cap_sq)
         self.T_cap += (h / pb.tau_cap) * (pb.R_esr_half * pb.R_th_cap * self.i_cap_sq - (self.T_cap - T_cool_in_degC))
-        P_mft = pb.w_R_mft * (P_loss[:, 1:3] - P_core) + P_core
+        P_mft = pb.w_R_mft * (P_loss[:, 1:3] - P_core - P_off) + P_core       # turn-off loss stays in the switches
         self.T_mft += (h / pb.tau_mft) * (pb.R_th_mft * P_mft - (self.T_mft - self.T_p[:, 1:3]))
         return self.T_j, np.max(self.T_j, axis=1)
 
@@ -829,7 +855,7 @@ class PLPebb:
         self.dcx_avg = PLDCXAvg(P, Np, use_spread=use_spread)
         self.cllc_sw = PLCLLCTankSw(P, Np)
         self.pole_cap = PLPoleCap(P, Np)
-        self.loss = PLLoss(P, Np, use_spread=use_spread)
+        self.loss = PLLoss(P, Np, use_spread=use_spread, switched=self.variant == "SW")
         self.thermal = PLThermal(P, Np)
         self.bypass = PLBypass(P, Np)
         self.hw = PLPebbHw(P, Np)

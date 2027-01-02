@@ -305,13 +305,16 @@ def _build_base_params() -> AttrDict:
                 L_r_half=15e-6,
                 C_r=4.2e-6,
                 C_r2=14.6e-6,
-                L_m=300e-6,
+                L_m=180e-6,              # magnetizing inductance per tank: 6 x L_r (docs/SPECIFICATION.md), as in C
                 R_ac_pri=15e-3,
                 R_ac_sec=4e-3,
                 R_sr_on=2e-3,
                 R_out=0.03,
                 eta_llc_nom=0.985,
                 P_core_nom=250.0,
+                # Turn-off energy of a DC-DC switch per ampere and volt (J), estimated as in C: data sheet of an 8 mohm, 1200 V SiC
+                # module (Infineon FF8MR12W2M1_B11), 0.77 mJ at 150 A, 600 V, 150 C; proportional to both. Turn-on is free (zero voltage)
+                e_off_llc=0.77e-3 / (150.0 * 600.0),
                 # Share of R_out in the transformer windings, temperature dependence, thermal paths (assumed values)
                 w_R_mft=0.6, alpha_cu=0.0039, alpha_mos=0.0030, T_R_ref=40.0,
                 R_th_mft=0.08, tau_mft=120.0,       # each of the two transformers, winding to plate (K/W, s)
@@ -662,7 +665,7 @@ def _build_base_params() -> AttrDict:
                                                 # power change needed (pu), memory (s), believable result
                 n_mem_t=60.0, n_mem_t2=100.0, df_mem_t=0.05, n_min_t=5, dI_min_t=0.08, rng_r=(0.4, 4.0),   # tanks: memory and least number of
                                                 # points (cycles), variation of the current needed (pu), believable resistance
-                I_min_t=0.05, dI_max_t=0.10, df_max_t=0.002,     # points count above this current and while it is steady (pu)
+                I_min_t=0.05, dI_max_t=0.20, df_max_t=0.002,     # points count above this current and while it is steady (pu)
                 k_f=0.3, k_T=0.1,               # smoothing of resonance and temperature, per cycle
                 n_hot=12, n_drift=6,            # alarms after this many cycles
                 dV_min_pre=300.0,               # pre-charge: capacitance from a voltage rise of at least this (V)
@@ -728,8 +731,10 @@ def _build_base_params() -> AttrDict:
                 table=np.array([1.019, 1.016, 1.000, 0.977, 0.949, 0.919]),
             ),
             tj_derate=AttrDict(
-                bp1=np.array([0.0, 140.0, 150.0, 155.0]),
-                table=np.array([1.20, 1.20, 1.00, 0.00]),
+                # Load is cut from about 146 C. From 150 C (1.0 pu there) was too late: junctions passed the trip of 155 C, and the
+                # steep end cut far too much
+                bp1=np.array([0.0, 140.0, 146.0, 152.0, 155.0]),
+                table=np.array([1.20, 1.20, 1.00, 0.50, 0.00]),
             ),
             lvrt_catIII=AttrDict(
                 bp1=np.array([0.00, 0.50, 0.70, 0.88]),
@@ -754,7 +759,14 @@ def _build_base_params() -> AttrDict:
                     [1.00, 1.00, 1.00],
                 ]),
             ),
+            # Resonant-tank transformer: flux over 1.25 x its rated peak, current over that flux / L_m. Slope 1 is L_m itself. The knee
+            # at 1 and the slope of 10 above it (a tenth of L_m) are assumed, there are no data of the core
             mft_sat=AttrDict(
+                bp1=np.array([-3.0, -1.0, 0.0, 1.0, 3.0]),
+                table=np.array([-21.0, -1.0, 0.0, 1.0, 21.0]),
+            ),
+            # Transformer on the medium-voltage grid: rated flux, rated current
+            xfmr_sat=AttrDict(
                 bp1=np.array([-3.0, -1.4, -1.2, 0.0, 1.2, 1.4, 3.0]),
                 table=np.array([-5.48, -0.15, -0.012, 0.0, 0.012, 0.15, 5.48]),
             ),
@@ -853,6 +865,7 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
     pb.R_1_tank = (8.0 / (math.pi ** 2)) * pb.R_out * (pb.n_llc ** 2) / 2.0
     pb.R_2_tank = pb.R_1_tank
     pb.R_ac_total = pb.R_1_tank + pb.R_2_tank
+    pb.P_mag_nom = pb.R_1_tank * (pb.V_half_nom / (4.0 * pb.f_r * pb.L_m)) ** 2 / 3.0   # loss of the magnetizing current, per tank (W)
     pb.R_load_rated = (pb.V_half_nom / pb.n_llc) ** 2 / (pb.P_pebb_rated / 2.0)
     pb.Q_tank_rated = pb.Z_r / ((8.0 / math.pi ** 2) * (pb.n_llc ** 2) * pb.R_load_rated)
     pb.C_link_eq = pb.C_half / 2.0
@@ -1079,7 +1092,7 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
         k_llc_f=0.5,               # above it the frequency rises by this much (pu per pu)
     )
 
-    # Curve aliases (`volt_var`, `volt_var_weak`, `volt_watt`, `scr_pll_bw`, `scr_id_rate`, `scr_energy`, `xfmr_sat`)
+    # Curve aliases (`volt_var`, `volt_var_weak`, `volt_watt`, `scr_pll_bw`, `scr_id_rate`, `scr_energy`)
     P.curves.volt_var = AttrDict(bp1=P.ctl.gs.V_vv_bp, table=P.ctl.gs.Q_vv_pu)
     P.curves.volt_var_weak = AttrDict(bp1=np.array([0.95, 1.0, 1.05]), table=np.array([0.44, 0.0, -0.44]))
     P.curves.volt_watt = AttrDict(bp1=P.ctl.gs.V_vw_bp, table=P.ctl.gs.P_vw_pu)
@@ -1097,7 +1110,6 @@ def sst_build_params(grid_class: str = "cfg_13p8kV", tune: bool = True) -> AttrD
         bp1=P.ctl.ctl27.P_cap_SCR_bp,
         table=P.ctl.ctl27.K_eff_SCR_tab,
     )
-    P.curves.xfmr_sat = P.curves.mft_sat
 
     if tune:
         P, _ = sst_tune_loops(P)

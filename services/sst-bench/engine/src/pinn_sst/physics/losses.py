@@ -160,7 +160,7 @@ class LLCLoss(nn.Module):
 
         # 2. ZVS Boundary Constraint:
         # Penalty function applied if magnetizing current I_m fails to fully discharge C_oss within t_dead
-        i_m_peak = v_dc / (4.0 * self.params.l_m_h * torch.clamp(f_s, min=10_000.0))
+        i_m_peak = 0.5 * v_dc / (4.0 * self.params.l_m_h * torch.clamp(f_s, min=10_000.0))
         q_avail = i_m_peak * t_dead
         q_oss_req = 2.0 * self.params.c_oss_sic_f * v_dc
         zvs_violation = torch.relu(q_oss_req - q_avail) / (q_oss_req + 1e-9)

@@ -35,9 +35,9 @@ def live(col: Mapping[str, np.ndarray], plant_mw: np.ndarray) -> dict[str, Any]:
         raise ValueError("The SST was not running long enough in this time")
     p, loss = col["sst_mw"][on], col["loss_kw"][on]
     found = []
-    curve = _fit([p, p * p], loss)
-    found.append(_entry("SST loss per MW", None if curve is None else curve[0], 9.25, "kW/MW"))
-    found.append(_entry("SST loss that grows with the square of the power", None if curve is None else curve[1], 1.77, "kW/MW2"))
+    curve = _fit([np.ones_like(p), p * p], loss)
+    found.append(_entry("SST loss without load", None if curve is None else curve[0], datacenter.SST_LOSS_IDLE_KW, "kW"))
+    found.append(_entry("SST loss that grows with the square of the power", None if curve is None else curve[1], datacenter.SST_LOSS_KW_PER_MW2, "kW/MW2"))
     heat = _fit([np.ones_like(p), p, p * p], col["junction_c"][on])
     middle = float(np.median(p))
     found.append(_entry(f"junction temperature at {middle:.1f} MW", None if heat is None else float(heat @ [1, middle, middle**2]),

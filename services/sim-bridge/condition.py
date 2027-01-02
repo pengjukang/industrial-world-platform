@@ -50,7 +50,7 @@ SST_COOLANT_C = 35.0
 
 def sst_junction_c(power_mw: Any) -> Any:
     """Of a healthy SST, as fitted to the C model."""
-    return 61.9 - 1.7 * power_mw + 0.884 * power_mw**2
+    return 45.8 - 0.20 * power_mw + 0.704 * power_mw**2
 
 
 def _sst(v: Mapping[str, np.ndarray], now: Mapping[str, Any]) -> tuple[str, list[dict[str, str]], dict[str, Any]]:

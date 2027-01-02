@@ -123,9 +123,9 @@ class LLCSurrogatePINN(nn.Module):
         # When f_r is perturbed relative to f_s, gain M(f_s) shifts, altering power transfer
         i_discharge_prior = i_800v * (m_gain / n) / 0.992
 
-        # Resonant RMS current (includes 1.22 RMS multiplier from 120 Hz + 20 kHz ripple, plus magnetizing current)
-        i_m_peak = (v_dc / n) * n / (4.0 * self.params.l_m_h * torch.clamp(f_s, min=10_000.0))
-        i_r_prior = torch.sqrt((1.11 * i_discharge_prior) ** 2 + (i_m_peak / math.sqrt(2.0)) ** 2 + 1e-6)
+        # Resonant RMS current. Each tank sits on half the link, so its magnetizing current is a triangle of V_dc / 2 / (4 f L_m) peak
+        i_m_peak = 0.5 * v_dc / (4.0 * self.params.l_m_h * torch.clamp(f_s, min=10_000.0))
+        i_r_prior = torch.sqrt((1.11 * i_discharge_prior) ** 2 + i_m_peak**2 / 3.0 + 1e-6)
 
         # Junction temperature T_j,LLC (conduction + ZVS switching penalty if t_dead too small/large)
         q_oss = 2.0 * self.params.c_oss_sic_f * v_dc

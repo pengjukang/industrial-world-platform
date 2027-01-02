@@ -764,9 +764,12 @@ class SSTPlantModel:
             llc2_mask,
             active_mask,
             pebbs.dcx_avg.R_now,
+            f_s_rel,
+            duty,
+            llc_soft,
         )
         T_j, T_j_max = pebbs.thermal.step(
-            P_loss, scenario.T_cool_in_degC, scenario.coolant_flow_ok, pebbs.loss.P_core, i_P_tot - pebbs.dcx_avg.i_LLC1
+            P_loss, scenario.T_cool_in_degC, scenario.coolant_flow_ok, pebbs.loss.P_core, i_P_tot - pebbs.dcx_avg.i_LLC1, pebbs.loss.P_off
         )
         hw_status = pebbs.hw.step(
             V_PO_new + V_ON_new,
